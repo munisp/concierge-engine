@@ -37,6 +37,10 @@ type Options struct {
 	RateTenantRPS   float64
 	RateTenantBurst int
 	RateLimitOff    bool
+	// LiveryOSWebhook, when non-nil, is mounted at /webhooks/ (the
+	// LiveryOS event subscription). Nil = route absent: the seam fails
+	// closed by omission rather than accepting events nobody projects.
+	LiveryOSWebhook http.Handler
 }
 
 type Option func(*Options)
@@ -52,6 +56,12 @@ func WithRateLimits(publicRPS float64, publicBurst int, tenantRPS float64, tenan
 // WithRateLimitDisabled turns the limiter off (load tests, local dev).
 func WithRateLimitDisabled() Option {
 	return func(o *Options) { o.RateLimitOff = true }
+}
+
+// WithLiveryOSWebhook mounts the partnerbridge webhook handler at
+// /webhooks/ (build it with partnerbridge.NewWebhookHandler).
+func WithLiveryOSWebhook(h http.Handler) Option {
+	return func(o *Options) { o.LiveryOSWebhook = h }
 }
 
 const (

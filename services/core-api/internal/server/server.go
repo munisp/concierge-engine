@@ -178,6 +178,13 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerPhase74(mux)
 	h.registerPhase55(mux)
 
+	// LiveryOS event subscription (Phase AD): mounted only when wired —
+	// the route's authn is the HMAC signature itself, so an unwired
+	// server must not answer it at all.
+	if opts.LiveryOSWebhook != nil {
+		mux.Handle("/webhooks/", opts.LiveryOSWebhook)
+	}
+
 	// API-key auth: "Bearer cek_..." resolves tenant + scopes (Phase 3 public API).
 	tenantctx.SetKeyAuthenticator(svc.ApiKeys.AuthenticateTenant)
 

@@ -6,12 +6,8 @@ both point at owning the model runtime. Ollama exposes an OpenAI-compatible
 endpoint (/v1/chat/completions) over llama.cpp; the default model is Qwen
 (qwen3:8b) — strong multilingual + instruction following at laptop scale.
 
-Design rules (unchanged from hosted providers):
-  * EVERY model call passes through prepare_for_inference() — PII redaction
-    and untrusted-content delimiting happen before any token leaves.
-  * The router degrades to deterministic rules when Ollama is unreachable —
-    CI and dev never need a GPU or a pulled model.
-  * Per-task routing is config (CE_OLLAMA_*), not code.
+Phase 12 (live inference): OpenAI-compatible hosted provider added.
+Works for OpenAI, Together, Groq, vLLM, or any compatible endpoint.
 """
 
 from __future__ import annotations
@@ -20,11 +16,125 @@ import json
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Optional
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
 
 from . import config
 from .redact import prepare_for_inference
 
+
+class InferenceError(RuntimeError):
+    pass
+
+
+class AIProviderError(InferenceError):
+    """Typed error raised when a hosted LLM provider returns an error or is
+    unreachable. Carries the HTTP status code when available so callers can
+    decide whether to retry or fall back to deterministic rules."""
+
+    def __init__(self, message: str, status_code: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+# ------------------------------------------------------------- OpenAI-compatible provider
+
+@dataclass
+class ChatResponse:
+    """Structured response from a chat-completions call."""
+    content: str
+    model: str
+    usage: dict[str, int] = field(default_factory=dict)
+
+
+class OpenAICompatibleProvider:
+    """OpenAI-compatible chat-completions client (std-lib urllib only).
+
+    Configurable via CE_MODEL_BASE_URL, CE_MODEL_API_KEY, CE_MODEL_NAME.
+    Timeout, retry-once-on-5xx with 1s backoff, usage capture.
+    """
+
+    def __init__(
+        self,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        timeout: float = 0,
+        _urlopen: Optional[Callable[..., Any]] = None,
+    ) -> None:
+        self.base_url = (base_url or config.MODEL_BASE_URL).rstrip("/")
+        self.api_key = api_key or config.MODEL_API_KEY
+        self.model = model or config.MODEL_NAME
+        self.timeout = timeout or 30.0
+        self._urlopen = _urlopen or urllib.request.urlopen
+
+    def chat(
+        self,
+        system: str,
+        user: str,
+        *,
+        temperature: float = 0.2,
+        max_tokens: int = 512,
+    ) -> ChatResponse:
+        """One round-trip with retry-once-on-5xx.
+
+        Raises AIProviderError on any failure so callers can fall back.
+        """
+        body = json.dumps({
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "stream": False,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }).encode()
+
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        req = urllib.request.Request(
+            f"{self.base_url}/v1/chat/completions",
+            data=body,
+            headers=headers,
+            method="POST",
+        )
+
+        for attempt in range(2):
+            try:
+                with self._urlopen(req, timeout=self.timeout) as resp:
+                    data = json.loads(resp.read())
+            except urllib.error.HTTPError as e:
+                if 500 <= e.code < 600 and attempt == 0:
+                    time.sleep(1.0)
+                    continue
+                msg = f"provider {e.code}"
+                if 500 <= e.code < 600:
+                    msg += " (retried)"
+                raise AIProviderError(msg, status_code=e.code) from e
+            except OSError as e:
+                raise AIProviderError(f"provider unreachable: {e}") from e
+
+            choices = data.get("choices") or []
+            if not choices:
+                raise AIProviderError("provider returned no choices")
+
+            content = str(choices[0].get("message", {}).get("content", "")).strip()
+            usage = data.get("usage") or {}
+            return ChatResponse(
+                content=content,
+                model=data.get("model", self.model),
+                usage={
+                    "prompt_tokens": usage.get("prompt_tokens", 0),
+                    "completion_tokens": usage.get("completion_tokens", 0),
+                    "total_tokens": usage.get("total_tokens", 0),
+                },
+            )
+
+
+# ------------------------------------------------------------- Ollama provider (unchanged)
 
 class OllamaProvider:
     """OpenAI-compatible chat completions against a local Ollama daemon."""
@@ -105,10 +215,6 @@ class OllamaProvider:
         return [float(x) for x in rows[0]["embedding"]]
 
 
-class InferenceError(RuntimeError):
-    pass
-
-
 # ------------------------------------------------------------- task router
 
 TRIAGE_SYSTEM = (
@@ -134,14 +240,26 @@ NEXT_ACTION_SYSTEM = (
     '{"action": short imperative, "rationale": one sentence}.'
 )
 
+DRAFT_SYSTEM = (
+    "You are a VIP concierge assistant for a luxury travel platform. "
+    "Draft a brief, warm, precise reply to the client's message. "
+    "Never invent prices, availability, or facts not provided in the context. "
+    "Use the stated intent and conversation state to guide your tone. "
+    "Keep replies under 150 words."
+)
+
 
 class ModelRouter:
-    """Per-task routing: local Qwen first (data-locality + cost), hosted
-    frontier when configured for complex drafting, deterministic rules as the
-    always-available floor. Everything flows through PII redaction."""
+    """Per-task routing: hosted frontier when configured, local Qwen next
+    (data-locality + cost), deterministic rules as the always-available floor.
+    Everything flows through PII redaction."""
 
-    def __init__(self, ollama: Optional[OllamaProvider] = None) -> None:
+    def __init__(self, ollama: Optional[OllamaProvider] = None,
+                 hosted: Optional[OpenAICompatibleProvider] = None) -> None:
         self.ollama = ollama or OllamaProvider()
+        self.hosted = hosted
+        if self.hosted is None and config.MODEL_PROVIDER == "openai-compatible" and config.MODEL_BASE_URL:
+            self.hosted = OpenAICompatibleProvider()
 
     # ---- public task APIs (used by case management + the orchestrator)
 
@@ -213,32 +331,54 @@ class ModelRouter:
         its engine; an empty draft with engine 'rules' means the model was
         unavailable and the operator writes from scratch."""
         safe, _ = prepare_for_inference(text)
+        if self.hosted:
+            try:
+                resp = self.hosted.chat(
+                    f"{DRAFT_SYSTEM} Intent: {intent}", safe, max_tokens=300)
+                if resp.content:
+                    return {"draft": resp.content,
+                            "engine": f"live_llm/{resp.model}",
+                            "usage": resp.usage}
+            except AIProviderError:
+                pass
         if self.ollama.healthy():
             try:
                 out = self.ollama.chat(
-                    "You are a VIP concierge. Draft a brief, warm, precise reply. "
-                    "Never invent prices or availability. Intent: " + intent,
-                    safe, max_tokens=300)
+                    f"{DRAFT_SYSTEM} Intent: {intent}", safe, max_tokens=300)
                 if out:
                     return {"draft": out, "engine": f"ollama/{self.ollama.model}"}
             except InferenceError:
                 pass
         return {"draft": "", "engine": "rules"}
 
-    async def draft_reply(self, intent: str, text: str) -> str:
-        """Orchestrator drafting path: hosted > local Qwen > mock rules."""
+    async def draft_reply(self, intent: str, text: str) -> dict[str, Any]:
+        """Orchestrator drafting path: hosted > local Qwen > mock rules.
+
+        Returns a dict with ``reply`` (str), ``engine`` (str), and
+        optionally ``usage`` (dict) so the orchestrator can record provenance.
+        """
         safe, _ = prepare_for_inference(text)
-        if config.MODEL_PROVIDER == "openai-compatible" and config.MODEL_BASE_URL:
-            # Hosted frontier path (existing behavior — config, not code).
-            raise NotImplementedError("hosted drafting stays on the tenant gateway")
+        if self.hosted:
+            try:
+                resp = self.hosted.chat(
+                    f"{DRAFT_SYSTEM} Intent: {intent}", safe, max_tokens=300)
+                if resp.content:
+                    return {
+                        "reply": resp.content,
+                        "engine": f"live_llm/{resp.model}",
+                        "usage": resp.usage,
+                    }
+            except AIProviderError:
+                pass  # fall through to ollama / rules
         if self.ollama.healthy():
             try:
-                return self.ollama.chat(
-                    "You are a VIP concierge. Draft a brief, warm, precise reply. "
-                    "Never invent prices or availability.", safe, max_tokens=300)
+                out = self.ollama.chat(
+                    f"{DRAFT_SYSTEM} Intent: {intent}", safe, max_tokens=300)
+                if out:
+                    return {"reply": out, "engine": f"ollama/{self.ollama.model}"}
             except InferenceError:
                 pass
-        return ""  # caller falls back to its deterministic templates
+        return {"reply": "", "engine": "rules"}
 
 
 # ------------------------------------------------------------- deterministic floor

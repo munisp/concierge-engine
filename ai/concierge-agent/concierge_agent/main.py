@@ -51,6 +51,9 @@ async def handle_turn(req: TurnRequest) -> dict:
         "escalated": result.escalated,
         "handoff_id": result.handoff_id,
         "actions": result.actions,
+        "source": result.source,
+        "ai_live": result.ai_live,
+        "usage": result.usage,
     }
 
 
@@ -124,5 +127,10 @@ def ai_health() -> dict:
     return {
         "ollama": {"base": router.ollama.base, "model": router.ollama.model,
                    "reachable": router.ollama.healthy()},
+        "hosted": {
+            "configured": router.hosted is not None,
+            "base": router.hosted.base_url if router.hosted else None,
+            "model": router.hosted.model if router.hosted else None,
+        },
         "fallback": "deterministic rules (always available)",
     }

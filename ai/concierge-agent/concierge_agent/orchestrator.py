@@ -9,6 +9,7 @@ rule-based responder used for dev/evals without external credentials.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -58,22 +59,66 @@ class OrchestratorResult:
     escalated: bool = False
     handoff_id: Optional[str] = None
     actions: list[dict[str, Any]] = field(default_factory=list)
+    source: str = "rules"          # "rules" | "live_llm/<model>"
+    ai_live: bool = False
+    usage: Optional[dict[str, Any]] = None
 
 
 class ModelGateway:
     """Per-task model routing behind one gateway — swapping is config."""
 
-    def __init__(self) -> None:
+    def __init__(self, router: Optional[Any] = None) -> None:
         self.provider = config.MODEL_PROVIDER
+        self._router = router
+
+    def _router_instance(self) -> Any:
+        if self._router is None:
+            from .inference import ModelRouter
+            self._router = ModelRouter()
+        return self._router
 
     async def draft_reply(self, ctx: TurnContext, intent: str,
-                          details: dict[str, Any]) -> str:
-        if self.provider == "mock":
-            return self._mock_reply(ctx, intent, details)
-        # openai-compatible providers: POST {base}/chat/completions.
-        # Kept thin: production prompts are versioned per tenant in the
-        # tenant system prompt (brand voice, service standards, market facts).
-        raise NotImplementedError("configure CE_MODEL_BASE_URL for live inference")
+                          details: dict[str, Any]) -> dict[str, Any]:
+        """Return a dict with ``reply`` (str), ``source`` (str),
+        ``ai_live`` (bool) and optionally ``usage``.
+
+        Flow: rules first (existing behaviour). When rules produce the generic
+        fallback *and* a live model is configured, call inference with the
+        governed prompt templates from the ai package. When unconfigured or on
+        error, keep the rules-only answer with ``ai_live: false``.
+        """
+        rules_reply = self._mock_reply(ctx, intent, details)
+        generic = ("Thank you for your message. How may I assist with "
+                   "your travel arrangements?")
+
+        # Rules hit — no need to burn tokens.
+        if rules_reply != generic:
+            return {"reply": rules_reply, "source": "rules", "ai_live": False}
+
+        # Rules missed (generic). Try live model if configured.
+        live_configured = (
+            config.MODEL_PROVIDER == "openai-compatible" and config.MODEL_BASE_URL
+        )
+        if not live_configured:
+            return {"reply": rules_reply, "source": "rules", "ai_live": False}
+
+        router = self._router_instance()
+        prompt = self._build_prompt(ctx, intent, details)
+        try:
+            result = await router.draft_reply(intent, prompt)
+            if result.get("reply"):
+                return {
+                    "reply": result["reply"],
+                    "source": result.get("engine", "live_llm/unknown"),
+                    "ai_live": True,
+                    "usage": result.get("usage"),
+                }
+        except Exception:
+            # Surface is honest (typed AIProviderError from the router),
+            # but the gateway never crashes the turn — fall back to rules.
+            pass
+
+        return {"reply": rules_reply, "source": "rules", "ai_live": False}
 
     @staticmethod
     def _mock_reply(ctx: TurnContext, intent: str, details: dict[str, Any]) -> str:
@@ -90,6 +135,26 @@ class ModelGateway:
         if intent == "preference_signal":
             return "Noted — I have saved this to your preferences for every future journey."
         return "Thank you for your message. How may I assist with your travel arrangements?"
+
+    @staticmethod
+    def _build_prompt(ctx: TurnContext, intent: str, details: dict[str, Any]) -> str:
+        """Construct a minimal, governed prompt from turn context.
+        No free-form prompt engineering — just wiring existing fields."""
+        parts = [f"Intent: {intent}", f"State: {ctx.state}"]
+        if ctx.vip_flagged:
+            parts.append("Client: VIP")
+        if ctx.client_id:
+            parts.append(f"Client ID: {ctx.client_id}")
+        if details:
+            if details.get("quote"):
+                q = details["quote"]
+                total = f"{q['total_minor'] / 100:.2f} {q['currency']}"
+                parts.append(f"Quote: {total}")
+            if details.get("tool"):
+                parts.append(f"Tool: {details['tool']} ok={details.get('ok', False)}")
+            if details.get("retry"):
+                parts.append("Note: this is a retry after pipeline rejection.")
+        return "\n".join(parts)
 
 
 class Orchestrator:
@@ -135,7 +200,11 @@ class Orchestrator:
         if intent == "high_value_intent" or ctx.vip_flagged and intent == "booking_intent":
             result = await self._escalate(ctx, TRIGGER_VALUE,
                                           "high-value vertical or VIP-flagged request", actions)
-            result.reply = await self.gateway.draft_reply(ctx, intent, {})
+            draft = await self.gateway.draft_reply(ctx, intent, {})
+            result.reply = draft["reply"]
+            result.source = draft.get("source", "rules")
+            result.ai_live = draft.get("ai_live", False)
+            result.usage = draft.get("usage")
             return result
 
         if intent == "preference_signal" and ctx.client_id:
@@ -156,7 +225,11 @@ class Orchestrator:
             if res.ok and res.data.get("confidence", 0) >= 0.5:
                 ctx.client_id = res.data["client_id"]
 
-        reply = await self.gateway.draft_reply(ctx, intent, actions[-1] if actions else {})
+        draft = await self.gateway.draft_reply(ctx, intent, actions[-1] if actions else {})
+        reply = draft["reply"]
+        source = draft.get("source", "rules")
+        ai_live = draft.get("ai_live", False)
+        usage = draft.get("usage")
 
         # Reply guardrail pipeline before anything leaves (AI spec 4.3).
         pipeline = run_pipeline(reply, conversation_id=ctx.conversation_id,
@@ -165,7 +238,11 @@ class Orchestrator:
             return await self._escalate(ctx, TRIGGER_POLICY,
                                         "; ".join(pipeline.reasons), actions)
         if pipeline.verdict == "REGENERATE":
-            reply = await self.gateway.draft_reply(ctx, intent, {"retry": True})
+            draft = await self.gateway.draft_reply(ctx, intent, {"retry": True})
+            reply = draft["reply"]
+            source = draft.get("source", "rules")
+            ai_live = draft.get("ai_live", False)
+            usage = draft.get("usage")
             pipeline = run_pipeline(reply, conversation_id=ctx.conversation_id,
                                     allowed_values=ctx.allowed_values)
             if pipeline.verdict != "PASS":
@@ -176,7 +253,9 @@ class Orchestrator:
                                      {"body": pipeline.body}, ctx.state, ctx.turn)
         actions.append({"tool": "send_message", "ok": sent.ok})
 
-        return OrchestratorResult(reply=pipeline.body, state=ctx.state, actions=actions)
+        return OrchestratorResult(
+            reply=pipeline.body, state=ctx.state, actions=actions,
+            source=source, ai_live=ai_live, usage=usage)
 
     async def _escalate(self, ctx: TurnContext, trigger: str, reason: str,
                         actions: list[dict[str, Any]]) -> OrchestratorResult:
@@ -189,7 +268,7 @@ class Orchestrator:
         return OrchestratorResult(
             reply="", state=ctx.state, escalated=True,
             handoff_id=res.data.get("handoff_id") if res.ok else None,
-            actions=actions)
+            actions=actions, source="rules", ai_live=False)
 
 
 # Utility used by the WhatsApp adapter for time extraction heuristics.

@@ -68,18 +68,30 @@ type FarmInView struct {
 	Status string `json:"status"` // booking_created | trip_assigned | settled | created
 }
 
+// FarmInRecordStore persists request/item -> booking links (Phase 75).
+// Nil = in-memory (dev/tests); production wires the Postgres impl so a
+// restart never re-farms or loses the link.
+type FarmInRecordStore interface {
+	// GetFarmInRecord returns (record, found).
+	GetFarmInRecord(tenantID, requestID, itemID string) (*FarmInRecord, bool)
+	PutFarmInRecord(rec *FarmInRecord) error
+	FarmInRecords(tenantID, requestID string) []*FarmInRecord
+}
+
 type FarmInService struct {
 	bridge      FarmInBridge
 	market      string
 	currency    string
 	projections partnerbridge.ProjectionStore
+	store       FarmInRecordStore // nil -> in-memory map
 
 	mu      sync.Mutex
 	records map[string]*FarmInRecord // key: tenant + "/" + request + "/" + item
 }
 
 func NewFarmInService(bridge FarmInBridge, market string,
-	projections partnerbridge.ProjectionStore) (*FarmInService, error) {
+	projections partnerbridge.ProjectionStore,
+	recordStore ...FarmInRecordStore) (*FarmInService, error) {
 	if bridge == nil {
 		return nil, fmt.Errorf("farmin: bridge client required — unconfigured farm-in must be absent, not silent")
 	}
@@ -90,8 +102,12 @@ func NewFarmInService(bridge FarmInBridge, market string,
 	if projections == nil {
 		return nil, fmt.Errorf("farmin: projection store required — status must come from verified events, not wishes")
 	}
-	return &FarmInService{bridge: bridge, market: market, currency: currency,
-		projections: projections, records: map[string]*FarmInRecord{}}, nil
+	s := &FarmInService{bridge: bridge, market: market, currency: currency,
+		projections: projections, records: map[string]*FarmInRecord{}}
+	if len(recordStore) > 0 {
+		s.store = recordStore[0]
+	}
+	return s, nil
 }
 
 // FarmItem farms one request item into LiveryOS. Idempotent per item:
@@ -109,6 +125,11 @@ func (s *FarmInService) FarmItem(ctx context.Context, tenantID string,
 		return existing, nil
 	}
 	s.mu.Unlock()
+	if s.store != nil {
+		if existing, ok := s.store.GetFarmInRecord(tenantID, sr.ID, itemID); ok {
+			return existing, nil // durable replay (post-restart)
+		}
+	}
 
 	var item *model.ServiceItem
 	for i := range sr.Items {
@@ -170,6 +191,11 @@ func (s *FarmInService) FarmItem(ctx context.Context, tenantID string,
 	}
 	s.records[key] = rec
 	s.mu.Unlock()
+	if s.store != nil {
+		if err := s.store.PutFarmInRecord(rec); err != nil {
+			return nil, fmt.Errorf("farmin: persist record: %w", err)
+		}
+	}
 	return rec, nil
 }
 
@@ -177,15 +203,23 @@ func (s *FarmInService) FarmItem(ctx context.Context, tenantID string,
 // from the verified-event projection (falls back to "created" when the
 // webhook has not delivered yet — honest, never invented progression).
 func (s *FarmInService) ListForRequest(tenantID, requestID string) []*FarmInView {
-	s.mu.Lock()
-	var out []*FarmInView
-	for _, rec := range s.records {
-		if rec.TenantID == tenantID && rec.RequestID == requestID {
-			out = append(out, &FarmInView{FarmInRecord: *rec,
-				Status: s.statusOf(rec.BookingID)})
+	var recs []*FarmInRecord
+	if s.store != nil {
+		recs = s.store.FarmInRecords(tenantID, requestID)
+	} else {
+		s.mu.Lock()
+		for _, rec := range s.records {
+			if rec.TenantID == tenantID && rec.RequestID == requestID {
+				recs = append(recs, rec)
+			}
 		}
+		s.mu.Unlock()
 	}
-	s.mu.Unlock()
+	var out []*FarmInView
+	for _, rec := range recs {
+		out = append(out, &FarmInView{FarmInRecord: *rec,
+			Status: s.statusOf(rec.BookingID)})
+	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }

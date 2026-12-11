@@ -32,6 +32,12 @@ func NewPostgres(dsn string) (Store, error) {
 
 func (p *postgres) Close() { _ = p.db.Close() }
 
+// DB exposes the raw handle for system-level stores that are not part of
+// the tenant-scoped Store interface (the LiveryOS seam: webhook dedupe,
+// farm-in projection, farm-in records — Phase 75). Callers type-assert
+// via interface{ DB() *sql.DB }.
+func (p *postgres) DB() *sql.DB { return p.db }
+
 // tenantTx opens a transaction scoped to the tenant for RLS enforcement.
 func (p *postgres) tenantTx(ctx context.Context, tenantID string) (*sql.Tx, error) {
 	tx, err := p.db.BeginTx(ctx, nil)

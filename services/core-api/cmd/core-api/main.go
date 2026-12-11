@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"crypto/x509"
 	"log"
 	"net/http"
@@ -233,10 +234,27 @@ func main() {
 			cfg.RatePublicRPS, cfg.RatePublicBurst, cfg.RateTenantRPS, cfg.RateTenantBurst))
 	}
 
-	// Phase AD/AE/AG: the LiveryOS seam. ONE projection store is shared by
-	// the webhook projector (writes) and the farm-in service (reads live
-	// status) — status must come from verified events, not wishes.
-	projStore := partnerbridge.NewMapProjectionStore()
+	// Phase AD/AE/AG/75: the LiveryOS seam. ONE projection store is shared
+	// by the webhook projector (writes) and the farm-in service (reads
+	// live status) — status must come from verified events, not wishes.
+	// With CE_STORE=pg all three seam stores are Postgres-backed
+	// (restart-safe); memory stays for dev/tests.
+	var projStore partnerbridge.ProjectionStore = partnerbridge.NewMapProjectionStore()
+	var seenStore partnerbridge.SeenStore = partnerbridge.NewMapSeenStore()
+	var farmRecordStore domain.FarmInRecordStore
+	if pgDB, ok := st.(interface{ DB() *sql.DB }); ok {
+		var err error
+		if projStore, err = partnerbridge.NewPostgresProjectionStore(pgDB.DB()); err != nil {
+			log.Fatalf("liveryos pg projection store: %v", err)
+		}
+		if seenStore, err = partnerbridge.NewPostgresSeenStore(pgDB.DB()); err != nil {
+			log.Fatalf("liveryos pg seen store: %v", err)
+		}
+		if farmRecordStore, err = domain.NewPgFarmInRecordStore(pgDB.DB()); err != nil {
+			log.Fatalf("liveryos pg farm-in records: %v", err)
+		}
+		log.Println("liveryos seam stores: postgres (restart-safe)")
+	}
 	// Phase AD/AE: event subscription. Only wired when the shared webhook
 	// secret is configured — otherwise the route is absent (fail closed
 	// by omission, never an unverified event stream). The seen store is
@@ -246,7 +264,7 @@ func main() {
 	// without changing the contract).
 	if cfg.LiveryOSWebhookSecret != "" {
 		receiver, err := partnerbridge.NewReceiver(
-			cfg.LiveryOSWebhookSecret, partnerbridge.NewMapSeenStore())
+			cfg.LiveryOSWebhookSecret, seenStore)
 		if err != nil {
 			log.Fatalf("liveryos webhook receiver: %v", err)
 		}
@@ -289,7 +307,8 @@ func main() {
 		if err != nil {
 			log.Fatalf("liveryos farm-in client: %v", err)
 		}
-		farmIn, err := domain.NewFarmInService(bridgeClient, cfg.LiveryOSMarket, projStore)
+		farmIn, err := domain.NewFarmInService(bridgeClient, cfg.LiveryOSMarket,
+			projStore, farmRecordStores(farmRecordStore)...)
 		if err != nil {
 			log.Fatalf("liveryos farm-in service: %v", err)
 		}
@@ -319,4 +338,13 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+// farmRecordStores normalizes the optional durable record store into the
+// variadic NewFarmInService param (nil -> in-memory).
+func farmRecordStores(st domain.FarmInRecordStore) []domain.FarmInRecordStore {
+	if st == nil {
+		return nil
+	}
+	return []domain.FarmInRecordStore{st}
 }

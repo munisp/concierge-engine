@@ -250,3 +250,117 @@ func TestContractTriageResponses(t *testing.T) {
 		}
 	})
 }
+
+// Flow-sequence fixtures (Phase AB): LiveryOS generated these by driving a
+// REAL PartnerFlow lifecycle (quote -> booking -> trip.assigned ->
+// invoice.paid) and signing every outbox row with the real webhook_deliver.
+// Here we replay the envelopes through the real Receiver — the LiveryOS->CE
+// direction of the seam, end to end, byte-for-byte.
+type flowFixture struct {
+	Secret         string `json:"secret"`
+	Tenant         string `json:"tenant"`
+	IdempotencyKey string `json:"idempotency_key"`
+	QuoteResponse  struct {
+		QuoteID     string `json:"quote_id"`
+		AmountMinor int64  `json:"amount_minor"`
+		Currency    string `json:"currency"`
+	} `json:"quote_response"`
+	BookingResponse struct {
+		BookingID string `json:"booking_id"`
+		Status    string `json:"status"`
+		Tenant    string `json:"tenant"`
+	} `json:"booking_response"`
+	Events []struct {
+		Type      string `json:"type"`
+		Body      string `json:"body"`
+		Signature string `json:"signature"`
+	} `json:"events"`
+}
+
+func readFlowFixture(t *testing.T, name string) flowFixture {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(fixtureDir, name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	var f flowFixture
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatalf("parse fixture %s: %v", name, err)
+	}
+	return f
+}
+
+func TestContractFlowSequence(t *testing.T) {
+	for _, name := range []string{"flow_pt_sequence.json", "flow_ng_sequence.json"} {
+		t.Run(name, func(t *testing.T) {
+			f := readFlowFixture(t, name)
+			if len(f.Events) != 3 {
+				t.Fatalf("sequence must have 3 events, got %d", len(f.Events))
+			}
+			r, err := NewReceiver(f.Secret, NewMapSeenStore())
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTypes := []string{"booking.created", "trip.assigned", "invoice.paid"}
+			seenIDs := map[string]bool{}
+			var bookingID string
+			for i, fe := range f.Events {
+				if fe.Type != wantTypes[i] {
+					t.Fatalf("event %d type %q, want %q", i, fe.Type, wantTypes[i])
+				}
+				ev, err := r.Accept(fe.Signature, []byte(fe.Body))
+				if err != nil {
+					t.Fatalf("accept %s: %v", fe.Type, err)
+				}
+				if ev.Tenant != f.Tenant {
+					t.Fatalf("tenant drift: %q vs %q", ev.Tenant, f.Tenant)
+				}
+				if seenIDs[ev.EventID] {
+					t.Fatalf("duplicate event_id %s inside one sequence", ev.EventID)
+				}
+				seenIDs[ev.EventID] = true
+				// at-least-once redelivery of the same envelope dedupes
+				if _, err := r.Accept(fe.Signature, []byte(fe.Body)); err != ErrDuplicate {
+					t.Fatalf("redelivery of %s must dedupe, got %v", fe.Type, err)
+				}
+				// tampered body must not verify
+				tampered := strings.Replace(fe.Body, ev.EventID, "evt_tampered", 1)
+				if _, err := r.Verify(fe.Signature, []byte(tampered)); err == nil {
+					t.Fatalf("tampered %s body verified — HMAC is not binding", fe.Type)
+				}
+				// money/coherence thread
+				var p struct {
+					BookingID   string `json:"booking_id"`
+					QuoteID     string `json:"quote_id"`
+					AmountMinor int64  `json:"amount_minor"`
+					Currency    string `json:"currency"`
+				}
+				if err := json.Unmarshal(ev.Payload, &p); err != nil {
+					t.Fatalf("payload %s: %v", fe.Type, err)
+				}
+				if p.BookingID != f.BookingResponse.BookingID {
+					t.Fatalf("%s payload booking %q != booking response %q",
+						fe.Type, p.BookingID, f.BookingResponse.BookingID)
+				}
+				if i == 0 {
+					bookingID = p.BookingID
+					if p.QuoteID != f.QuoteResponse.QuoteID {
+						t.Fatalf("booking.created quote %q != quote response %q",
+							p.QuoteID, f.QuoteResponse.QuoteID)
+					}
+				}
+				if fe.Type == "invoice.paid" {
+					if p.AmountMinor != f.QuoteResponse.AmountMinor ||
+						p.Currency != f.QuoteResponse.Currency {
+						t.Fatalf("invoice settles %d %s, quote was %d %s — money thread broken",
+							p.AmountMinor, p.Currency,
+							f.QuoteResponse.AmountMinor, f.QuoteResponse.Currency)
+					}
+				}
+			}
+			if bookingID == "" {
+				t.Fatal("booking.created carried no booking_id")
+			}
+		})
+	}
+}

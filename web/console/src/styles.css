@@ -93,3 +93,19 @@ th { font-weight: 600; color: #555; }
 .chip-sent { border-color: #2e6b34; color: #2e6b34; }
 .chip-held { border-color: #b08a2e; color: #b08a2e; }
 .chip-failed { border-color: #7a1f1f; color: #7a1f1f; }
+
+/* Phase AT: tablet/phone responsiveness — the console is desk-first, but
+ * concierges on tablets (hotel front desks) must be able to dispatch
+ * without horizontal scroll. Desktop layout is untouched. */
+@media (max-width: 900px) {
+  .nav { flex-wrap: wrap; row-gap: 0.4rem; }
+  .nav a { font-size: 0.88rem; }
+  table { display: block; overflow-x: auto; white-space: nowrap; }
+  .bubble { max-width: 100%; }
+  form, .form-row { flex-wrap: wrap; }
+}
+@media (max-width: 560px) {
+  .kanban { grid-template-columns: 1fr; }
+  .nav { padding: 0.6rem 0.8rem; }
+  .lead-card-top { flex-direction: column; }
+}

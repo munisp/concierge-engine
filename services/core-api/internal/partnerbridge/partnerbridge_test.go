@@ -320,3 +320,19 @@ func TestRedactMessageIsOneWay(t *testing.T) {
 		t.Fatal("redaction not deterministic")
 	}
 }
+
+// Phase AL: the CE correlation id rides as X-Correlation-Id so logs on
+// both sides of the seam join on one value.
+func TestClientSendsCorrelationHeader(t *testing.T) {
+	fh := &fakeHTTP{status: 200, body: `{"quote_id":"q1","amount_minor":2850,"currency":"EUR","expires_at":"2026-12-12T00:00:00Z","engine":"rate-engine"}`}
+	c := newClient(t, fh)
+	if _, err := c.RequestQuote(context.Background(), &QuoteRequest{
+		Pickup: "A", Dropoff: "B", PickupAt: "2026-12-12T10:00:00Z",
+		Passengers: 2, ServiceType: "transport", Currency: "EUR",
+		CorrelationID: "sr-corr-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fh.reqs[0].Header.Get("X-Correlation-Id"); got != "sr-corr-1" {
+		t.Fatalf("correlation header: got %q", got)
+	}
+}

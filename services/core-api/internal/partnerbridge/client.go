@@ -140,7 +140,7 @@ func (c *Client) RequestQuote(ctx context.Context, q *QuoteRequest) (*Quote, err
 		return nil, err
 	}
 	var out Quote
-	if err := c.post(ctx, "/api/partner/quotes", q, "", &out); err != nil {
+	if err := c.post(ctx, "/api/partner/quotes", q, "", q.CorrelationID, &out); err != nil {
 		return nil, err
 	}
 	if out.AmountMinor <= 0 {
@@ -163,7 +163,7 @@ func (c *Client) CreateBooking(ctx context.Context, b *BookingRequest) (*Booking
 		return nil, fmt.Errorf("partnerbridge: idempotency key required for any booking")
 	}
 	var out Booking
-	if err := c.post(ctx, "/api/partner/bookings", b, b.IdempotencyKey, &out); err != nil {
+	if err := c.post(ctx, "/api/partner/bookings", b, b.IdempotencyKey, b.CorrelationID, &out); err != nil {
 		return nil, err
 	}
 	if out.BookingID == "" {
@@ -172,7 +172,10 @@ func (c *Client) CreateBooking(ctx context.Context, b *BookingRequest) (*Booking
 	return &out, nil
 }
 
-func (c *Client) post(ctx context.Context, path string, in any, idemKey string, out any) error {
+// corr is the CE-side correlation id (ServiceRequest id): echoed as
+// X-Correlation-Id so LiveryOS's request log and CE's log join on one
+// value end to end (Phase AL).
+func (c *Client) post(ctx context.Context, path string, in any, idemKey, corr string, out any) error {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("partnerbridge: encode: %w", err)
@@ -188,6 +191,9 @@ func (c *Client) post(ctx context.Context, path string, in any, idemKey string, 
 	req.Header.Set("X-Api-Key", c.partnerKey)
 	if idemKey != "" {
 		req.Header.Set("Idempotency-Key", idemKey)
+	}
+	if corr != "" {
+		req.Header.Set("X-Correlation-Id", corr)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

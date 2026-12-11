@@ -83,7 +83,7 @@ func (h *TriageHook) Route(ctx context.Context, req *TriageRequest) (Routing, *T
 		return RouteUntrusted, nil, fmt.Errorf("partnerbridge: tenant, channel and message_ref are required")
 	}
 	var out TriageResponse
-	if err := h.client.post(ctx, "/api/partner/jev/triage", req, "", &out); err != nil {
+	if err := h.client.post(ctx, "/api/partner/jev/triage", req, "", req.MessageRef, &out); err != nil {
 		return RouteUntrusted, nil, err
 	}
 	r, err := h.routeLocal(&out)

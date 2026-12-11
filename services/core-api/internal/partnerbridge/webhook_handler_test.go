@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func buildHandler(t *testing.T, secret string) (http.Handler, ProjectionStore) {
@@ -116,5 +117,68 @@ func TestWebhookHandlerProjectionConflictIs422(t *testing.T) {
 func TestWebhookHandlerHalfWiredRefused(t *testing.T) {
 	if _, err := NewWebhookHandler(nil, nil); err == nil {
 		t.Fatal("nil receiver/projector must refuse — half-wired is fail-closed")
+	}
+}
+
+// --- Phase AK/AL: freshness window, stats endpoint -------------------------
+
+func TestWebhookHandlerRejectsFutureDatedEvent(t *testing.T) {
+	f := readFlowFixture(t, "flow_pt_sequence.json")
+	h, _ := buildHandler(t, f.Secret)
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(f.Events[0].Body), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	envelope["event_id"] = "evt_future_1"
+	envelope["occurred_at"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	body, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := post(t, h, string(body), sign(f.Secret, string(body))); code != http.StatusBadRequest {
+		t.Fatalf("future-dated event: got %d, want 400", code)
+	}
+}
+
+func TestWebhookHandlerRejectsMalformedTimestamp(t *testing.T) {
+	f := readFlowFixture(t, "flow_pt_sequence.json")
+	h, _ := buildHandler(t, f.Secret)
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(f.Events[0].Body), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	envelope["event_id"] = "evt_badts_1"
+	envelope["occurred_at"] = "not-a-timestamp"
+	body, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := post(t, h, string(body), sign(f.Secret, string(body))); code != http.StatusBadRequest {
+		t.Fatalf("malformed occurred_at: got %d, want 400", code)
+	}
+}
+
+func TestWebhookStatsEndpointCountsOutcomes(t *testing.T) {
+	f := readFlowFixture(t, "flow_pt_sequence.json")
+	h, _ := buildHandler(t, f.Secret)
+	// one processed + its duplicate + one forged
+	if code := post(t, h, f.Events[0].Body, f.Events[0].Signature); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	post(t, h, f.Events[0].Body, f.Events[0].Signature)
+	post(t, h, f.Events[0].Body, sign("wrong", f.Events[0].Body))
+
+	req := httptest.NewRequest("GET", "/webhooks/liveryos/stats", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stats: got %d", rec.Code)
+	}
+	var stats map[string]int64
+	if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil {
+		t.Fatal(err)
+	}
+	if stats["processed"] != 1 || stats["duplicate_ack"] != 1 || stats["rejected"] != 1 {
+		t.Fatalf("stats miscounted: %+v", stats)
 	}
 }

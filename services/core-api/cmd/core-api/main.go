@@ -16,6 +16,7 @@ import (
 	"concierge-engine/services/core-api/internal/blobstore"
 	"concierge-engine/services/core-api/internal/config"
 	"concierge-engine/services/core-api/internal/domain"
+	"concierge-engine/services/core-api/internal/partnerbridge"
 	"concierge-engine/services/core-api/internal/server"
 	"concierge-engine/services/core-api/internal/store"
 )
@@ -228,6 +229,34 @@ func main() {
 	} else {
 		srvOpts = append(srvOpts, server.WithRateLimits(
 			cfg.RatePublicRPS, cfg.RatePublicBurst, cfg.RateTenantRPS, cfg.RateTenantBurst))
+	}
+
+	// Phase AD/AE: LiveryOS event subscription. Only wired when the shared
+	// webhook secret is configured — otherwise the route is absent (fail
+	// closed by omission, never an unverified event stream). The seen
+	// store is in-memory: a restart replays in-flight deliveries, and the
+	// projector folds same-fact replays as no-ops, so dedupe durability is
+	// not safety-critical (a Postgres seen store can replace it without
+	// changing the contract).
+	if cfg.LiveryOSWebhookSecret != "" {
+		receiver, err := partnerbridge.NewReceiver(
+			cfg.LiveryOSWebhookSecret, partnerbridge.NewMapSeenStore())
+		if err != nil {
+			log.Fatalf("liveryos webhook receiver: %v", err)
+		}
+		projector, err := partnerbridge.NewProjector(
+			partnerbridge.NewMapProjectionStore())
+		if err != nil {
+			log.Fatalf("liveryos farm-in projector: %v", err)
+		}
+		webhookHandler, err := partnerbridge.NewWebhookHandler(receiver, projector)
+		if err != nil {
+			log.Fatalf("liveryos webhook handler: %v", err)
+		}
+		srvOpts = append(srvOpts, server.WithLiveryOSWebhook(webhookHandler))
+		log.Println("liveryos webhook: POST /webhooks/liveryos wired (HMAC-verified, farm-in projection live)")
+	} else {
+		log.Println("liveryos webhook: CE_LIVERYOS_WEBHOOK_SECRET unset — route absent (seam unwired)")
 	}
 
 	srv := &http.Server{

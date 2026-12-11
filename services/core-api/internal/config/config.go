@@ -54,6 +54,9 @@ type Config struct {
 	RateTenantRPS   float64 // CE_RATE_TENANT_RPS, default 200 (per tenant)
 	RateTenantBurst int     // CE_RATE_TENANT_BURST, default 400
 	RateLimitOff    bool    // CE_RATE_LIMIT=off
+	// Phase AD/AE: LiveryOS event subscription. Empty = seam unwired, the
+	// /webhooks/liveryos route is absent (fail closed by omission).
+	LiveryOSWebhookSecret string // CE_LIVERYOS_WEBHOOK_SECRET
 }
 
 func getenv(k, def string) string {
@@ -94,6 +97,7 @@ func Load() Config {
 		MusicProvider:              getenv("CE_MUSIC_PROVIDER", ""),
 		MusicURL:                   getenv("CE_MUSIC_ADAPTER_URL", ""),
 		MusicKey:                   getenv("CE_MUSIC_API_KEY", ""),
+		LiveryOSWebhookSecret:      getenv("CE_LIVERYOS_WEBHOOK_SECRET", ""),
 		PayoutCallbackSecret:       getenv("CE_PAYOUT_CALLBACK_SECRET", ""),
 		BlobAdapterURL:             getenv("CE_BLOB_ADAPTER_URL", ""),
 		WebhookRotationWindowHours: getenvInt("CE_WEBHOOK_ROTATION_WINDOW_HOURS", 24),

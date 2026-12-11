@@ -24,10 +24,11 @@ import (
 
 // Topics CE subscribes to (must match LiveryOS CE_EVENT_TOPICS).
 var AllowedTopics = map[string]bool{
-	"booking.created":     true,
-	"trip.assigned":       true,
-	"trip.status_changed": true,
-	"invoice.paid":        true,
+	"booking.created":           true,
+	"trip.assigned":             true,
+	"trip.status_changed":       true,
+	"invoice.paid":              true,
+	"affiliate.statement_ready": true,
 }
 
 var (

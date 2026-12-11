@@ -165,7 +165,7 @@ func TestProjectorMalformedPayload(t *testing.T) {
 
 func TestProjectorUnknownTopic(t *testing.T) {
 	p, _ := newProj(t)
-	err := p.Apply(ev(t, "e1", "trip.status_changed", "lisboa_prime",
+	err := p.Apply(ev(t, "e1", "booking.cancelled", "lisboa_prime",
 		map[string]any{"booking_id": "bk_1"}))
 	if !errors.Is(err, ErrUnknownTopic) {
 		t.Fatalf("unprojectable topic must be refused, got %v", err)

@@ -261,6 +261,28 @@ func (p *Projector) Apply(ev *Event) error {
 		p.store.PutFarmIn(existing)
 		return nil
 
+	case "trip.status_changed":
+		var pl struct {
+			BookingID string `json:"booking_id"`
+			Status    string `json:"status"`
+		}
+		if err := unmarshalPayload(ev, &pl); err != nil {
+			return err
+		}
+		if pl.BookingID == "" {
+			return fmt.Errorf("%w: trip.status_changed missing booking_id", ErrProjectionConflict)
+		}
+		existing, ok := p.store.GetFarmIn(pl.BookingID)
+		if !ok {
+			return fmt.Errorf("%w: status change for unknown booking %s", ErrProjectionOrder, pl.BookingID)
+		}
+		if existing.Status == FarmInSettled {
+			return fmt.Errorf("%w: booking %s already settled, cannot status-change", ErrProjectionOrder, pl.BookingID)
+		}
+		// Micro-transitions are recorded in the event stream but do not
+		// mutate the FarmInProjection (which tracks coarse lifecycle).
+		return nil
+
 	case "affiliate.statement_ready":
 		var pl struct {
 			PartnerRef    string           `json:"partner_ref"`

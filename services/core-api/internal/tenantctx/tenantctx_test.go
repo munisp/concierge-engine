@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,10 +240,18 @@ func TestMiddlewareOIDCTamperedSignature(t *testing.T) {
 	h := Middleware(http.HandlerFunc(okHandler))
 
 	token := mintJWT(t, issuer, audience, "sub-1", "org-42", "Acme", "dispatcher", time.Now().Add(time.Hour))
-	token = token[:len(token)-1] + "X"
+	// Tamper the payload (change tenant) while keeping the original signature.
+	parts := strings.Split(token, ".")
+	tamperedPayload := base64urlEncodeJSON(map[string]any{
+		"iss": issuer, "aud": audience, "sub": "sub-1",
+		"exp": time.Now().Add(time.Hour).Unix(),
+		"iat": time.Now().Add(-time.Minute).Unix(),
+		"org_id": "tampered", "org_name": "Acme", "role": "dispatcher",
+	})
+	tampered := parts[0] + "." + tamperedPayload + "." + parts[2]
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/v1/catalog", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Authorization", "Bearer "+tampered)
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("tampered token must be 401, got %d", rec.Code)

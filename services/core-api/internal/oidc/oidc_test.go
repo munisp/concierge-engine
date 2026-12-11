@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -115,8 +116,15 @@ func TestTamperedSignature(t *testing.T) {
 	}
 
 	token := mintJWT(t, issuer, audience, "sub-1", "org-42", "Acme", "dispatcher", time.Now().Add(time.Hour))
-	// Flip last char of signature
-	 tampered := token[:len(token)-1] + "X"
+	// Tamper the payload (change tenant) while keeping the original signature.
+	parts := strings.Split(token, ".")
+	tamperedPayload := base64urlEncodeJSON(map[string]any{
+		"iss": issuer, "aud": audience, "sub": "sub-1",
+		"exp": time.Now().Add(time.Hour).Unix(),
+		"iat": time.Now().Add(-time.Minute).Unix(),
+		"org_id": "tampered", "org_name": "Acme", "role": "dispatcher",
+	})
+	tampered := parts[0] + "." + tamperedPayload + "." + parts[2]
 	_, err := v.Authenticate(t.Context(), "Bearer "+tampered)
 	if err != ErrInvalidToken {
 		t.Fatalf("tampered signature must return ErrInvalidToken, got %v", err)

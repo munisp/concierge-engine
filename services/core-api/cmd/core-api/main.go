@@ -231,21 +231,24 @@ func main() {
 			cfg.RatePublicRPS, cfg.RatePublicBurst, cfg.RateTenantRPS, cfg.RateTenantBurst))
 	}
 
-	// Phase AD/AE: LiveryOS event subscription. Only wired when the shared
-	// webhook secret is configured — otherwise the route is absent (fail
-	// closed by omission, never an unverified event stream). The seen
-	// store is in-memory: a restart replays in-flight deliveries, and the
-	// projector folds same-fact replays as no-ops, so dedupe durability is
-	// not safety-critical (a Postgres seen store can replace it without
-	// changing the contract).
+	// Phase AD/AE/AG: the LiveryOS seam. ONE projection store is shared by
+	// the webhook projector (writes) and the farm-in service (reads live
+	// status) — status must come from verified events, not wishes.
+	projStore := partnerbridge.NewMapProjectionStore()
+	// Phase AD/AE: event subscription. Only wired when the shared webhook
+	// secret is configured — otherwise the route is absent (fail closed
+	// by omission, never an unverified event stream). The seen store is
+	// in-memory: a restart replays in-flight deliveries, and the
+	// projector folds same-fact replays as no-ops, so dedupe durability
+	// is not safety-critical (a Postgres seen store can replace it
+	// without changing the contract).
 	if cfg.LiveryOSWebhookSecret != "" {
 		receiver, err := partnerbridge.NewReceiver(
 			cfg.LiveryOSWebhookSecret, partnerbridge.NewMapSeenStore())
 		if err != nil {
 			log.Fatalf("liveryos webhook receiver: %v", err)
 		}
-		projector, err := partnerbridge.NewProjector(
-			partnerbridge.NewMapProjectionStore())
+		projector, err := partnerbridge.NewProjector(projStore)
 		if err != nil {
 			log.Fatalf("liveryos farm-in projector: %v", err)
 		}
@@ -257,6 +260,24 @@ func main() {
 		log.Println("liveryos webhook: POST /webhooks/liveryos wired (HMAC-verified, farm-in projection live)")
 	} else {
 		log.Println("liveryos webhook: CE_LIVERYOS_WEBHOOK_SECRET unset — route absent (seam unwired)")
+	}
+
+	// Phase AG: demand-side farm-in. All of URL/key/market or none.
+	if cfg.LiveryOSPartnerURL != "" {
+		bridgeClient, err := partnerbridge.NewClient(
+			cfg.LiveryOSPartnerURL, cfg.LiveryOSPartnerKey, cfg.LiveryOSMarket, nil)
+		if err != nil {
+			log.Fatalf("liveryos farm-in client: %v", err)
+		}
+		farmIn, err := domain.NewFarmInService(bridgeClient, cfg.LiveryOSMarket, projStore)
+		if err != nil {
+			log.Fatalf("liveryos farm-in service: %v", err)
+		}
+		svc.FarmIn = farmIn
+		log.Printf("liveryos farm-in: %s market %s (POST /v1/requests/{id}/farm-in live)",
+			cfg.LiveryOSPartnerURL, cfg.LiveryOSMarket)
+	} else {
+		log.Println("liveryos farm-in: CE_LIVERYOS_PARTNER_URL unset — routes answer 503 (seam unwired)")
 	}
 
 	srv := &http.Server{

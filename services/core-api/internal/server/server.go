@@ -128,6 +128,7 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 
 	// Phase 3: public API keys, webhooks marketplace, referrals, GDS, instant-on
 	h.registerPhase3(mux)
+	h.registerFarmIn(mux)
 
 	// Phase 4: case management (CRM stays the identity spine; cases are the work)
 	h.registerPhase4(mux)

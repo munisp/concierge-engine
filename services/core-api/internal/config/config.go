@@ -57,6 +57,11 @@ type Config struct {
 	// Phase AD/AE: LiveryOS event subscription. Empty = seam unwired, the
 	// /webhooks/liveryos route is absent (fail closed by omission).
 	LiveryOSWebhookSecret string // CE_LIVERYOS_WEBHOOK_SECRET
+	// Phase AG: farm-in partner edge (demand side). All three or none;
+	// empty URL = svc.FarmIn nil and the routes answer 503 honestly.
+	LiveryOSPartnerURL string // CE_LIVERYOS_PARTNER_URL (https only)
+	LiveryOSPartnerKey string // CE_LIVERYOS_PARTNER_KEY (scoped: quotes.request, bookings.create)
+	LiveryOSMarket     string // CE_LIVERYOS_MARKET (PT|NG)
 }
 
 func getenv(k, def string) string {
@@ -98,6 +103,9 @@ func Load() Config {
 		MusicURL:                   getenv("CE_MUSIC_ADAPTER_URL", ""),
 		MusicKey:                   getenv("CE_MUSIC_API_KEY", ""),
 		LiveryOSWebhookSecret:      getenv("CE_LIVERYOS_WEBHOOK_SECRET", ""),
+		LiveryOSPartnerURL:         getenv("CE_LIVERYOS_PARTNER_URL", ""),
+		LiveryOSPartnerKey:         getenv("CE_LIVERYOS_PARTNER_KEY", ""),
+		LiveryOSMarket:             getenv("CE_LIVERYOS_MARKET", "PT"),
 		PayoutCallbackSecret:       getenv("CE_PAYOUT_CALLBACK_SECRET", ""),
 		BlobAdapterURL:             getenv("CE_BLOB_ADAPTER_URL", ""),
 		WebhookRotationWindowHours: getenvInt("CE_WEBHOOK_ROTATION_WINDOW_HOURS", 24),

@@ -100,6 +100,9 @@ type Services struct {
 	Insights      *InsightsService
 	Supply        *SupplyService
 	Trips         *TripService
+	// FarmIn (Phase AG) is nil unless CE_LIVERYOS_PARTNER_* is configured
+	// — routes must answer 503, never pretend demand was farmed.
+	FarmIn *FarmInService
 	Audit         *AuditService
 	Policy        *PolicyClient
 	Ledger        *LedgerClient

@@ -1,0 +1,198 @@
+package domain
+
+// Farm-in orchestration (Phase AG): when a ServiceRequest item is
+// transport work CE does not fulfill with its own supply, the item is
+// farmed into LiveryOS through the partner edge — quote first (unpriced
+// demand is never farmed), then booking with a deterministic idempotency
+// key so any retry replays instead of double-booking.
+//
+// Status comes from the shared partnerbridge projection store — the same
+// store the LiveryOS webhook folds events into (wired in main). If the
+// webhook is not wired the status honestly stays at the booking
+// response's "created" — we never claim progression we have not seen.
+//
+// Durability note: records are in-memory here; the LiveryOS side is the
+// system of record (a CE restart can re-derive state by replaying the
+// SAME deterministic idempotency key — the booking replays, never
+// duplicates). A Postgres record store can replace the map without
+// changing the contract.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	"concierge-engine/services/core-api/internal/model"
+	"concierge-engine/services/core-api/internal/partnerbridge"
+)
+
+// FarmInBridge is the supply-edge client (*partnerbridge.Client in prod).
+type FarmInBridge interface {
+	RequestQuote(ctx context.Context, q *partnerbridge.QuoteRequest) (*partnerbridge.Quote, error)
+	CreateBooking(ctx context.Context, b *partnerbridge.BookingRequest) (*partnerbridge.Booking, error)
+}
+
+// farmableVerticals maps CE item verticals to LiveryOS service types.
+// Anything else (restaurant, spa, tickets…) is CE's own supply and must
+// never be farmed into the chauffeur network.
+var farmableVerticals = map[string]string{
+	"CHAUFFEUR_POINT_TO_POINT": "transport",
+	"CHAUFFEUR_HOURLY":         "transport",
+	"AIRPORT_MEET_GREET":       "transport",
+	"transport":                "transport",
+	"chauffeur":                "transport",
+	"multi_service":            "multi_service",
+}
+
+// FarmInRecord links one CE request item to one LiveryOS booking.
+type FarmInRecord struct {
+	ID          string    `json:"id"`
+	TenantID    string    `json:"tenant_id"`
+	RequestID   string    `json:"request_id"`
+	ItemID      string    `json:"item_id"`
+	QuoteID     string    `json:"quote_id"`
+	BookingID   string    `json:"booking_id"`
+	AmountMinor int64     `json:"amount_minor"`
+	Currency    string    `json:"currency"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// FarmInView is a record plus its live supply-side status.
+type FarmInView struct {
+	FarmInRecord
+	Status string `json:"status"` // booking_created | trip_assigned | settled | created
+}
+
+type FarmInService struct {
+	bridge      FarmInBridge
+	market      string
+	currency    string
+	projections partnerbridge.ProjectionStore
+
+	mu      sync.Mutex
+	records map[string]*FarmInRecord // key: tenant + "/" + request + "/" + item
+}
+
+func NewFarmInService(bridge FarmInBridge, market string,
+	projections partnerbridge.ProjectionStore) (*FarmInService, error) {
+	if bridge == nil {
+		return nil, fmt.Errorf("farmin: bridge client required — unconfigured farm-in must be absent, not silent")
+	}
+	currency, ok := partnerbridge.MarketCurrency[market]
+	if !ok {
+		return nil, fmt.Errorf("farmin: unknown market %q", market)
+	}
+	if projections == nil {
+		return nil, fmt.Errorf("farmin: projection store required — status must come from verified events, not wishes")
+	}
+	return &FarmInService{bridge: bridge, market: market, currency: currency,
+		projections: projections, records: map[string]*FarmInRecord{}}, nil
+}
+
+// FarmItem farms one request item into LiveryOS. Idempotent per item:
+// the same (request, item) returns the same record, and the booking's
+// deterministic idempotency key makes even a post-crash retry replay.
+func (s *FarmInService) FarmItem(ctx context.Context, tenantID string,
+	sr *model.ServiceRequest, itemID string) (*FarmInRecord, error) {
+	if sr == nil {
+		return nil, errors.New("farmin: request required")
+	}
+	key := tenantID + "/" + sr.ID + "/" + itemID
+	s.mu.Lock()
+	if existing, ok := s.records[key]; ok {
+		s.mu.Unlock()
+		return existing, nil
+	}
+	s.mu.Unlock()
+
+	var item *model.ServiceItem
+	for i := range sr.Items {
+		if sr.Items[i].ID == itemID {
+			item = &sr.Items[i]
+			break
+		}
+	}
+	if item == nil {
+		return nil, fmt.Errorf("farmin: request %s has no item %q", sr.ID, itemID)
+	}
+	serviceType, ok := farmableVerticals[item.Vertical]
+	if !ok {
+		return nil, fmt.Errorf("farmin: vertical %q is not farmable transport work — only transport/chauffeur/multi_service farm into LiveryOS", item.Vertical)
+	}
+	if item.PickupAddress == "" || item.DropoffAddress == "" {
+		return nil, fmt.Errorf("farmin: item %s needs pickup AND dropoff — unlocated demand is never farmed", itemID)
+	}
+	passengers := item.Passengers
+	if passengers <= 0 {
+		passengers = 1
+	}
+	correlation := sr.ID + ":" + item.ID
+	idemSum := sha256.Sum256([]byte("farm-in:" + key))
+	idemKey := "fi-" + hex.EncodeToString(idemSum[:])[:32]
+
+	quote, err := s.bridge.RequestQuote(ctx, &partnerbridge.QuoteRequest{
+		Pickup:        item.PickupAddress,
+		Dropoff:       item.DropoffAddress,
+		PickupAt:      time.Unix(item.PickupAt, 0).UTC().Format(time.RFC3339),
+		Passengers:    passengers,
+		ServiceType:   serviceType,
+		Currency:      s.currency,
+		CorrelationID: correlation,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("farmin: quote: %w", err)
+	}
+	booking, err := s.bridge.CreateBooking(ctx, &partnerbridge.BookingRequest{
+		QuoteID: quote.QuoteID, CorrelationID: correlation,
+		IdempotencyKey: idemKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("farmin: booking: %w", err)
+	}
+
+	rec := &FarmInRecord{
+		ID: "fi_" + idemKey[3:19], TenantID: tenantID,
+		RequestID: sr.ID, ItemID: itemID,
+		QuoteID: quote.QuoteID, BookingID: booking.BookingID,
+		AmountMinor: quote.AmountMinor, Currency: quote.Currency,
+		CreatedAt: time.Now().UTC(),
+	}
+	s.mu.Lock()
+	// a concurrent call may have won the race — replay its record
+	if existing, ok := s.records[key]; ok {
+		s.mu.Unlock()
+		return existing, nil
+	}
+	s.records[key] = rec
+	s.mu.Unlock()
+	return rec, nil
+}
+
+// ListForRequest returns farm-ins for a request with live status folded
+// from the verified-event projection (falls back to "created" when the
+// webhook has not delivered yet — honest, never invented progression).
+func (s *FarmInService) ListForRequest(tenantID, requestID string) []*FarmInView {
+	s.mu.Lock()
+	var out []*FarmInView
+	for _, rec := range s.records {
+		if rec.TenantID == tenantID && rec.RequestID == requestID {
+			out = append(out, &FarmInView{FarmInRecord: *rec,
+				Status: s.statusOf(rec.BookingID)})
+		}
+	}
+	s.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func (s *FarmInService) statusOf(bookingID string) string {
+	if p, ok := s.projections.GetFarmIn(bookingID); ok {
+		return string(p.Status)
+	}
+	return "created" // booking acked, no lifecycle events seen yet
+}

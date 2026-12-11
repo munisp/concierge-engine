@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"concierge-engine/services/core-api/internal/model"
+	"concierge-engine/services/core-api/internal/search"
 	"concierge-engine/services/core-api/internal/store"
 )
 
@@ -51,7 +52,13 @@ type Deps struct {
 	MusicProvider string // CE_MUSIC_PROVIDER: mubert | beatoven | musicgen
 	MusicURL      string // CE_MUSIC_ADAPTER_URL: render endpoint
 	MusicKey      string // CE_MUSIC_API_KEY
-	Now           func() time.Time
+	// OpenSearch general search (Gap 2).
+	OpenSearchURL   string
+	OpenSearchIndex string
+	// SMS / push channel adapters (Gap 4).
+	SMSURL  string
+	PushURL string
+	Now     func() time.Time
 }
 
 type Services struct {
@@ -103,6 +110,10 @@ type Services struct {
 	// FarmIn (Phase AG) is nil unless CE_LIVERYOS_PARTNER_* is configured
 	// — routes must answer 503, never pretend demand was farmed.
 	FarmIn *FarmInService
+	// Search (Gap 2) is nil unless CE_OPENSEARCH_URL is configured.
+	Search *SearchService
+	// Devices (Gap 4) manages push token registry.
+	Devices *DeviceService
 	Audit         *AuditService
 	Policy        *PolicyClient
 	Ledger        *LedgerClient
@@ -168,7 +179,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Cases = &CaseService{s: s, assist: NewCaseAssistClient(deps.AgentURL), waURL: deps.WhatsAppURL}
 	s.Geo = NewGeoService(s, deps.GeocodeURL, deps.GeocodeKey)
 	s.Receipts = NewReceiptsService(s, deps.WhatsAppURL, deps.OperatorPhone)
-	s.Outreach = NewOutreachService(s, deps.WhatsAppURL, deps.EmailURL)
+	s.Outreach = NewOutreachService(s, deps.WhatsAppURL, deps.EmailURL, deps.SMSURL, deps.PushURL)
 	s.FollowUps = &FollowUpService{s: s}
 	s.Sequences = &SequenceService{s: s}
 	s.PartnerOps = &PartnerOpsService{s: s}
@@ -184,6 +195,14 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Channels = &ChannelService{s: s}
 	s.RateCards = &RateCardService{s: s}
 	s.Folios = &FolioService{s: s}
+	// Gap 2: search — nil when unconfigured.
+	if deps.OpenSearchURL != "" {
+		if sc, err := search.NewClient(deps.OpenSearchURL, deps.OpenSearchIndex, nil); err == nil {
+			s.Search = NewSearchService(s, sc)
+		}
+	}
+	// Gap 4: device registry.
+	s.Devices = NewDeviceService(s)
 	// Webhook fan-out hooks the event spine after outbox persistence.
 	s.Events.hook = func(ctx context.Context, tenantID, eventType, eventID string, payload map[string]any) {
 		s.Webhooks.FanOut(ctx, tenantID, eventType, eventID, payload)

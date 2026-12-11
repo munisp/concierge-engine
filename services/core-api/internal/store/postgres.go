@@ -71,6 +71,7 @@ func (p *postgres) Handoffs() HandoffStore           { return pgHandoffs{p} }
 func (p *postgres) Outbox() OutboxStore              { return pgOutbox{p} }
 func (p *postgres) Attribution() AttributionStore    { return pgAttribution{p} }
 func (p *postgres) Outreach() OutreachStore          { return pgOutreach{p} }
+func (p *postgres) Devices() DeviceStore             { return pgDevices{p} }
 
 // ------------------------------------------------------------- tenants
 type pgTenants struct{ p *postgres }
@@ -1388,4 +1389,43 @@ func (s pgAttribution) Track(ctx context.Context, e *model.AttributionEvent) err
 		return err
 	}
 	return tx.Commit()
+}
+
+// ------------------------------------------------------------- devices (Gap 4)
+type pgDevices struct{ p *postgres }
+
+func (s pgDevices) UpsertToken(ctx context.Context, d *model.DeviceToken) error {
+	_, err := s.p.db.ExecContext(ctx,
+		`INSERT INTO device_tokens (id, tenant_id, client_id, token, platform, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $6)
+		 ON CONFLICT (tenant_id, client_id, token) DO UPDATE SET
+		   platform = EXCLUDED.platform,
+		   updated_at = EXCLUDED.updated_at`,
+		d.ID, d.TenantID, d.ClientID, d.Token, d.Platform, d.CreatedAt)
+	return err
+}
+
+func (s pgDevices) TokensForClient(ctx context.Context, tenantID, clientID string) ([]model.DeviceToken, error) {
+	rows, err := s.p.db.QueryContext(ctx,
+		`SELECT id, tenant_id, client_id, token, platform, created_at, updated_at
+		 FROM device_tokens WHERE tenant_id = $1 AND client_id = $2`, tenantID, clientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.DeviceToken
+	for rows.Next() {
+		var d model.DeviceToken
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.ClientID, &d.Token, &d.Platform, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s pgDevices) DeleteToken(ctx context.Context, tenantID, id string) error {
+	_, err := s.p.db.ExecContext(ctx,
+		`DELETE FROM device_tokens WHERE tenant_id = $1 AND id = $2`, tenantID, id)
+	return err
 }

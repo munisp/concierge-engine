@@ -90,6 +90,10 @@ func main() {
 		MusicKey:             cfg.MusicKey,
 		PayoutCallbackSecret: cfg.PayoutCallbackSecret,
 		StorageEngine:        storageEngine,
+		OpenSearchURL:        cfg.OpenSearchURL,
+		OpenSearchIndex:      cfg.OpenSearchIndex,
+		SMSURL:               cfg.SMSURL,
+		PushURL:              cfg.PushURL,
 		Now:                  time.Now,
 	})
 	if cfg.FieldKeyB64 == "" {
@@ -106,6 +110,17 @@ func main() {
 	}
 	if cfg.AmadeusID == "" {
 		log.Println("GDS: no Amadeus credentials — deterministic mock supply (dev/CI)")
+	}
+	if svc.Search == nil {
+		log.Println("search: CE_OPENSEARCH_URL unset — routes answer 503 (seam unwired)")
+	} else {
+		log.Println("search: OpenSearch wired")
+	}
+	if cfg.SMSURL == "" {
+		log.Println("SMS: CE_SMS_ADAPTER_URL unset — SMS sends record failed honestly")
+	}
+	if cfg.PushURL == "" {
+		log.Println("push: CE_PUSH_ADAPTER_URL unset — push sends record failed honestly")
 	}
 
 	// Phase 3: background webhook dispatcher (at-least-once delivery,
@@ -269,6 +284,12 @@ func main() {
 		}
 		log.Println("liveryos seam stores: postgres (restart-safe)")
 	}
+	// Create projector early so the poller can share it (Gap 5).
+	projector, projErr := partnerbridge.NewProjector(projStore)
+	if projErr != nil {
+		log.Fatalf("liveryos farm-in projector: %v", projErr)
+	}
+
 	// Phase AD/AE: event subscription. Only wired when the shared webhook
 	// secret is configured — otherwise the route is absent (fail closed
 	// by omission, never an unverified event stream). The seen store is
@@ -281,10 +302,6 @@ func main() {
 			cfg.LiveryOSWebhookSecret, seenStore)
 		if err != nil {
 			log.Fatalf("liveryos webhook receiver: %v", err)
-		}
-		projector, err := partnerbridge.NewProjector(projStore)
-		if err != nil {
-			log.Fatalf("liveryos farm-in projector: %v", err)
 		}
 		webhookHandler, err := partnerbridge.NewWebhookHandler(receiver, projector)
 		if err != nil {
@@ -329,6 +346,18 @@ func main() {
 		svc.FarmIn = farmIn
 		log.Printf("liveryos farm-in: %s market %s (POST /v1/requests/{id}/farm-in live)",
 			cfg.LiveryOSPartnerURL, cfg.LiveryOSMarket)
+		// Gap 5: farm-in status poller.
+		if projector != nil {
+			poller, err := domain.NewFarmInPoller(cfg.LiveryOSPartnerURL, cfg.LiveryOSPartnerKey, projector, farmRecordStore, farmHTTP, time.Now)
+			if err != nil {
+				log.Printf("liveryos farm-in poller: %v", err)
+			} else if !poller.IsDisabled() {
+				go poller.Run(dispatchCtx)
+				log.Println("liveryos farm-in poller: started")
+			} else {
+				log.Println("liveryos farm-in poller: disabled (endpoint unconfigured)")
+			}
+		}
 	} else {
 		log.Println("liveryos farm-in: CE_LIVERYOS_PARTNER_URL unset — routes answer 503 (seam unwired)")
 	}

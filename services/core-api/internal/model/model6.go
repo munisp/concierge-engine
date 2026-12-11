@@ -42,6 +42,8 @@ const (
 const (
 	OutreachChannelWhatsApp = "whatsapp"
 	OutreachChannelEmail    = "email"
+	OutreachChannelSMS      = "sms"
+	OutreachChannelPush     = "push"
 )
 
 // MessageTemplate (Phase 21) is a tenant-managed outreach message body.

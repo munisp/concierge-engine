@@ -69,6 +69,12 @@ type Config struct {
 	KeycloakIssuer     string // e.g. https://keycloak.example.com/realms/concierge
 	KeycloakAudience   string // e.g. core-api
 	KeycloakJWKSTTLMin int    // CE_KEYCLOAK_JWKS_TTL_MIN, default 15
+	// OpenSearch general search (Gap 2). Empty = search routes answer 503.
+	OpenSearchURL   string // CE_OPENSEARCH_URL
+	OpenSearchIndex string // CE_OPENSEARCH_INDEX, default "concierge"
+	// SMS / push channel adapters (Gap 4). Empty = record-only / not configured.
+	SMSURL  string // CE_SMS_ADAPTER_URL (Twilio-class)
+	PushURL string // CE_PUSH_ADAPTER_URL (FCM-class)
 }
 
 func getenv(k, def string) string {
@@ -125,6 +131,10 @@ func Load() Config {
 		KeycloakIssuer:             getenv("CE_KEYCLOAK_ISSUER", ""),
 		KeycloakAudience:           getenv("CE_KEYCLOAK_AUDIENCE", "core-api"),
 		KeycloakJWKSTTLMin:         getenvInt("CE_KEYCLOAK_JWKS_TTL_MIN", 15),
+		OpenSearchURL:              getenv("CE_OPENSEARCH_URL", ""),
+		OpenSearchIndex:            getenv("CE_OPENSEARCH_INDEX", "concierge"),
+		SMSURL:                     getenv("CE_SMS_ADAPTER_URL", ""),
+		PushURL:                    getenv("CE_PUSH_ADAPTER_URL", ""),
 	}
 }
 

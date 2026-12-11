@@ -178,6 +178,8 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerPhase73(mux)
 	h.registerPhase74(mux)
 	h.registerPhase55(mux)
+	h.registerSearch(mux)
+	h.registerDevices(mux)
 
 	// LiveryOS event subscription (Phase AD): mounted only when wired —
 	// the route's authn is the HMAC signature itself, so an unwired

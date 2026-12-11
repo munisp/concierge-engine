@@ -41,10 +41,12 @@ type OutreachService struct {
 	s        *Services
 	waURL    string // WhatsApp adapter base URL; empty = record-only
 	emailURL string // Phase 39: email adapter base URL; empty = record-only
+	smsURL   string // Gap 4: SMS adapter base URL; empty = record-only
+	pushURL  string // Gap 4: push adapter base URL; empty = record-only
 }
 
-func NewOutreachService(s *Services, waURL, emailURL string) *OutreachService {
-	return &OutreachService{s: s, waURL: waURL, emailURL: emailURL}
+func NewOutreachService(s *Services, waURL, emailURL, smsURL, pushURL string) *OutreachService {
+	return &OutreachService{s: s, waURL: waURL, emailURL: emailURL, smsURL: smsURL, pushURL: pushURL}
 }
 
 // EmailIntroMaxTouches bounds the Phase 39 b2b-introduction exception: a
@@ -339,7 +341,8 @@ func (svc *OutreachService) Send(ctx context.Context, tenantID string, in SendOu
 	if in.Channel == "" {
 		in.Channel = model.OutreachChannelWhatsApp
 	}
-	if in.Channel != model.OutreachChannelWhatsApp && in.Channel != model.OutreachChannelEmail {
+	if in.Channel != model.OutreachChannelWhatsApp && in.Channel != model.OutreachChannelEmail &&
+		in.Channel != model.OutreachChannelSMS && in.Channel != model.OutreachChannelPush {
 		return nil, fmt.Errorf("%w: unknown outreach channel %q", httpx.ErrValidation, in.Channel)
 	}
 	in.Subject = strings.TrimSpace(in.Subject)
@@ -431,6 +434,13 @@ func (svc *OutreachService) Send(ctx context.Context, tenantID string, in SendOu
 			in.Body = withReoptFooter(in.Body, reoptURL)
 			o.Body = in.Body
 		}
+	case model.OutreachChannelSMS:
+		if cl.Phone == "" {
+			return nil, fmt.Errorf("%w: client has no phone on file", httpx.ErrValidation)
+		}
+		recipient = cl.Phone
+	case model.OutreachChannelPush:
+		// Recipient is resolved at delivery time from device tokens.
 	default:
 		if cl.Phone == "" {
 			return nil, fmt.Errorf("%w: client has no phone on file", httpx.ErrValidation)
@@ -508,10 +518,24 @@ func (svc *OutreachService) record(ctx context.Context, o *model.OutreachSend) (
 // failure yields status "failed" with the cause in detail — never an error,
 // so the send record always lands.
 func (svc *OutreachService) deliver(ctx context.Context, tenantID, channel, recipient string, in SendOutreachInput, unsubURL string) (status, detail, externalRef string) {
-	if channel == model.OutreachChannelEmail {
+	switch channel {
+	case model.OutreachChannelEmail:
 		return svc.deliverEmail(ctx, tenantID, recipient, in, unsubURL)
+	case model.OutreachChannelSMS:
+		return svc.deliverSMS(ctx, tenantID, recipient, in)
+	case model.OutreachChannelPush:
+		tokens, err := svc.s.Store.Devices().TokensForClient(ctx, tenantID, in.ClientID)
+		if err != nil || len(tokens) == 0 {
+			return "failed", "no device tokens registered for push", ""
+		}
+		var toks []string
+		for _, t := range tokens {
+			toks = append(toks, t.Token)
+		}
+		return svc.deliverPush(ctx, tenantID, toks, in)
+	default:
+		return svc.deliverWhatsApp(ctx, tenantID, recipient, in)
 	}
-	return svc.deliverWhatsApp(ctx, tenantID, recipient, in)
 }
 
 // deliverWhatsApp calls the WA adapter /v1/send.

@@ -595,5 +595,17 @@ type Store interface {
 	ChauffeurLinks() ChauffeurLinkStore
 	RateCards() RateCardStore
 	Folios() FolioStore
+	// DeviceStore (Gap 4): push token registry.
+	Devices() DeviceStore
 	Close()
+}
+
+// DeviceStore is a tenant-scoped push token registry.
+type DeviceStore interface {
+	// UpsertToken is idempotent per (tenant, client, token).
+	UpsertToken(ctx context.Context, d *model.DeviceToken) error
+	// TokensForClient returns the client's registered device tokens.
+	TokensForClient(ctx context.Context, tenantID, clientID string) ([]model.DeviceToken, error)
+	// DeleteToken removes one token.
+	DeleteToken(ctx context.Context, tenantID, id string) error
 }

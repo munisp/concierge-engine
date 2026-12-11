@@ -80,6 +80,7 @@ type memory struct {
 	payouts       map[string]*model.Payout
 	payoutIdem    map[string]string
 	audit         []model.AuditEntry
+	deviceTokens  map[string]*model.DeviceToken // tenantID|id (Gap 4)
 }
 
 func NewMemory() Store {
@@ -142,6 +143,7 @@ func NewMemory() Store {
 		legs:          map[string]*model.ItineraryLeg{},
 		batches:       map[string]*model.SettlementBatch{},
 		batchIdem:     map[string]string{},
+		deviceTokens:  map[string]*model.DeviceToken{},
 	}
 }
 
@@ -172,6 +174,7 @@ func (m *memory) Embeddings() EmbeddingStore       { return &memEmbeddings{m} }
 func (m *memory) Geo() GeoStore                    { return &memGeo{m} }
 func (m *memory) Receipts() ReceiptStore           { return &memReceipts{m} }
 func (m *memory) Outreach() OutreachStore          { return &memOutreach{m} }
+func (m *memory) Devices() DeviceStore             { return &memDevices{m} }
 
 // ------------------------------------------------------------- tenants
 type memTenants struct{ m *memory }
@@ -840,5 +843,48 @@ func (s *memAttribution) Track(_ context.Context, e *model.AttributionEvent) err
 		cp.At = time.Now().UTC() // Phase 40: deliverability windows read this
 	}
 	s.m.attribution = append(s.m.attribution, cp)
+	return nil
+}
+
+// ------------------------------------------------------------- devices (Gap 4)
+type memDevices struct{ m *memory }
+
+func (s *memDevices) UpsertToken(_ context.Context, d *model.DeviceToken) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	// Idempotent upsert per (tenant, client, token)
+	for key, existing := range s.m.deviceTokens {
+		if existing.TenantID == d.TenantID && existing.ClientID == d.ClientID && existing.Token == d.Token {
+			d.ID = existing.ID
+			d.CreatedAt = existing.CreatedAt
+			d.UpdatedAt = time.Now().UTC()
+			cp := *d
+			s.m.deviceTokens[key] = &cp
+			return nil
+		}
+	}
+	d.CreatedAt = time.Now().UTC()
+	d.UpdatedAt = d.CreatedAt
+	cp := *d
+	s.m.deviceTokens[d.TenantID+"/"+d.ID] = &cp
+	return nil
+}
+
+func (s *memDevices) TokensForClient(_ context.Context, tenantID, clientID string) ([]model.DeviceToken, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	var out []model.DeviceToken
+	for _, d := range s.m.deviceTokens {
+		if d.TenantID == tenantID && d.ClientID == clientID {
+			out = append(out, *d)
+		}
+	}
+	return out, nil
+}
+
+func (s *memDevices) DeleteToken(_ context.Context, tenantID, id string) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	delete(s.m.deviceTokens, tenantID+"/"+id)
 	return nil
 }

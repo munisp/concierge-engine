@@ -6,6 +6,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"log"
 	"net/http"
 	"os"
@@ -264,8 +266,26 @@ func main() {
 
 	// Phase AG: demand-side farm-in. All of URL/key/market or none.
 	if cfg.LiveryOSPartnerURL != "" {
+		var farmHTTP *http.Client
+		if cfg.LiveryOSPartnerCA != "" {
+			// private-CA deployment (staging, the pair test): extend the
+			// system pool with the operator's PEM.
+			pem, err := os.ReadFile(cfg.LiveryOSPartnerCA)
+			if err != nil {
+				log.Fatalf("liveryos farm-in CA: %v", err)
+			}
+			pool, err := x509.SystemCertPool()
+			if err != nil || pool == nil {
+				pool = x509.NewCertPool()
+			}
+			if !pool.AppendCertsFromPEM(pem) {
+				log.Fatalf("liveryos farm-in CA: %s has no PEM certs", cfg.LiveryOSPartnerCA)
+			}
+			farmHTTP = &http.Client{Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+		}
 		bridgeClient, err := partnerbridge.NewClient(
-			cfg.LiveryOSPartnerURL, cfg.LiveryOSPartnerKey, cfg.LiveryOSMarket, nil)
+			cfg.LiveryOSPartnerURL, cfg.LiveryOSPartnerKey, cfg.LiveryOSMarket, farmHTTP)
 		if err != nil {
 			log.Fatalf("liveryos farm-in client: %v", err)
 		}

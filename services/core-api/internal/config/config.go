@@ -62,6 +62,7 @@ type Config struct {
 	LiveryOSPartnerURL string // CE_LIVERYOS_PARTNER_URL (https only)
 	LiveryOSPartnerKey string // CE_LIVERYOS_PARTNER_KEY (scoped: quotes.request, bookings.create)
 	LiveryOSMarket     string // CE_LIVERYOS_MARKET (PT|NG)
+	LiveryOSPartnerCA  string // CE_LIVERYOS_PARTNER_CA — PEM file for private-CA deployments
 }
 
 func getenv(k, def string) string {
@@ -106,6 +107,7 @@ func Load() Config {
 		LiveryOSPartnerURL:         getenv("CE_LIVERYOS_PARTNER_URL", ""),
 		LiveryOSPartnerKey:         getenv("CE_LIVERYOS_PARTNER_KEY", ""),
 		LiveryOSMarket:             getenv("CE_LIVERYOS_MARKET", "PT"),
+		LiveryOSPartnerCA:          getenv("CE_LIVERYOS_PARTNER_CA", ""),
 		PayoutCallbackSecret:       getenv("CE_PAYOUT_CALLBACK_SECRET", ""),
 		BlobAdapterURL:             getenv("CE_BLOB_ADAPTER_URL", ""),
 		WebhookRotationWindowHours: getenvInt("CE_WEBHOOK_ROTATION_WINDOW_HOURS", 24),

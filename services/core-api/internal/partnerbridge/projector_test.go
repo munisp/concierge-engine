@@ -171,3 +171,55 @@ func TestProjectorUnknownTopic(t *testing.T) {
 		t.Fatalf("unprojectable topic must be refused, got %v", err)
 	}
 }
+
+func stmtPayload() map[string]any {
+	return map[string]any{
+		"partner_ref": "aff-01", "statement_id": "stmt_abc123",
+		"line_count": 3, "unpriced_lines": []string{"B-9"},
+		"nets":     map[string]any{"EUR": -2200, "NGN": 3500},
+		"markdown": "# Affiliate Settlement Statement",
+	}
+}
+
+func TestProjectorStatementFoldsAndReplays(t *testing.T) {
+	p, store := newProj(t)
+	if err := p.Apply(ev(t, "e1", "affiliate.statement_ready", "lisboa_prime", stmtPayload())); err != nil {
+		t.Fatal(err)
+	}
+	sp, ok := store.GetStatement("stmt_abc123")
+	if !ok {
+		t.Fatal("statement not projected")
+	}
+	if sp.PartnerRef != "aff-01" || sp.LineCount != 3 || sp.UnpricedCount != 1 {
+		t.Fatalf("bad projection: %+v", sp)
+	}
+	if sp.Nets["EUR"] != -2200 || sp.Nets["NGN"] != 3500 {
+		t.Fatalf("nets must be per-currency, got %+v", sp.Nets)
+	}
+	// identical replay = idempotent no-op
+	if err := p.Apply(ev(t, "e2", "affiliate.statement_ready", "lisboa_prime", stmtPayload())); err != nil {
+		t.Fatalf("replay must be a no-op, got %v", err)
+	}
+}
+
+func TestProjectorStatementContradictionRefused(t *testing.T) {
+	p, _ := newProj(t)
+	if err := p.Apply(ev(t, "e1", "affiliate.statement_ready", "lisboa_prime", stmtPayload())); err != nil {
+		t.Fatal(err)
+	}
+	bad := stmtPayload()
+	bad["nets"] = map[string]any{"EUR": -9999} // same id, different money
+	err := p.Apply(ev(t, "e2", "affiliate.statement_ready", "lisboa_prime", bad))
+	if !errors.Is(err, ErrProjectionConflict) {
+		t.Fatalf("money drift on same statement id must conflict, got %v", err)
+	}
+}
+
+func TestProjectorStatementMissingFieldsRefused(t *testing.T) {
+	p, _ := newProj(t)
+	err := p.Apply(ev(t, "e1", "affiliate.statement_ready", "lisboa_prime",
+		map[string]any{"partner_ref": "aff-01"}))
+	if !errors.Is(err, ErrProjectionConflict) {
+		t.Fatalf("missing statement_id must refuse, got %v", err)
+	}
+}

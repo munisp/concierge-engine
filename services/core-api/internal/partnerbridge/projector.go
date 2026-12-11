@@ -58,21 +58,41 @@ type FarmInProjection struct {
 	Status       FarmInStatus `json:"status"`
 }
 
+// StatementProjection is CE's view of one LiveryOS affiliate settlement
+// statement (weekly job on the LiveryOS side, delivered as
+// affiliate.statement_ready). Nets are per-currency and NEVER blended.
+type StatementProjection struct {
+	StatementID   string           `json:"statement_id"`
+	Tenant        string           `json:"tenant"`
+	PartnerRef    string           `json:"partner_ref"`
+	LineCount     int              `json:"line_count"`
+	UnpricedCount int              `json:"unpriced_count"`
+	Nets          map[string]int64 `json:"nets"` // currency -> net minor
+	Markdown      string           `json:"markdown"`
+}
+
 // ProjectionStore persists projections (Postgres in prod, map in tests).
 type ProjectionStore interface {
 	// GetFarmIn returns (projection, found).
 	GetFarmIn(bookingID string) (*FarmInProjection, bool)
 	PutFarmIn(p *FarmInProjection)
+	// GetStatement returns (projection, found).
+	GetStatement(statementID string) (*StatementProjection, bool)
+	PutStatement(sp *StatementProjection)
 }
 
 // MapProjectionStore is an in-memory ProjectionStore for tests/dev.
 type MapProjectionStore struct {
-	mu   sync.Mutex
-	data map[string]*FarmInProjection
+	mu         sync.Mutex
+	data       map[string]*FarmInProjection
+	statements map[string]*StatementProjection
 }
 
 func NewMapProjectionStore() *MapProjectionStore {
-	return &MapProjectionStore{data: map[string]*FarmInProjection{}}
+	return &MapProjectionStore{
+		data:       map[string]*FarmInProjection{},
+		statements: map[string]*StatementProjection{},
+	}
 }
 
 func (m *MapProjectionStore) GetFarmIn(id string) (*FarmInProjection, bool) {
@@ -91,6 +111,36 @@ func (m *MapProjectionStore) PutFarmIn(p *FarmInProjection) {
 	defer m.mu.Unlock()
 	cp := *p
 	m.data[p.BookingID] = &cp
+}
+
+func (m *MapProjectionStore) GetStatement(id string) (*StatementProjection, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	sp, ok := m.statements[id]
+	if !ok {
+		return nil, false
+	}
+	cp := *sp
+	return &cp, true
+}
+
+func (m *MapProjectionStore) PutStatement(sp *StatementProjection) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *sp
+	m.statements[sp.StatementID] = &cp
+}
+
+func netsEqual(a, b map[string]int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if bv, ok := b[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
 }
 
 // Projector folds verified events into the projection store.
@@ -209,6 +259,43 @@ func (p *Projector) Apply(ev *Event) error {
 		existing.InvoiceID = pl.InvoiceID
 		existing.Status = FarmInSettled
 		p.store.PutFarmIn(existing)
+		return nil
+
+	case "affiliate.statement_ready":
+		var pl struct {
+			PartnerRef    string           `json:"partner_ref"`
+			StatementID   string           `json:"statement_id"`
+			LineCount     int              `json:"line_count"`
+			UnpricedLines []string         `json:"unpriced_lines"`
+			Nets          map[string]int64 `json:"nets"`
+			Markdown      string           `json:"markdown"`
+		}
+		if err := unmarshalPayload(ev, &pl); err != nil {
+			return err
+		}
+		if pl.StatementID == "" || pl.PartnerRef == "" {
+			return fmt.Errorf("%w: affiliate.statement_ready missing statement_id/partner_ref", ErrProjectionConflict)
+		}
+		if existing, ok := p.store.GetStatement(pl.StatementID); ok {
+			// deterministic statement ids: a replay of the SAME content is
+			// an idempotent no-op; the same id with different money is a
+			// contradiction — loud, never silently overwritten.
+			if existing.PartnerRef == pl.PartnerRef &&
+				existing.LineCount == pl.LineCount &&
+				netsEqual(existing.Nets, pl.Nets) {
+				return nil
+			}
+			return fmt.Errorf("%w: statement %s re-delivered with different content", ErrProjectionConflict, pl.StatementID)
+		}
+		p.store.PutStatement(&StatementProjection{
+			StatementID:   pl.StatementID,
+			Tenant:        ev.Tenant,
+			PartnerRef:    pl.PartnerRef,
+			LineCount:     pl.LineCount,
+			UnpricedCount: len(pl.UnpricedLines),
+			Nets:          pl.Nets,
+			Markdown:      pl.Markdown,
+		})
 		return nil
 	}
 	return fmt.Errorf("%w: topic %q is not projectable", ErrUnknownTopic, ev.Type)

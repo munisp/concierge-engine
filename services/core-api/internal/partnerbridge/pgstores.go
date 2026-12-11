@@ -10,6 +10,7 @@ package partnerbridge
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -85,4 +86,36 @@ func (s *PostgresProjectionStore) PutFarmIn(p *FarmInProjection) {
 		   updated_at = now()`,
 		p.BookingID, p.Tenant, p.QuoteID, p.AmountMinor, p.Currency,
 		p.DriverID, p.VehiclePlate, p.InvoiceID, string(p.Status))
+}
+
+func (s *PostgresProjectionStore) GetStatement(id string) (*StatementProjection, bool) {
+	var sp StatementProjection
+	var nets []byte
+	err := s.db.QueryRowContext(context.Background(),
+		`SELECT statement_id, tenant, partner_ref, line_count, unpriced_count,
+		        nets, markdown
+		 FROM liveryos_affiliate_statements WHERE statement_id = $1`, id).
+		Scan(&sp.StatementID, &sp.Tenant, &sp.PartnerRef, &sp.LineCount,
+			&sp.UnpricedCount, &nets, &sp.Markdown)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false
+	}
+	if err != nil {
+		return nil, false
+	}
+	sp.Nets = map[string]int64{}
+	_ = json.Unmarshal(nets, &sp.Nets)
+	return &sp, true
+}
+
+func (s *PostgresProjectionStore) PutStatement(sp *StatementProjection) {
+	nets, _ := json.Marshal(sp.Nets)
+	_, _ = s.db.ExecContext(context.Background(),
+		`INSERT INTO liveryos_affiliate_statements
+		   (statement_id, tenant, partner_ref, line_count, unpriced_count,
+		    nets, markdown, received_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,now())
+		 ON CONFLICT (statement_id) DO NOTHING`,
+		sp.StatementID, sp.Tenant, sp.PartnerRef, sp.LineCount,
+		sp.UnpricedCount, nets, sp.Markdown)
 }

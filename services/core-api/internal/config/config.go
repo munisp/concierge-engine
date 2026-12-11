@@ -63,6 +63,12 @@ type Config struct {
 	LiveryOSPartnerKey string // CE_LIVERYOS_PARTNER_KEY (scoped: quotes.request, bookings.create)
 	LiveryOSMarket     string // CE_LIVERYOS_MARKET (PT|NG)
 	LiveryOSPartnerCA  string // CE_LIVERYOS_PARTNER_CA — PEM file for private-CA deployments
+	// Keycloak OIDC integration (CE_KEYCLOAK_ISSUER). Empty = inactive;
+	// API-key auth governs. When set, JWT bearer tokens are verified
+	// against the realm's JWKS endpoint and claims mapped to tenant+role.
+	KeycloakIssuer     string // e.g. https://keycloak.example.com/realms/concierge
+	KeycloakAudience   string // e.g. core-api
+	KeycloakJWKSTTLMin int    // CE_KEYCLOAK_JWKS_TTL_MIN, default 15
 }
 
 func getenv(k, def string) string {
@@ -116,6 +122,9 @@ func Load() Config {
 		RateTenantRPS:              getenvFloat("CE_RATE_TENANT_RPS", 200),
 		RateTenantBurst:            getenvInt("CE_RATE_TENANT_BURST", 400),
 		RateLimitOff:               getenv("CE_RATE_LIMIT", "") == "off",
+		KeycloakIssuer:             getenv("CE_KEYCLOAK_ISSUER", ""),
+		KeycloakAudience:           getenv("CE_KEYCLOAK_AUDIENCE", "core-api"),
+		KeycloakJWKSTTLMin:         getenvInt("CE_KEYCLOAK_JWKS_TTL_MIN", 15),
 	}
 }
 

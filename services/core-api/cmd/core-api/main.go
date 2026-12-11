@@ -19,6 +19,7 @@ import (
 	"concierge-engine/services/core-api/internal/blobstore"
 	"concierge-engine/services/core-api/internal/config"
 	"concierge-engine/services/core-api/internal/domain"
+	"concierge-engine/services/core-api/internal/oidc"
 	"concierge-engine/services/core-api/internal/partnerbridge"
 	"concierge-engine/services/core-api/internal/server"
 	"concierge-engine/services/core-api/internal/store"
@@ -232,6 +233,19 @@ func main() {
 	} else {
 		srvOpts = append(srvOpts, server.WithRateLimits(
 			cfg.RatePublicRPS, cfg.RatePublicBurst, cfg.RateTenantRPS, cfg.RateTenantBurst))
+	}
+
+	// Keycloak OIDC bearer auth: configured via CE_KEYCLOAK_ISSUER.
+	if cfg.KeycloakIssuer != "" {
+		oidcVerifier := oidc.NewVerifier(oidc.Config{
+			IssuerURL:   cfg.KeycloakIssuer,
+			Audience:    cfg.KeycloakAudience,
+			CacheTTL:    time.Duration(cfg.KeycloakJWKSTTLMin) * time.Minute,
+			HTTPClient:  http.DefaultClient,
+		})
+		stopRefresh := oidcVerifier.StartBackgroundRefresh(dispatchCtx)
+		defer stopRefresh()
+		srvOpts = append(srvOpts, server.WithOIDCVerifier(oidcVerifier))
 	}
 
 	// Phase AD/AE/AG/75: the LiveryOS seam. ONE projection store is shared

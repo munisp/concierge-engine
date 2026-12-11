@@ -6,6 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"concierge-engine/services/core-api/internal/oidc"
+	"concierge-engine/services/core-api/internal/rbac"
 )
 
 func okHandler(w http.ResponseWriter, r *http.Request) {
@@ -145,4 +149,179 @@ func TestMiddlewarePartnerScopedKey(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "" {
 		t.Fatalf("tenant key must not carry partner binding: %d %q", rec.Code, rec.Body.String())
 	}
+}
+
+// ------------------------------------------------------------------ OIDC integration
+
+func TestMiddlewareOIDCValidToken(t *testing.T) {
+	issuer, audience, v, shutdown := setupOIDC(t)
+	defer shutdown()
+	SetOIDCVerifier(v)
+	defer SetOIDCVerifier(nil)
+
+	h := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		role := rbac.RoleFromContext(r.Context())
+		_, _ = w.Write([]byte(FromContext(r.Context()) + ":" + role))
+	}))
+
+	// dispatcher role → read + write scopes
+	token := mintJWT(t, issuer, audience, "sub-1", "org-42", "Acme", "dispatcher", time.Now().Add(time.Hour))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "org-42:dispatcher" {
+		t.Fatalf("oidc POST dispatcher: %d %q", rec.Code, rec.Body.String())
+	}
+
+	// viewer role → read only; POST should be 403
+	token = mintJWT(t, issuer, audience, "sub-2", "org-99", "Beta", "viewer", time.Now().Add(time.Hour))
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("viewer POST must be 403, got %d", rec.Code)
+	}
+
+	// viewer GET should pass
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "org-99:viewer" {
+		t.Fatalf("viewer GET: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMiddlewareOIDCExpiredToken(t *testing.T) {
+	issuer, audience, v, shutdown := setupOIDC(t)
+	defer shutdown()
+	SetOIDCVerifier(v)
+	defer SetOIDCVerifier(nil)
+
+	h := Middleware(http.HandlerFunc(okHandler))
+
+	token := mintJWT(t, issuer, audience, "sub-1", "org-42", "Acme", "dispatcher", time.Now().Add(-time.Hour))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expired token must be 401, got %d", rec.Code)
+	}
+}
+
+func TestMiddlewareOIDCWrongAudience(t *testing.T) {
+	issuer, _, v, shutdown := setupOIDC(t)
+	defer shutdown()
+	SetOIDCVerifier(v)
+	defer SetOIDCVerifier(nil)
+
+	h := Middleware(http.HandlerFunc(okHandler))
+
+	token := mintJWT(t, issuer, "wrong-aud", "sub-1", "org-42", "Acme", "dispatcher", time.Now().Add(time.Hour))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong audience must be 401, got %d", rec.Code)
+	}
+}
+
+func TestMiddlewareOIDCTamperedSignature(t *testing.T) {
+	issuer, audience, v, shutdown := setupOIDC(t)
+	defer shutdown()
+	SetOIDCVerifier(v)
+	defer SetOIDCVerifier(nil)
+
+	h := Middleware(http.HandlerFunc(okHandler))
+
+	token := mintJWT(t, issuer, audience, "sub-1", "org-42", "Acme", "dispatcher", time.Now().Add(time.Hour))
+	token = token[:len(token)-1] + "X"
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("tampered token must be 401, got %d", rec.Code)
+	}
+}
+
+func TestMiddlewareOIDCUnconfiguredFallsThroughToAPIKey(t *testing.T) {
+	SetOIDCVerifier(nil)
+	SetKeyAuthenticator(func(_ context.Context, header string) (string, []string, string, error) {
+		if header == "Bearer cek_writer" {
+			return "t-api", []string{"write"}, "", nil
+		}
+		return "", nil, "", errors.New("nope")
+	})
+	defer SetKeyAuthenticator(nil)
+
+	h := Middleware(http.HandlerFunc(okHandler))
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer cek_writer")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "t-api" {
+		t.Fatalf("api-key fallback failed: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMiddlewareOIDCConfiguredButApiKeyStillWorks(t *testing.T) {
+	_, _, v, shutdown := setupOIDC(t)
+	defer shutdown()
+	SetOIDCVerifier(v)
+	defer SetOIDCVerifier(nil)
+	SetKeyAuthenticator(func(_ context.Context, header string) (string, []string, string, error) {
+		if header == "Bearer cek_writer" {
+			return "t-api", []string{"write"}, "", nil
+		}
+		return "", nil, "", errors.New("nope")
+	})
+	defer SetKeyAuthenticator(nil)
+
+	h := Middleware(http.HandlerFunc(okHandler))
+
+	// API key still works when OIDC is configured
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer cek_writer")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "t-api" {
+		t.Fatalf("api-key with configured oidc failed: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMiddlewareOIDCJWKSFromFakeServer(t *testing.T) {
+	issuer, audience, v, shutdown := setupOIDC(t)
+	defer shutdown()
+	SetOIDCVerifier(v)
+	defer SetOIDCVerifier(nil)
+
+	h := Middleware(http.HandlerFunc(okHandler))
+
+	token := mintJWT(t, issuer, audience, "sub-1", "org-42", "Acme", "tenant-owner", time.Now().Add(time.Hour))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/webhooks", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	// tenant-owner has webhooks:manage scope
+	if rec.Code != http.StatusOK || rec.Body.String() != "org-42" {
+		t.Fatalf("tenant-owner webhook admin: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// ------------------------------------------------------------------ helpers
+
+func setupOIDC(t *testing.T) (issuer string, audience string, verifier *oidc.Verifier, shutdown func()) {
+	t.Helper()
+	issuer, audience, closeFn := newFakeKeycloak(t)
+	v := oidc.NewVerifier(oidc.Config{IssuerURL: issuer, Audience: audience})
+	if err := v.RefreshJWKS(t.Context()); err != nil {
+		t.Fatalf("jwks refresh: %v", err)
+	}
+	return issuer, audience, v, closeFn
 }

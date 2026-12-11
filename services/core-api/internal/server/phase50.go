@@ -28,6 +28,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/oidc"
 )
 
 // Options tunes server.New. Zero values fall back to the defaults below.
@@ -41,6 +42,9 @@ type Options struct {
 	// LiveryOS event subscription). Nil = route absent: the seam fails
 	// closed by omission rather than accepting events nobody projects.
 	LiveryOSWebhook http.Handler
+	// OIDCVerifier, when non-nil, is wired into tenantctx for JWT
+	// bearer authentication. Nil = inactive: API-key path governs.
+	OIDCVerifier *oidc.Verifier
 }
 
 type Option func(*Options)
@@ -62,6 +66,11 @@ func WithRateLimitDisabled() Option {
 // /webhooks/ (build it with partnerbridge.NewWebhookHandler).
 func WithLiveryOSWebhook(h http.Handler) Option {
 	return func(o *Options) { o.LiveryOSWebhook = h }
+}
+
+// WithOIDCVerifier wires a Keycloak OIDC verifier into the auth stack.
+func WithOIDCVerifier(v *oidc.Verifier) Option {
+	return func(o *Options) { o.OIDCVerifier = v }
 }
 
 const (

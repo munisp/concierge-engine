@@ -3,14 +3,24 @@
 // In production APISIX validates the OIDC JWT and injects X-Tenant-ID; in dev
 // the header is trusted directly. Phase 3 adds the public-API path: a
 // "Bearer cek_..." API key resolves tenant + scopes server-side.
+//
+// Keycloak OIDC integration: when CE_KEYCLOAK_ISSUER is configured, JWT
+// bearer tokens are verified first (RS256, JWKS, issuer/audience/exp).
+// Valid tokens populate tenant (org_id claim) and scopes (role claim).
+// Invalid/expired tokens return 401 and never fall through to anonymous.
+// When Keycloak is not configured the OIDC path is inactive and the
+// existing API-key path governs (honest, logged).
 package tenantctx
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"strings"
 
 	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/oidc"
+	"concierge-engine/services/core-api/internal/rbac"
 )
 
 type ctxKey struct{}
@@ -47,8 +57,20 @@ func PartnerFromContext(ctx context.Context) string {
 type KeyAuthenticator func(ctx context.Context, authHeader string) (tenantID string, scopes []string, partnerID string, err error)
 
 var keyAuth KeyAuthenticator
+var oidcVerifier *oidc.Verifier
 
 func SetKeyAuthenticator(a KeyAuthenticator) { keyAuth = a }
+
+// SetOIDCVerifier wires the OIDC verifier into the middleware.
+// Called once at startup by the server package.
+func SetOIDCVerifier(v *oidc.Verifier) {
+	oidcVerifier = v
+	if v != nil && v.IsConfigured() {
+		log.Println("auth: Keycloak OIDC verifier active (issuer " + v.IssuerURL() + ")")
+	} else {
+		log.Println("auth: Keycloak OIDC not configured — API-key path governs")
+	}
+}
 
 // tenantScoped reports whether the path requires a resolved tenant.
 // /v1/trips/, /v1/track/, /v1/portal/, /v1/unsub/, /v1/reopt/,
@@ -101,9 +123,52 @@ func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tenantScoped(r.URL.Path) {
 			id := r.Header.Get("X-Tenant-ID")
+			authHeader := r.Header.Get("Authorization")
+
+			// 1. OIDC bearer path (JWT tokens, not API keys).
+			if oidcVerifier != nil && oidcVerifier.IsConfigured() && authHeader != "" {
+				claims, err := oidcVerifier.Authenticate(r.Context(), authHeader)
+				if err != nil {
+					// OIDC configured and token invalid/expired → 401
+					if err == oidc.ErrExpired {
+						httpx.WriteJSON(w, http.StatusUnauthorized, map[string]any{
+							"error": map[string]string{
+								"code":    "token_expired",
+								"message": "token expired",
+							},
+						})
+						return
+					}
+					httpx.WriteJSON(w, http.StatusUnauthorized, map[string]any{
+						"error": map[string]string{
+							"code":    "unauthorized",
+							"message": "invalid token",
+						},
+					})
+					return
+				}
+				if claims != nil {
+					// Valid OIDC token — map role to scopes and enforce.
+					scopes := rbac.ScopesForRole(claims.PrimaryRole())
+					if scopes == nil {
+						scopes = []string{}
+					}
+					if !scopeOK(r, scopes) {
+						httpx.WriteError(w, httpx.ErrForbidden)
+						return
+					}
+					ctx := WithTenant(r.Context(), claims.TenantID)
+					ctx = context.WithValue(ctx, ctxScopesKey{}, scopes)
+					ctx = rbac.WithRole(ctx, claims.PrimaryRole())
+					next.ServeHTTP(w, r.WithContext(ctx))
+					return
+				}
+				// claims==nil means header was not a JWT shape — fall through to API key
+			}
+
+			// 2. API-key path (Bearer cek_...).
 			if id == "" && keyAuth != nil {
-				// Public-API path: resolve "Bearer cek_..." to tenant + scopes.
-				if tid, scopes, partnerID, err := keyAuth(r.Context(), r.Header.Get("Authorization")); err == nil {
+				if tid, scopes, partnerID, err := keyAuth(r.Context(), authHeader); err == nil {
 					if partnerID != "" {
 						// Phase 56: partner-scoped keys reach ONLY the
 						// /v1/partner/* surface — never the tenant API.

@@ -189,6 +189,10 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	// API-key auth: "Bearer cek_..." resolves tenant + scopes (Phase 3 public API).
 	tenantctx.SetKeyAuthenticator(svc.ApiKeys.AuthenticateTenant)
 
+	// OIDC bearer auth: when configured, JWT tokens are verified first;
+	// API-key path stays as fallback for service accounts.
+	tenantctx.SetOIDCVerifier(opts.OIDCVerifier)
+
 	// Phase 28: custom-domain resolution sits outermost so host-rewritten
 	// paths route through the mux (and tenantctx) exactly like native ones.
 	// Phase 50: security headers wrap everything; the rate limiter runs

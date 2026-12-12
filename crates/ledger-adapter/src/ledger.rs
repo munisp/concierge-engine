@@ -263,16 +263,29 @@ mod tests {
 
     #[tokio::test]
     async fn tigerbeetle_balance_returns_zero_for_unposted_account() {
-        let tb = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await.unwrap();
-        let bal = tb.balance("taylor", LedgerCode::TenantRevenue, "EUR").await.unwrap();
+        let tb = TigerBeetleLedger::connect(0, "127.0.0.1:3000")
+            .await
+            .unwrap();
+        let bal = tb
+            .balance("taylor", LedgerCode::TenantRevenue, "EUR")
+            .await
+            .unwrap();
         assert_eq!(bal, 0, "unposted account must have zero balance");
     }
 
     #[tokio::test]
     async fn tigerbeetle_balance_is_deterministic() {
-        let tb = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await.unwrap();
-        let a = tb.balance("taylor", LedgerCode::TenantRevenue, "EUR").await.unwrap();
-        let b = tb.balance("taylor", LedgerCode::TenantRevenue, "EUR").await.unwrap();
+        let tb = TigerBeetleLedger::connect(0, "127.0.0.1:3000")
+            .await
+            .unwrap();
+        let a = tb
+            .balance("taylor", LedgerCode::TenantRevenue, "EUR")
+            .await
+            .unwrap();
+        let b = tb
+            .balance("taylor", LedgerCode::TenantRevenue, "EUR")
+            .await
+            .unwrap();
         assert_eq!(a, b, "balance query must be deterministic");
     }
 }

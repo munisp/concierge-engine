@@ -84,6 +84,8 @@ jobs:
       - run: cd ai/whatsapp-adapter && python -m pytest tests -q
       - run: cd ai/voice-adapter && python -m pytest tests -q
       - run: cd ai/email-adapter && python -m pytest tests -q
+      # Analytics + ML tests need numpy/pandas/pyarrow/torch (CPU wheels).
+      - run: pip install -r analytics/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
       - run: python -m pytest analytics/tests -q
       # Temporal worker: the time-skipping test server downloads on first use.
       - run: pip install -r workers/requirements.txt pytest-asyncio
@@ -133,7 +135,9 @@ jobs:
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         # govulncheck must be BUILT with the module's toolchain (go 1.26) —
         # a 1.23-built binary cannot load 1.26 packages (first-push failure).
-        with: { go-version: "1.26" }
+        # Pin the patched release: 1.26.11 has GO-2026-7049/7051/7052
+        # (net/http), fixed in 1.26.12. check-latest defeats the runner cache.
+        with: { go-version: "1.26.12", check-latest: true }
       - name: govulncheck (Go vulnerability scan)
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.1.4

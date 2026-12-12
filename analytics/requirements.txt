@@ -1,0 +1,7 @@
+# Analytics + ML stack (lakehouse, training, serving).
+# torch is CPU-only in CI — install from the CPU wheel index:
+#   pip install -r analytics/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+numpy>=1.26
+pandas>=2.1
+pyarrow>=14.0
+torch>=2.2

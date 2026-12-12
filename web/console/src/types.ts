@@ -14,12 +14,24 @@ export interface Tenant {
     custom_domains?: string[]; google_verification?: string;
     locale?: string; social_links?: string[];
     locales?: string[]; brand_i18n?: Record<string, Record<string, string>>;
-    theme?: { preset?: string; primary?: string; accent?: string; font?: string; corners?: string };
+    theme?: {
+      preset?: string; primary?: string; accent?: string; font?: string; corners?: string;
+      // Phase 75 art-direction tokens
+      ink_muted?: string; surface?: string; surface_raised?: string;
+      on_accent?: string; hairline?: string; motion?: string; // full | subtle | none
+    };
     hero_image_id?: string;
     design?: string; // classic | editorial
     hidden_sections?: string[];
     gallery_ids?: string[];
     content_blocks?: Record<string, Record<string, string>>; // Phase 54: slot -> locale -> text
+    // Phase 75
+    hero_variant?: string; // fullbleed | split | video | typographic
+    hero_video_url?: string;
+    fleet?: { name: string; class?: string; image_id?: string; stock_slot?: string; blurb?: string }[];
+    trusted_by?: string[];
+    faqs?: { q: string; a: string }[];
+    stock_opt_out?: boolean;
   };
   outreach_config?: { marketing_cap_7d?: number };
   operator_config?: { alert_phones?: string[] };

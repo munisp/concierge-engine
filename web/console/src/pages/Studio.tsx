@@ -13,9 +13,21 @@ type Preset = {
   name: string; description: string;
   primary: string; accent: string; font: string; corners: string;
 };
+// Phase 75: art-direction packages — full token sets + type pairings.
+type Pack = {
+  name: string; description: string;
+  Resolved: {
+    name: string; ink: string; ink_muted: string; accent: string;
+    on_accent: string; surface: string; surface_raised: string;
+    hairline: string; radius: string; font_display: string;
+    font_body: string; fonts_url: string; motion: string;
+  };
+};
 type Draft = {
   locale: string; tagline: string; description: string;
   service_descs: Record<string, string>; engine: string;
+  story_title?: string; story_body?: string;
+  faqs?: { q: string; a: string }[];
 };
 type Integrations = { shapes: Record<string, Record<string, string>> };
 
@@ -26,16 +38,43 @@ const DESIGN_FAMILIES: Record<string, string> = {
 };
 const SECTIONS: [string, string][] = [
   ["trust", "Trust chips"], ["stats", "Stats band"], ["services", "Services"],
+  ["story", "Story block"], ["fleet", "Fleet showcase"],
   ["gallery", "Gallery strip"], ["steps", "How it works"], ["platform", "Platform band"],
-  ["reviews", "Reviews"], ["areas", "Service areas"], ["cta", "Call to action"],
+  ["reviews", "Reviews"], ["areas", "Service areas"], ["trustedby", "Trusted-by marquee"],
+  ["faq", "Landing FAQ"], ["cta", "Call to action"],
 ];
 const GALLERY_MAX = 8;
+
+// Phase 75: keep in sync with domain.HeroVariants / FleetClasses /
+// StockSlots / MotionLevels (core-api).
+const HERO_VARIANTS: [string, string][] = [
+  ["fullbleed", "Full-bleed — image behind centered copy (default)"],
+  ["split", "Split — copy left, media panel right"],
+  ["video", "Video — looping muted video with poster fallback"],
+  ["typographic", "Typographic — oversized display type, no imagery needed"],
+];
+const MOTION_LEVELS: [string, string][] = [
+  ["full", "Full — scroll reveal + hero parallax"],
+  ["subtle", "Subtle — gentle reveals, no parallax"],
+  ["none", "None — static pages, zero animation"],
+];
+const FLEET_CLASSES = ["sedan", "suv", "van", "minibus", "coach"];
+const STOCK_SLOTS = [
+  "hero", "fleet-sedan", "fleet-suv", "fleet-van", "fleet-minibus",
+  "fleet-coach", "airport", "city",
+  "gallery-1", "gallery-2", "gallery-3", "gallery-4",
+];
+const FLEET_MAX = 8;
+const TRUSTED_MAX = 12;
+const FAQ_MAX = 8;
 
 // Phase 54: marketer content blocks — keep in sync with
 // domain.SiteContentBlocks (core-api). Plain text, 280 chars, per-locale.
 const CONTENT_BLOCKS: [string, string][] = [
   ["hero_tagline", "Hero tagline — the big line under your name (search snippets stay automatic)"],
   ["cta_label", "CTA button label — the primary landing button"],
+  ["story_title", "Story headline — the editorial section title"],
+  ["story_body", "Story prose — the editorial section body (up to 1200 chars)"],
   ["footer_note", "Footer note — the closing line at the bottom of every page"],
   ["announcement", "Announcement bar — a slim banner on top of the site; clear it to remove"],
 ];
@@ -44,6 +83,8 @@ type SiteConfig = NonNullable<Tenant["site_config"]>;
 
 export default function Studio() {
   const [presets, setPresets] = useState<Preset[]>([]);
+  const [packs, setPacks] = useState<Pack[]>([]);
+  const [tenantSlug, setTenantSlug] = useState("");
   const [theme, setTheme] = useState("");
   const [saved, setSaved] = useState("");
   const [err, setErr] = useState("");
@@ -67,10 +108,11 @@ export default function Studio() {
   const load = useCallback(() => {
     if (!tenant) return;
     api.get<{ presets: Preset[] }>("/v1/studio/presets").then((r) => setPresets(r.presets)).catch(() => {});
+    api.get<{ packs: Pack[] }>("/v1/studio/packs").then((r) => setPacks(r.packs)).catch(() => {});
     api.get<Integrations>("/v1/studio/integrations").then(setIntegrations).catch(() => {});
     api.get<Media[]>("/v1/media").then(setMedia).catch(() => {});
     api.get<Tenant>("/v1/tenant")
-      .then((t) => setSite(t.site_config ?? {}))
+      .then((t) => { setSite(t.site_config ?? {}); setTenantSlug(t.slug); })
       .catch(() => {});
   }, [tenant]);
 
@@ -170,6 +212,62 @@ export default function Studio() {
     }
   };
 
+  // --- Phase 75: art direction + new sections ----------------------------
+  const applyPack = async (p: Pack) => {
+    setErr("");
+    try {
+      await api.put("/v1/studio/theme", { theme: { preset: p.name } });
+      setSaved(`Design package "${p.name}" is live on your public site.`);
+      load();
+    } catch (e) { setErr(String(e)); }
+  };
+
+  const setMotion = (motion: string) => {
+    if (!site) return;
+    patchSite({ theme: { ...(site.theme ?? {}), motion } });
+  };
+
+  const updateFleet = (i: number, patch: Record<string, string>) => {
+    if (!site) return;
+    const fleet = [...(site.fleet ?? [])];
+    fleet[i] = { ...fleet[i], ...patch };
+    patchSite({ fleet });
+  };
+  const addFleet = () => {
+    if (!site) return;
+    const fleet = [...(site.fleet ?? [])];
+    if (fleet.length >= FLEET_MAX) { setErr(`Fleet showcase holds at most ${FLEET_MAX} vehicles.`); return; }
+    patchSite({ fleet: [...fleet, { name: "", class: "sedan" }] });
+  };
+  const removeFleet = (i: number) => {
+    if (!site) return;
+    patchSite({ fleet: (site.fleet ?? []).filter((_, j) => j !== i) });
+  };
+
+  const setTrusted = (raw: string) => {
+    if (!site) return;
+    const names = raw.split(",").map((s) => s.trim()).filter(Boolean);
+    if (names.length > TRUSTED_MAX) { setErr(`The marquee holds at most ${TRUSTED_MAX} names.`); return; }
+    patchSite({ trusted_by: names });
+  };
+
+  const updateFaq = (i: number, patch: Record<string, string>) => {
+    if (!site) return;
+    const faqs = [...(site.faqs ?? [])];
+    faqs[i] = { ...faqs[i], ...patch };
+    patchSite({ faqs });
+  };
+  const addFaq = () => {
+    if (!site) return;
+    const faqs = [...(site.faqs ?? [])];
+    if (faqs.length >= FAQ_MAX) { setErr(`Landing FAQ holds at most ${FAQ_MAX} entries.`); return; }
+    patchSite({ faqs: [...faqs, { q: "", a: "" }] });
+  };
+  const removeFaq = (i: number) => {
+    if (!site) return;
+    patchSite({ faqs: (site.faqs ?? []).filter((_, j) => j !== i) });
+  };
+
   // --- Phase 54: content blocks ------------------------------------------
   const setBlock = (slot: string, loc: string, val: string) => {
     setBlocks((b) => ({ ...b, [slot]: { ...(b[slot] ?? {}), [loc]: val } }));
@@ -228,6 +326,129 @@ export default function Studio() {
       </div>
 
       <div className="card">
+        <h2>Design packages <span className="badge">new</span></h2>
+        <p className="muted">
+          Full art direction in one click — palette, typography pairing,
+          motion level. Each package is a complete taste decision, not a
+          bag of knobs.
+          {tenantSlug && <> Preview live: <a href={`/site/${tenantSlug}/`} target="_blank" rel="noreferrer">/site/{tenantSlug}/</a></>}
+        </p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(240px,1fr))", gap: 12 }}>
+          {packs.map((p) => {
+            const r = p.Resolved;
+            const active = site?.theme?.preset === p.name;
+            return (
+              <div key={p.name} style={{ border: active ? `2px solid ${r.accent}` : "1px solid #ddd", borderRadius: 10, overflow: "hidden" }}>
+                <div style={{ background: r.ink, padding: "22px 16px 16px" }}>
+                  <div style={{ fontFamily: r.font_display, color: r.surface, fontSize: 22, lineHeight: 1.1 }}>
+                    Aa — {p.name}
+                  </div>
+                  <div style={{ fontFamily: r.font_body, color: r.ink_muted, fontSize: 12, marginTop: 4 }}>
+                    The quick brown fox · body copy
+                  </div>
+                  <div style={{ display: "flex", gap: 6, marginTop: 12 }}>
+                    {[r.accent, r.surface, r.surface_raised, r.ink_muted].map((c) => (
+                      <span key={c} title={c} style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: "1px solid rgba(128,128,128,.4)" }} />
+                    ))}
+                    <span style={{ color: r.ink_muted, fontSize: 11, marginLeft: "auto" }}>motion: {r.motion}</span>
+                  </div>
+                </div>
+                <div style={{ padding: 10 }}>
+                  <p className="muted" style={{ margin: "0 0 8px", fontSize: 13 }}>{p.description}</p>
+                  <button onClick={() => applyPack(p)}>{active ? "Active ✓" : "Apply package"}</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <h3 style={{ margin: "16px 0 4px" }}>Hero &amp; motion</h3>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 18, alignItems: "flex-end" }}>
+          <label style={{ minWidth: 260 }}>Hero layout
+            <select value={site?.hero_variant || "fullbleed"}
+              onChange={(e) => patchSite({ hero_variant: e.target.value })}
+              style={{ display: "block", width: "100%" }}>
+              {HERO_VARIANTS.map(([v, d]) => <option key={v} value={v}>{d}</option>)}
+            </select>
+          </label>
+          <label style={{ minWidth: 220 }}>Motion
+            <select value={site?.theme?.motion || "full"} onChange={(e) => setMotion(e.target.value)}
+              style={{ display: "block", width: "100%" }}>
+              {MOTION_LEVELS.map(([v, d]) => <option key={v} value={v}>{d}</option>)}
+            </select>
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <input type="checkbox" checked={site?.stock_opt_out ?? false}
+              onChange={(e) => patchSite({ stock_opt_out: e.target.checked })} />
+            Use only my own images (disable curated stock)
+          </label>
+        </div>
+        {(site?.hero_variant === "video") && (
+          <label style={{ display: "block", marginTop: 10 }}>Hero video URL (https, mp4/webm)
+            <input style={{ width: "100%" }} placeholder="https://cdn.example/hero.mp4"
+              defaultValue={site?.hero_video_url ?? ""}
+              onBlur={(e) => patchSite({ hero_video_url: e.target.value.trim() })} />
+          </label>
+        )}
+      </div>
+
+      <div className="card">
+        <h2>Fleet showcase <span className="badge">new</span></h2>
+        <p className="muted">
+          Up to {FLEET_MAX} vehicles on the landing page. Your uploaded
+          images win; otherwise a curated photo fills the slot. Changes
+          save when you leave each field.
+        </p>
+        {(site?.fleet ?? []).map((f, i) => (
+          <div key={i} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8, borderBottom: "1px solid #eee", paddingBottom: 8 }}>
+            <input style={{ width: 200 }} placeholder="Vehicle name (e.g. Mercedes S-Class)"
+              defaultValue={f.name} onBlur={(e) => updateFleet(i, { name: e.target.value })} />
+            <select value={f.class || "sedan"} onChange={(e) => updateFleet(i, { class: e.target.value })}>
+              {FLEET_CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select value={f.stock_slot || ""} onChange={(e) => updateFleet(i, { stock_slot: e.target.value })}>
+              <option value="">stock: auto from class</option>
+              {STOCK_SLOTS.map((s) => <option key={s} value={s}>stock: {s}</option>)}
+            </select>
+            <select value={f.image_id || ""} onChange={(e) => updateFleet(i, { image_id: e.target.value })}>
+              <option value="">my image: none</option>
+              {media.map((m) => <option key={m.id} value={m.id}>my image: {m.id.slice(0, 8)}</option>)}
+            </select>
+            <input style={{ flex: 1, minWidth: 220 }} placeholder="Blurb (optional, max 200 chars)"
+              defaultValue={f.blurb ?? ""} maxLength={200}
+              onBlur={(e) => updateFleet(i, { blurb: e.target.value })} />
+            <button onClick={() => removeFleet(i)}>Remove</button>
+          </div>
+        ))}
+        <button onClick={addFleet}>Add vehicle</button>
+      </div>
+
+      <div className="card">
+        <h2>Trusted-by marquee &amp; landing FAQ <span className="badge">new</span></h2>
+        <p className="muted">
+          Client or partner names scrolling under How-it-works — list only
+          relationships you may publicly claim. Comma-separated, up to {TRUSTED_MAX}.
+        </p>
+        <input style={{ width: "100%" }} placeholder="Hotel Avenida, Altis Group, …"
+          defaultValue={(site?.trusted_by ?? []).join(", ")}
+          onBlur={(e) => setTrusted(e.target.value)} />
+        <h3 style={{ margin: "16px 0 4px" }}>Landing FAQ</h3>
+        <p className="muted">
+          Rendered as a section AND as structured data (FAQ rich results).
+          Studio drafts can fill these — review before applying.
+        </p>
+        {(site?.faqs ?? []).map((f, i) => (
+          <div key={i} style={{ marginBottom: 8, borderBottom: "1px solid #eee", paddingBottom: 8 }}>
+            <input style={{ width: "100%", marginBottom: 4 }} placeholder="Question (max 160 chars)"
+              defaultValue={f.q} maxLength={160} onBlur={(e) => updateFaq(i, { q: e.target.value })} />
+            <textarea rows={2} style={{ width: "100%" }} placeholder="Answer (max 600 chars)"
+              defaultValue={f.a} maxLength={600} onBlur={(e) => updateFaq(i, { a: e.target.value })} />
+            <button onClick={() => removeFaq(i)}>Remove</button>
+          </div>
+        ))}
+        <button onClick={addFaq}>Add FAQ</button>
+      </div>
+
+      <div className="card">
         <h2>Generate content from your business case</h2>
         <p className="muted">
           Describe the business in one paragraph — the concierge agent drafts
@@ -248,7 +469,22 @@ export default function Studio() {
             <p><strong>Tagline:</strong> {draft.tagline}</p>
             <p><strong>Description:</strong> {draft.description}</p>
             <p><strong>Service copy:</strong> {Object.keys(draft.service_descs).length} services drafted</p>
-            <button onClick={applyDraft}>Apply draft to site</button>
+            {draft.story_title && (
+              <p><strong>Story:</strong> {draft.story_title}
+                {draft.story_body && <> — <span className="muted">{draft.story_body.slice(0, 140)}{draft.story_body.length > 140 ? "…" : ""}</span></>}
+              </p>
+            )}
+            {draft.faqs && draft.faqs.length > 0 && (
+              <div>
+                <strong>Landing FAQs:</strong> {draft.faqs.length} drafted
+                <ul style={{ margin: "6px 0 0 18px" }}>
+                  {draft.faqs.map((f, i) => (
+                    <li key={i}><strong>{f.q}</strong> — <span className="muted">{f.a.slice(0, 120)}{f.a.length > 120 ? "…" : ""}</span></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p /><button onClick={applyDraft}>Apply draft to site</button>
           </div>
         )}
       </div>
@@ -285,27 +521,41 @@ export default function Studio() {
         <h2>Content blocks</h2>
         <p className="muted">
           Marketer-editable copy slots on the public site — plain text only
-          (max 280 chars), per locale. Clearing a field restores the
-          engine-written copy. Search and social snippets stay automatic.
+          (max 280 chars; story prose up to 1200), per locale. Clearing a
+          field restores the engine-written copy. Search and social snippets
+          stay automatic.
         </p>
-        {CONTENT_BLOCKS.map(([slot, desc]) => (
+        {CONTENT_BLOCKS.map(([slot, desc]) => {
+          const cap = slot === "story_body" ? 1200 : 280;
+          return (
           <div key={slot} style={{ marginBottom: 14 }}>
             <strong>{slot.replace(/_/g, " ")}</strong>{" "}
             <span className="muted">— {desc}</span>
             {siteLocales.map((loc) => (
-              <div className="row" key={loc} style={{ gap: 8, marginTop: 4, alignItems: "center" }}>
+              <div className="row" key={loc} style={{ gap: 8, marginTop: 4, alignItems: cap > 280 ? "flex-start" : "center" }}>
                 <span className="badge">{loc}</span>
-                <input
-                  style={{ flex: 1 }}
-                  maxLength={280}
-                  placeholder="engine copy"
-                  value={blocks[slot]?.[loc] ?? ""}
-                  onChange={(e) => setBlock(slot, loc, e.target.value)}
-                />
+                {cap > 280 ? (
+                  <textarea
+                    style={{ flex: 1, minHeight: 90 }}
+                    maxLength={cap}
+                    placeholder="engine copy"
+                    value={blocks[slot]?.[loc] ?? ""}
+                    onChange={(e) => setBlock(slot, loc, e.target.value)}
+                  />
+                ) : (
+                  <input
+                    style={{ flex: 1 }}
+                    maxLength={cap}
+                    placeholder="engine copy"
+                    value={blocks[slot]?.[loc] ?? ""}
+                    onChange={(e) => setBlock(slot, loc, e.target.value)}
+                  />
+                )}
               </div>
             ))}
           </div>
-        ))}
+          );
+        })}
         <button onClick={() => void saveBlocks()} disabled={!blocksDirty}>Save content blocks</button>
       </div>
 

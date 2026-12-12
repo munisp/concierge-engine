@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"concierge-engine/services/core-api/internal/ml"
 	"concierge-engine/services/core-api/internal/model"
 	"concierge-engine/services/core-api/internal/search"
 	"concierge-engine/services/core-api/internal/store"
@@ -58,7 +59,9 @@ type Deps struct {
 	// SMS / push channel adapters (Gap 4).
 	SMSURL  string
 	PushURL string
-	Now     func() time.Time
+	// Phase ML: ML scoring service (fraud gate, demand hints). Empty = disabled.
+	MLURL string
+	Now   func() time.Time
 }
 
 type Services struct {
@@ -121,6 +124,7 @@ type Services struct {
 	Paystack      *PaystackClient
 	Events        *EventBus
 	Cipher        *FieldCipher
+	ML            *ml.Client
 	publicBase    string
 	consoleBase   string
 	waURL         string // shared operator-alert transport (Phase 27 notices)
@@ -150,6 +154,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 		cipher = &FieldCipher{}
 	}
 	s.Cipher = cipher
+	s.ML = ml.NewClient(deps.MLURL)
 	s.Tenants = &TenantService{s: s}
 	s.Clients = &ClientService{s: s}
 	s.Catalog = &CatalogService{s: s}

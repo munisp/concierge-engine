@@ -93,6 +93,22 @@ services:
     # volumes:
     #   - ./infra/tuning/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
 
+  # Phase ML: ML scoring service (fraud gate, demand hints).
+  # Optional profile — start with: docker compose --profile ml up
+  # Env: CE_ML_URL=http://localhost:8001 (core-api → ml-serve)
+  ml-serve:
+    image: python:3.12-slim
+    environment:
+      PYTHONPATH: /app
+    command: >
+      sh -c "pip install -q -r /app/analytics/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu &&
+             python -c 'from wsgiref.simple_server import make_server; from analytics.ml.serve import app; make_server(\"0.0.0.0\", 8000, app).serve_forever()'"
+    ports: ["8001:8000"]
+    volumes:
+      - .:/app
+    working_dir: /app
+    profiles: ["ml"]
+
 volumes:
   pgdata:
   tbdata:

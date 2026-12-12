@@ -27,10 +27,19 @@ var tripStatusFlow = map[string][]string{
 type DispatchService struct {
 	s   *Services
 	hub *SSEHub
+	// demandCache holds ML demand forecaster results per zone-hour (5 min TTL).
+	demandCache   map[string]demandCacheEntry
+	demandCacheMu sync.Mutex
+}
+
+type demandCacheEntry struct {
+	score       float64
+	modelVersion string
+	at          time.Time
 }
 
 func NewDispatchService(s *Services) *DispatchService {
-	return &DispatchService{s: s, hub: NewSSEHub()}
+	return &DispatchService{s: s, hub: NewSSEHub(), demandCache: map[string]demandCacheEntry{}}
 }
 
 func (svc *DispatchService) Hub() *SSEHub { return svc.hub }

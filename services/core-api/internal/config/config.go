@@ -75,6 +75,8 @@ type Config struct {
 	// SMS / push channel adapters (Gap 4). Empty = record-only / not configured.
 	SMSURL  string // CE_SMS_ADAPTER_URL (Twilio-class)
 	PushURL string // CE_PUSH_ADAPTER_URL (FCM-class)
+	// Phase ML: ML scoring service (fraud gate, demand hints). Empty = disabled.
+	MLURL string // CE_ML_URL
 }
 
 func getenv(k, def string) string {
@@ -135,6 +137,7 @@ func Load() Config {
 		OpenSearchIndex:            getenv("CE_OPENSEARCH_INDEX", "concierge"),
 		SMSURL:                     getenv("CE_SMS_ADAPTER_URL", ""),
 		PushURL:                    getenv("CE_PUSH_ADAPTER_URL", ""),
+		MLURL:                      getenv("CE_ML_URL", ""),
 	}
 }
 

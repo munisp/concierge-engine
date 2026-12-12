@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"concierge-engine/services/core-api/internal/ml"
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
 )
@@ -149,6 +150,8 @@ func (svc *PaymentService) CreatePaymentLinkV2(ctx context.Context, tenantID str
 		AmountMinor: amount, Currency: q.Currency, PSP: psp,
 		State: "LINK_SENT", IdempotencyKey: in.IdempotencyKey, CreatedAt: svc.s.Now(),
 	}
+	// Phase ML: fraud pre-check on every payment intent.
+	svc.applyFraudGate(ctx, tenantID, intent, q, clientID)
 	// Phase 18: apply the client's accrued referral rewards — the PSP is
 	// charged AmountMinor - RewardAppliedMinor; the platform covers the
 	// difference via a compensation posting at capture, so the tenant's
@@ -395,4 +398,96 @@ func (svc *PaymentService) GetIntent(ctx context.Context, tenantID, id string) (
 
 func (svc *PaymentService) Postings(ctx context.Context, tenantID string) ([]model.LedgerPosting, error) {
 	return svc.s.Store.Payments().Postings(ctx, tenantID)
+}
+
+// applyFraudGate scores the payment intent via the ML fraud classifier and
+// applies the threshold policy. It is fail-open: ML unavailable never blocks
+// the payment path, but always records provenance.
+//
+// Policy:
+//   - score >= 0.9  → hold for review (FRAUD_REVIEW state)
+//   - 0.7–0.9       → allow but flag + outbox event
+//   - < 0.7          → pass
+//   - shadow:true    → record only, never act on the score
+//   - ML unavailable → pass with fraud_status="ml_unavailable"
+func (svc *PaymentService) applyFraudGate(ctx context.Context, tenantID string, intent *model.PaymentIntent, q *model.Quote, clientID string) {
+	mlc := svc.s.ML
+	if mlc == nil {
+		intent.FraudStatus = "ml_unavailable"
+		intent.FraudModelVersion = ""
+		return
+	}
+
+	// Build features from what the platform honestly holds.
+	rec := ml.FraudRecord{
+		AmountMinor: intent.AmountMinor,
+		Currency:    intent.Currency,
+		Hour:        svc.s.Now().Hour(),
+		DayOfWeek:   int(svc.s.Now().Weekday()),
+		State:       "link_created",
+	}
+	if r, err := svc.s.Store.Requests().Get(ctx, tenantID, q.RequestID); err == nil && len(r.Items) > 0 {
+		item := r.Items[0]
+		rec.ZoneID = item.Attributes["zone_id"]
+		if rec.ZoneID == "" {
+			rec.ZoneID = "unknown"
+		}
+		rec.TripType = item.Vertical
+		if rec.TripType == "" {
+			rec.TripType = "unknown"
+		}
+	}
+	if clientID != "" {
+		if cl, err := svc.s.Store.Clients().Get(ctx, tenantID, clientID); err == nil {
+			if cl.VIPFlagged() {
+				rec.ClientSegment = "vip"
+			} else if cl.LoyaltyTier != "" {
+				rec.ClientSegment = cl.LoyaltyTier
+			}
+		}
+	}
+	if rec.ClientSegment == "" {
+		rec.ClientSegment = "unknown"
+	}
+
+	resp, err := mlc.ScoreFraud(ctx, tenantID, intent.ID, rec, false)
+	if err != nil {
+		// Fail-open with audit trail.
+		intent.FraudScore = 0
+		intent.FraudModelVersion = ""
+		intent.FraudShadow = false
+		intent.FraudStatus = "ml_unavailable"
+		svc.s.Audit.Log(ctx, tenantID, "ml", "fraud.ml_unavailable", "payment", intent.ID,
+			map[string]any{"error": err.Error(), "quote_id": q.ID})
+		return
+	}
+
+	intent.FraudScore = resp.Score
+	intent.FraudModelVersion = resp.ModelVersion
+	intent.FraudShadow = resp.Shadow
+
+	// Shadow mode: record only, never act.
+	if resp.Shadow {
+		intent.FraudStatus = "pass"
+		svc.s.Audit.Log(ctx, tenantID, "ml", "fraud.shadow_scored", "payment", intent.ID,
+			map[string]any{"score": resp.Score, "model_version": resp.ModelVersion,
+				"shadow_score": resp.ShadowScore, "shadow_version": resp.ShadowVersion})
+		return
+	}
+
+	switch {
+	case resp.Score >= 0.9:
+		intent.State = "FRAUD_REVIEW"
+		intent.FraudStatus = "review"
+		svc.s.Audit.Log(ctx, tenantID, "ml", "fraud.review", "payment", intent.ID,
+			map[string]any{"score": resp.Score, "model_version": resp.ModelVersion})
+	case resp.Score >= 0.7:
+		intent.FraudStatus = "flagged"
+		svc.s.Events.Emit(ctx, tenantID, "payment", intent.ID, "payment.fraud_flagged",
+			map[string]any{"score": resp.Score, "model_version": resp.ModelVersion, "quote_id": q.ID})
+		svc.s.Audit.Log(ctx, tenantID, "ml", "fraud.flagged", "payment", intent.ID,
+			map[string]any{"score": resp.Score, "model_version": resp.ModelVersion})
+	default:
+		intent.FraudStatus = "pass"
+	}
 }

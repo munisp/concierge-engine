@@ -61,7 +61,11 @@ make run-ledger    # Rust TigerBeetle adapter
 make run-ai        # Python AI concierge
 make run-wa        # WhatsApp adapter
 make run-web       # Vite dev server for web/console
+make run-ml        # ML scoring service (fraud gate, demand hints; optional: docker compose --profile ml up)
 ```
+
+**Environment variables.** Key optional seams:
+- `CE_ML_URL` — ML scoring service base URL (`http://localhost:8001` when the `ml-serve` profile is running). Empty = disabled; fraud gate and demand hints fail-open with audit provenance.
 
 ## Phase status
 

@@ -94,6 +94,7 @@ func main() {
 		OpenSearchIndex:      cfg.OpenSearchIndex,
 		SMSURL:               cfg.SMSURL,
 		PushURL:              cfg.PushURL,
+		MLURL:                cfg.MLURL,
 		Now:                  time.Now,
 	})
 	if cfg.FieldKeyB64 == "" {
@@ -121,6 +122,11 @@ func main() {
 	}
 	if cfg.PushURL == "" {
 		log.Println("push: CE_PUSH_ADAPTER_URL unset — push sends record failed honestly")
+	}
+	if cfg.MLURL == "" {
+		log.Println("ml: CE_ML_URL unset — fraud gate and demand hints fail-open with audit provenance")
+	} else {
+		log.Println("ml: scoring service wired at", cfg.MLURL)
 	}
 
 	// Phase 3: background webhook dispatcher (at-least-once delivery,

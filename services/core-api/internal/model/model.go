@@ -624,6 +624,10 @@ type Assignment struct {
 	MatchScore   int       `json:"match_score,omitempty"`
 	MatchReasons []string  `json:"match_reasons,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
+	// Phase ML: demand hint provenance. When the ML demand forecaster is
+	// wired, the boost applied to the match score is recorded here.
+	DemandBoost     float64 `json:"demand_boost,omitempty"`
+	DemandProvenance string `json:"demand_provenance,omitempty"` // model version or "ml_unavailable"
 }
 
 type GeoStamp struct {
@@ -656,6 +660,12 @@ type PaymentIntent struct {
 	RewardAppliedMinor int64     `json:"reward_applied_minor,omitempty"`
 	IdempotencyKey     string    `json:"-"`
 	CreatedAt          time.Time `json:"created_at"`
+	// Phase ML: fraud pre-check provenance. Every intent carries the
+	// decision record so ops can audit why a payment was held or flagged.
+	FraudScore        float64 `json:"fraud_score,omitempty"`
+	FraudModelVersion string  `json:"fraud_model_version,omitempty"`
+	FraudShadow       bool    `json:"fraud_shadow,omitempty"`
+	FraudStatus       string  `json:"fraud_status,omitempty"` // pass | flagged | review | ml_unavailable
 }
 
 // ClientReward is credit accrued under the tenant's reward sharing program

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"concierge-engine/services/core-api/internal/ml"
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
 )
@@ -40,8 +41,10 @@ type ScoredCrew struct {
 
 // MatchScore scores one crew member for one client. Blocked is excluded
 // upstream (SuggestCrew) — this function never sees a blocked candidate.
+// demandBoost is an optional ML-driven multiplier added to every candidate
+// when the demand forecaster is wired.
 func (svc *DispatchService) MatchScore(ctx context.Context, tenantID, clientID string,
-	c *model.CrewMember, links map[string]string, rp *RideProfile) (int, []string) {
+	c *model.CrewMember, links map[string]string, rp *RideProfile, demandBoost float64) (int, []string) {
 	score, reasons := 0, []string{}
 	if links[c.ID] == model.LinkFavorite {
 		score += matchFavorite
@@ -75,6 +78,14 @@ func (svc *DispatchService) MatchScore(ctx context.Context, tenantID, clientID s
 			reasons = append(reasons, fmt.Sprintf("quality %.1f", c.QualityScore))
 		}
 	}
+	if demandBoost > 0 {
+		boost := int(demandBoost * 10) // scale to integer score space
+		if boost > 20 {
+			boost = 20 // cap so demand never dominates explicit signals
+		}
+		score += boost
+		reasons = append(reasons, fmt.Sprintf("demand boost +%d", boost))
+	}
 	return score, reasons
 }
 
@@ -97,6 +108,8 @@ func containsFold(list []string, v string) bool {
 // SuggestCrew ranks active crew for a booking's client. Blocked
 // chauffeurs are hard-excluded; the rest sort by score desc, then
 // quality desc, then name — deterministic on ties.
+// When the ML demand forecaster is wired, a per-zone-hour boost is
+// fetched once per call (cached 5 min) and applied uniformly.
 func (svc *DispatchService) SuggestCrew(ctx context.Context, tenantID, bookingID string) ([]ScoredCrew, error) {
 	b, err := svc.s.Store.Bookings().Get(ctx, tenantID, bookingID)
 	if err != nil {
@@ -122,13 +135,15 @@ func (svc *DispatchService) SuggestCrew(ctx context.Context, tenantID, bookingID
 	if err != nil {
 		rp = nil // profile is a bonus signal, never a blocker
 	}
+	// Phase ML: demand hint for the pickup zone + hour.
+	demandBoost, _ := svc.demandHint(ctx, tenantID, b, r)
 	out := []ScoredCrew{}
 	for i := range crew {
 		c := &crew[i]
 		if !c.Active || links[c.ID] == model.LinkBlocked {
 			continue
 		}
-		score, reasons := svc.MatchScore(ctx, tenantID, r.ClientID, c, links, rp)
+		score, reasons := svc.MatchScore(ctx, tenantID, r.ClientID, c, links, rp, demandBoost)
 		if len(reasons) == 0 {
 			reasons = []string{"available — no specific match signals"}
 		}
@@ -144,6 +159,59 @@ func (svc *DispatchService) SuggestCrew(ctx context.Context, tenantID, bookingID
 		return out[i].Crew.FullName < out[j].Crew.FullName
 	})
 	return out, nil
+}
+
+// demandHint fetches the ML demand score for the booking's pickup zone and
+// hour, using a 5-minute in-memory cache. Returns (0, "ml_unavailable") when
+// the service is down or unconfigured — identical behavior to today.
+func (svc *DispatchService) demandHint(ctx context.Context, tenantID string, b *model.Booking, r *model.ServiceRequest) (float64, string) {
+	mlc := svc.s.ML
+	if mlc == nil || !mlc.Available() {
+		return 0, "ml_unavailable"
+	}
+	zoneID := "unknown"
+	var pickupAt time.Time
+	if len(r.Items) > 0 {
+		item := r.Items[0]
+		zoneID = item.Attributes["zone_id"]
+		if zoneID == "" {
+			zoneID = "unknown"
+		}
+		if item.PickupAt > 0 {
+			pickupAt = time.Unix(item.PickupAt, 0).UTC()
+		}
+	}
+	if pickupAt.IsZero() {
+		pickupAt = svc.s.Now()
+	}
+	key := fmt.Sprintf("%s:%s:%d:%d", tenantID, zoneID, pickupAt.Hour(), int(pickupAt.Weekday()))
+
+	svc.demandCacheMu.Lock()
+	entry, ok := svc.demandCache[key]
+	svc.demandCacheMu.Unlock()
+	if ok && svc.s.Now().Sub(entry.at) < 5*time.Minute {
+		return entry.score, entry.modelVersion
+	}
+
+	rec := ml.DemandRecord{
+		ZoneID:    zoneID,
+		Hour:      pickupAt.Hour(),
+		DayOfWeek: int(pickupAt.Weekday()),
+		Month:     int(pickupAt.Month()),
+	}
+	resp, err := mlc.ScoreDemand(ctx, tenantID, b.ID, rec, false)
+	if err != nil {
+		return 0, "ml_unavailable"
+	}
+
+	svc.demandCacheMu.Lock()
+	svc.demandCache[key] = demandCacheEntry{
+		score:        resp.Score,
+		modelVersion: resp.ModelVersion,
+		at:           svc.s.Now(),
+	}
+	svc.demandCacheMu.Unlock()
+	return resp.Score, resp.ModelVersion
 }
 
 // AssignMatched assigns the top-ranked crew member to the booking. The
@@ -202,12 +270,16 @@ func (svc *DispatchService) recordMatch(ctx context.Context, a *model.Assignment
 	if err != nil {
 		rp = nil
 	}
-	score, reasons := svc.MatchScore(ctx, a.TenantID, r.ClientID, c, links, rp)
+	// Phase ML: demand hint is part of the match provenance.
+	demandBoost, demandProv := svc.demandHint(ctx, a.TenantID, b, r)
+	score, reasons := svc.MatchScore(ctx, a.TenantID, r.ClientID, c, links, rp, demandBoost)
 	a.MatchScore = score
 	if len(reasons) == 0 {
 		reasons = []string{"manual pick — no specific match signals"}
 	}
 	a.MatchReasons = reasons
+	a.DemandBoost = demandBoost
+	a.DemandProvenance = demandProv
 }
 
 // crewMember finds one active-or-not crew member by id (ListCrew is the

@@ -56,6 +56,7 @@ export interface ServiceItem {
   vehicle_class?: string;
   hours?: number;
   notes?: string;
+  attributes?: Record<string, string>;
 }
 
 export interface ServiceRequest {

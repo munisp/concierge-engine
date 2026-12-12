@@ -32,6 +32,9 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	// platform admin (tenant onboarding)
 	mux.HandleFunc("POST /v1/platform/tenants", h.createTenant)
 	mux.HandleFunc("GET /v1/platform/tenants", h.listTenants)
+	// Phase 78: GroundAlliance tenant migration — dry-run by default,
+	// idempotent, per-entity report.
+	mux.HandleFunc("POST /v1/platform/migrate/ga", h.migrateGA)
 
 	// tenancy & config
 	mux.HandleFunc("GET /v1/tenant", h.getTenant)

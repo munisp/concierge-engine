@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, setTenantId } from "../api";
-import type { Quote, ServiceRequest } from "../types";
+import type { CatalogService, Quote, ServiceRequest } from "../types";
 import { money } from "../types";
 
 // Booking capture surface (M1/M3): instant-quote widget flow —
@@ -26,13 +26,39 @@ export default function Capture() {
     if (tid) setTenantId(tid);
   }, []);
 
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [pickup, setPickup] = useState("");
-  const [dropoff, setDropoff] = useState("");
-  const [pickupAt, setPickupAt] = useState("");
+  // Phase 79 (booking-flow polish): prefill from query params — site
+  // pages and campaigns can deep-link a half-filled booking form:
+  // ?pickup=&dropoff=&pickup_at= (ISO) land straight in the fields.
+  const q0 = new URLSearchParams(window.location.search);
+  const [name, setName] = useState(q0.get("name") ?? "");
+  const [phone, setPhone] = useState(q0.get("phone") ?? "");
+  const [pickup, setPickup] = useState(q0.get("pickup") ?? "");
+  const [dropoff, setDropoff] = useState(q0.get("dropoff") ?? "");
+  const [pickupAt, setPickupAt] = useState(q0.get("pickup_at") ?? "");
   const [passengers, setPassengers] = useState(1);
   const [vehicleClass, setVehicleClass] = useState("business");
+  // Phase 79: real catalog service picker. A site CTA stamps
+  // utm_campaign=svc-<id> — preselect that service so the quote the
+  // client sees is the service they clicked, never a generic default.
+  const [services, setServices] = useState<CatalogService[]>([]);
+  const [serviceId, setServiceId] = useState("");
+  // Phase 79: stable idempotency keys per booking attempt — a retried
+  // submit after a network wobble must hit the SAME key server-side,
+  // not mint a duplicate request. Regenerated only after a quote lands.
+  const idemRef = useRef<string>(crypto.randomUUID());
+  useEffect(() => {
+    api.get<CatalogService[]>("/v1/catalog")
+      .then((list) => {
+        const live = list.filter((s) => s.active);
+        setServices(live);
+        const camp = q0.get("utm_campaign") ?? q0.get("campaign") ?? "";
+        const pre = camp.startsWith("svc-") ? live.find((s) => s.id === camp.slice(4)) : undefined;
+        if (pre) setServiceId(pre.id);
+      })
+      .catch(() => {}); // catalog unavailable = manual vertical fallback
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const selectedService = services.find((s) => s.id === serviceId);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [paymentUrl, setPaymentUrl] = useState("");
   const [error, setError] = useState("");
@@ -48,6 +74,10 @@ export default function Capture() {
   const [chatSent, setChatSent] = useState<string[]>([]);
   const [chatConv, setChatConv] = useState("");
   const [chatErr, setChatErr] = useState("");
+
+  // Phase 79: pickup must be in the future (15 min grace for clock skew).
+  const pickupPast = pickupAt !== "" && new Date(pickupAt).getTime() < Date.now() - 15 * 60 * 1000;
+  const canSubmit = !busy && !!name && !!phone && !!pickup && !!dropoff && !!pickupAt && !pickupPast;
 
   async function submit() {
     setBusy(true);
@@ -71,9 +101,12 @@ export default function Capture() {
       }
       const sr = await api.post<ServiceRequest>("/v1/requests", {
         client_id: resolved.client.id,
-        idempotency_key: `web-${Date.now()}`,
+        idempotency_key: `web-${idemRef.current}`,
         items: [{
-          vertical: "CHAUFFEUR_POINT_TO_POINT",
+          vertical: selectedService?.vertical ?? "CHAUFFEUR_POINT_TO_POINT",
+          // The clicked catalog service rides as an attribute (the item
+          // schema is strict) — pricing/quote copy can trace it.
+          ...(selectedService ? { attributes: { catalog_service_id: selectedService.id } } : {}),
           pickup_address: pickup,
           dropoff_address: dropoff,
           pickup_at: Math.floor(new Date(pickupAt).getTime() / 1000),
@@ -91,6 +124,7 @@ export default function Capture() {
       }
       const q = (await resp.json()) as Quote;
       setQuote(q);
+      idemRef.current = crypto.randomUUID(); // next booking gets a fresh key
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -163,8 +197,14 @@ export default function Capture() {
           <div><label>Destination</label><input value={dropoff} onChange={(e) => setDropoff(e.target.value)} /></div>
         </div>
         <div className="row">
-          <div><label>Pickup time</label><input type="datetime-local" value={pickupAt} onChange={(e) => setPickupAt(e.target.value)} /></div>
-          <div><label>Passengers</label><input type="number" min={1} value={passengers} onChange={(e) => setPassengers(Number(e.target.value))} /></div>
+          <div>
+            <label>Pickup time</label>
+            <input type="datetime-local" value={pickupAt}
+              min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+              onChange={(e) => setPickupAt(e.target.value)} />
+            {pickupPast && <p className="error">Pickup time is in the past — pick a future time.</p>}
+          </div>
+          <div><label>Passengers</label><input type="number" min={1} max={16} value={passengers} onChange={(e) => setPassengers(Number(e.target.value))} /></div>
           <div>
             <label>Vehicle class</label>
             <select value={vehicleClass} onChange={(e) => setVehicleClass(e.target.value)}>
@@ -174,8 +214,23 @@ export default function Capture() {
             </select>
           </div>
         </div>
+        {services.length > 0 && (
+          <div className="row">
+            <div style={{ flex: 1 }}>
+              <label>Service</label>
+              <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={{ width: "100%" }}>
+                <option value="">Point-to-point transfer (default)</option>
+                {services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}{s.base_minor > 0 ? ` — from ${money(s.base_minor, s.currency)}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
         <p />
-        <button disabled={busy || !name || !phone || !pickup || !pickupAt} onClick={submit}>
+        <button disabled={!canSubmit} onClick={submit}>
           Get instant quote
         </button>
         {error && <p className="error">{error}</p>}

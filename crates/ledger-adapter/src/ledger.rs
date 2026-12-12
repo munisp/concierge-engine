@@ -258,7 +258,10 @@ mod tests {
     fn account_id_differs_by_currency() {
         let a = account_id_u128("taylor", LedgerCode::TenantRevenue, "EUR");
         let b = account_id_u128("taylor", LedgerCode::TenantRevenue, "USD");
-        assert_ne!(a, b, "different currencies must map to different account ids");
+        assert_ne!(
+            a, b,
+            "different currencies must map to different account ids"
+        );
     }
 
     #[tokio::test]

@@ -1,0 +1,47 @@
+{
+  "model_name": "FraudClassifier",
+  "version": "1.0.0",
+  "trained_at": "2026-12-12T01:31:40.089683+00:00",
+  "data_provenance": "synthetic",
+  "is_synthetic": true,
+  "metrics": {
+    "val_auc": 0.7415792203135905,
+    "val_loss": 0.9271097183227539,
+    "test_auc": 0.7943139373360087,
+    "best_epoch": 11,
+    "final_epochs": 16
+  },
+  "hyperparams": {
+    "max_epochs": 30,
+    "batch_size": 256,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "hidden_dims": [
+      128,
+      64,
+      32
+    ],
+    "embed_dim": 8,
+    "dropout": 0.2
+  },
+  "param_count": 16945,
+  "feature_info": {
+    "numeric_cols": [
+      "hour_of_day",
+      "day_of_week",
+      "month",
+      "pickup_lat",
+      "pickup_lng",
+      "total_minor",
+      "demand_surge",
+      "driver_earnings_minor"
+    ],
+    "cat_cols": [
+      "zone",
+      "trip_type",
+      "client_segment",
+      "currency",
+      "state"
+    ]
+  }
+}

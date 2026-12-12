@@ -1,0 +1,89 @@
+{
+  "categorical_vocab": {
+    "zone": {
+      "<unk>": 0,
+      "victoria_island": 1,
+      "apapa": 2,
+      "cascais": 3,
+      "baixa": 4,
+      "parque_nacoes": 5,
+      "porto_centro": 6,
+      "ikeja": 7,
+      "epe": 8,
+      "airport_murtala": 9,
+      "lekki": 10,
+      "yaba": 11,
+      " mainland": 12,
+      "airport_porto": 13,
+      "airport_lisbon": 14,
+      "belem": 15,
+      "sintra": 16,
+      "alfama": 17
+    },
+    "trip_type": {
+      "<unk>": 0,
+      "retail": 1,
+      "corporate": 2,
+      "airport_dropoff": 3,
+      "event": 4,
+      "vip": 5,
+      "airport_pickup": 6,
+      "airport_roundtrip": 7
+    },
+    "client_segment": {
+      "<unk>": 0,
+      "vip": 1,
+      "retail": 2,
+      "corporate": 3
+    },
+    "currency": {
+      "<unk>": 0,
+      "NGN": 1,
+      "EUR": 2
+    },
+    "state": {
+      "<unk>": 0,
+      "CONFIRMED": 1,
+      "DISPUTED": 2,
+      "NO_SHOW": 3,
+      "CANCELLED": 4
+    }
+  },
+  "numeric_mean": {
+    "hour_of_day": 11.460428571428572,
+    "day_of_week": 2.978142857142857,
+    "month": 4.702357142857143,
+    "pickup_lat": 21.248314844785714,
+    "pickup_lng": -2.193389213857143,
+    "total_minor": 250840.7925,
+    "demand_surge": 1.2527910714285713,
+    "driver_earnings_minor": 180501.04042857143
+  },
+  "numeric_std": {
+    "hour_of_day": 6.900072864152396,
+    "day_of_week": 1.991792296154498,
+    "month": 2.424705022034134,
+    "pickup_lat": 16.311165292408347,
+    "pickup_lng": 6.2120987471719245,
+    "total_minor": 316098.56230826105,
+    "demand_surge": 0.6053077530057351,
+    "driver_earnings_minor": 228213.07692170228
+  },
+  "numeric_cols": [
+    "hour_of_day",
+    "day_of_week",
+    "month",
+    "pickup_lat",
+    "pickup_lng",
+    "total_minor",
+    "demand_surge",
+    "driver_earnings_minor"
+  ],
+  "cat_cols": [
+    "zone",
+    "trip_type",
+    "client_segment",
+    "currency",
+    "state"
+  ]
+}

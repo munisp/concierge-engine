@@ -1,0 +1,28 @@
+{
+  "model_name": "ZoneGNN",
+  "version": "1.0.0",
+  "trained_at": "2026-12-12T01:31:52.270723+00:00",
+  "data_provenance": "synthetic",
+  "is_synthetic": true,
+  "metrics": {
+    "val_mae": 1.185516357421875,
+    "val_rmse": 1.2153472900390625,
+    "test_mae": 1.4166784286499023,
+    "test_rmse": 1.4490875005722046,
+    "best_epoch": 1,
+    "final_epochs": 6
+  },
+  "hyperparams": {
+    "max_epochs": 30,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "hidden_dim": 32,
+    "num_layers": 2,
+    "dropout": 0.15
+  },
+  "param_count": 2889,
+  "feature_info": {
+    "num_zones": 18,
+    "node_feat_dim": 5
+  }
+}

@@ -1,0 +1,301 @@
+{
+  "name": "ops/dsar-workflow",
+  "nodes": [
+    {
+      "id": "e1",
+      "name": "DSAR request webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -80
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dsar-request",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "e2",
+      "name": "Execute erasure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        220,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CE_API_URL}}/v1/clients/{{$json.body.client_id}}/erase",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Tenant-ID",
+              "value": "={{$json.body.tenant_id}}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e3",
+      "name": "Format evidence",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        440,
+        -80
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "title",
+              "value": "=DSAR ERASURE EXECUTED (client {{$('DSAR request webhook').item.json.body.client_id}})",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "detail",
+              "value": "=evidence={{JSON.stringify($json)}} \u2014 retain for audit",
+              "type": "string"
+            },
+            {
+              "id": "e3",
+              "name": "run_id",
+              "value": "={{$('DSAR request webhook').item.json.body.client_id}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e4",
+      "name": "Alert erasure evidence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e5",
+      "name": "Ack",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -40
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"accepted\": true}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e6",
+      "name": "Daily overdue check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "e7",
+      "name": "Query overdue DSARs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        220,
+        160
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT request_id, client_id, tenant, received_at, deadline FROM ops_dsar_requests WHERE status != 'complete' AND deadline < now()",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "CE Postgres (ops read-only)"
+        }
+      }
+    },
+    {
+      "id": "e8",
+      "name": "Any overdue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        440,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.length || 0}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "larger"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e9",
+      "name": "Format overdue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const items=$input.all();\nreturn [{json:{title:`DSAR OVERDUE (${items.length}) \u2014 statutory deadline breached`, detail: items.map(i=>`${i.json.request_id} client=${i.json.client_id} deadline=${i.json.deadline}`).join(' | '), run_id:String(Date.now())}}];"
+      }
+    },
+    {
+      "id": "e10",
+      "name": "Alert overdue DSARs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "DSAR request webhook": {
+      "main": [
+        [
+          {
+            "node": "Execute erasure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute erasure": {
+      "main": [
+        [
+          {
+            "node": "Format evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format evidence": {
+      "main": [
+        [
+          {
+            "node": "Alert erasure evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily overdue check": {
+      "main": [
+        [
+          {
+            "node": "Query overdue DSARs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query overdue DSARs": {
+      "main": [
+        [
+          {
+            "node": "Any overdue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any overdue?": {
+      "main": [
+        [
+          {
+            "node": "Format overdue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format overdue": {
+      "main": [
+        [
+          {
+            "node": "Alert overdue DSARs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

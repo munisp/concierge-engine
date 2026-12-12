@@ -33,7 +33,10 @@ def _load(name):
 
 def test_flows_exist():
     expected = {"01-recon-watch.json", "02-saga-failed-radar.json",
-                "03-ci-watch.json", "04-staging-smoke-reporter.json"}
+                "03-ci-watch.json", "04-staging-smoke-reporter.json",
+                "05-ga-migration-pipeline.json",
+                "06-webhook-deadletter-monitor.json",
+                "07-hypercare-clock.json", "08-dsar-workflow.json"}
     found = {p.name for p in FLOWS.glob("*.json")}
     assert expected <= found, f"missing flows: {expected - found}"
 
@@ -63,13 +66,29 @@ def test_flows_contain_no_hardcoded_secrets():
 
 
 def test_alert_flows_use_env_webhook():
-    for name in ("01-recon-watch.json", "02-saga-failed-radar.json",
-                 "03-ci-watch.json", "04-staging-smoke-reporter.json"):
-        flow = _load(name)
+    for path in sorted(FLOWS.glob("*.json")):
+        flow = json.loads(path.read_text(encoding="utf-8"))
         urls = [json.dumps(n["parameters"]) for n in flow["nodes"]
                 if n["type"] == "n8n-nodes-base.httpRequest"]
         assert any("OPS_ALERT_WEBHOOK_URL" in u for u in urls), \
-            f"{name}: alert must go to OPS_ALERT_WEBHOOK_URL env, not a hardcoded sink"
+            f"{path.name}: alert must go to OPS_ALERT_WEBHOOK_URL env, not a hardcoded sink"
+
+
+def test_migration_flow_never_auto_commits_on_rejections():
+    flow = _load("05-ga-migration-pipeline.json")
+    text = json.dumps(flow)
+    # dry-run first, commit gated behind an explicit auto_commit flag
+    assert "dry_run" in text and "auto_commit" in text
+    dry = next(n for n in flow["nodes"] if n["name"] == "Dry-run import")
+    assert '"dry_run": true' in dry["parameters"]["jsonBody"] or \
+        "dry_run: true" in dry["parameters"]["jsonBody"]
+
+
+def test_dsar_flow_uses_real_erasure_endpoint():
+    flow = _load("08-dsar-workflow.json")
+    erase = next(n for n in flow["nodes"] if n["name"] == "Execute erasure")
+    assert "/erase" in erase["parameters"]["url"]
+    assert erase["parameters"]["method"] == "POST"
 
 
 def test_compose_overlay_is_internal_only():

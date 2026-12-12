@@ -1,0 +1,160 @@
+{
+  "name": "ops/hypercare-clock",
+  "nodes": [
+    {
+      "id": "h1",
+      "name": "Daily 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Query hypercare tenants",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT tenant_slug, cutover_at, clean_nights, required_nights, had_drift FROM ops_hypercare_watch",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "CE Postgres (ops read-only)"
+        }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Partition outcomes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const done=[], drift=[];\nfor (const i of $input.all()) {\n  if (i.json.had_drift) drift.push(i.json);\n  else if (i.json.clean_nights >= i.json.required_nights) done.push(i.json);\n}\nconst out=[];\nif (drift.length) out.push({json:{title:`HYPERCARE DRIFT (${drift.length})`, detail: drift.map(d=>d.tenant_slug).join(', '), run_id:String(Date.now())}});\nif (done.length) out.push({json:{title:`HYPERCARE COMPLETE (${done.length})`, detail: done.map(d=>`${d.tenant_slug}: ${d.clean_nights} clean nights \u2014 cutover can close`).join(' | '), run_id:String(Date.now())}});\nreturn out;"
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Anything to report?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.length || 0}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "larger"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Alert ops channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        880,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Daily 08:00": {
+      "main": [
+        [
+          {
+            "node": "Query hypercare tenants",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query hypercare tenants": {
+      "main": [
+        [
+          {
+            "node": "Partition outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Partition outcomes": {
+      "main": [
+        [
+          {
+            "node": "Anything to report?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to report?": {
+      "main": [
+        [
+          {
+            "node": "Alert ops channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

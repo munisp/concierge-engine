@@ -1,0 +1,405 @@
+{
+  "name": "ops/ga-migration-pipeline",
+  "nodes": [
+    {
+      "id": "m1",
+      "name": "Migration request webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ga-migration",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "m2",
+      "name": "Dry-run import",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CE_API_URL}}/v1/platform/migrate/ga",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify({dry_run: true, bundle: $json.body.bundle})}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m3",
+      "name": "Plan clean?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.rejected}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m4",
+      "name": "Auto-commit approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$('Migration request webhook').item.json.body.auto_commit}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m5",
+      "name": "Commit import",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        880,
+        -160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.CE_API_URL}}/v1/platform/migrate/ga",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify({dry_run: false, bundle: $('Migration request webhook').item.json.body.bundle})}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m6",
+      "name": "Format commit report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "title",
+              "value": "=GA MIGRATION COMMITTED",
+              "type": "string"
+            },
+            {
+              "id": "r2",
+              "name": "detail",
+              "value": "=created={{$json.created}} adopted={{$json.adopted}} rejected={{$json.rejected}}",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "run_id",
+              "value": "={{String(Date.now())}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m7",
+      "name": "Alert commit report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        -160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "m8",
+      "name": "Format plan-only report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p1",
+              "name": "title",
+              "value": "=GA MIGRATION PLAN READY (awaiting human commit)",
+              "type": "string"
+            },
+            {
+              "id": "p2",
+              "name": "detail",
+              "value": "=would_create={{$json.would_create}} rejected={{$json.rejected}} \u2014 re-POST with auto_commit=true to execute",
+              "type": "string"
+            },
+            {
+              "id": "p3",
+              "name": "run_id",
+              "value": "={{String(Date.now())}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m9",
+      "name": "Alert plan ready",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "m10",
+      "name": "Format rejected plan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        660,
+        80
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "j1",
+              "name": "title",
+              "value": "=GA MIGRATION PLAN REJECTED",
+              "type": "string"
+            },
+            {
+              "id": "j2",
+              "name": "detail",
+              "value": "=rejected={{$json.rejected}} \u2014 inspect report before retry",
+              "type": "string"
+            },
+            {
+              "id": "j3",
+              "name": "run_id",
+              "value": "={{String(Date.now())}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "m11",
+      "name": "Alert rejected plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        880,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Migration request webhook": {
+      "main": [
+        [
+          {
+            "node": "Dry-run import",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dry-run import": {
+      "main": [
+        [
+          {
+            "node": "Plan clean?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan clean?": {
+      "main": [
+        [
+          {
+            "node": "Auto-commit approved?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format rejected plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auto-commit approved?": {
+      "main": [
+        [
+          {
+            "node": "Commit import",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format plan-only report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit import": {
+      "main": [
+        [
+          {
+            "node": "Format commit report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format commit report": {
+      "main": [
+        [
+          {
+            "node": "Alert commit report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format plan-only report": {
+      "main": [
+        [
+          {
+            "node": "Alert plan ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format rejected plan": {
+      "main": [
+        [
+          {
+            "node": "Alert rejected plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

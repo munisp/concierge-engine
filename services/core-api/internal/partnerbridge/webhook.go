@@ -22,13 +22,25 @@ import (
 	"strings"
 )
 
-// Topics CE subscribes to (must match LiveryOS CE_EVENT_TOPICS).
+// Topics CE subscribes to (must match LiveryOS CE_EVENT_TOPICS). The
+// first five are projections (CE folds facts about bookings it farmed
+// in); the last two are ACTION events (Phase BF reverse seam) routed to
+// hooks — incidents open CE cases, fleet applications enter partner
+// vetting. The projector never sees action events.
 var AllowedTopics = map[string]bool{
 	"booking.created":           true,
 	"trip.assigned":             true,
 	"trip.status_changed":       true,
 	"invoice.paid":              true,
 	"affiliate.statement_ready": true,
+	"incident.reported":         true,
+	"partnerlead.submitted":     true,
+}
+
+// ActionTopics are handled by hooks, not the projector.
+var ActionTopics = map[string]bool{
+	"incident.reported":     true,
+	"partnerlead.submitted": true,
 }
 
 var (

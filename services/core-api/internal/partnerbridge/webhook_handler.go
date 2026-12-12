@@ -62,7 +62,9 @@ type WebhookStats struct {
 }
 
 type webhookOptions struct {
-	now func() time.Time
+	now      func() time.Time
+	incident IncidentHook
+	lead     PartnerLeadHook
 }
 
 // WebhookOption customizes the handler (tests inject a clock).
@@ -71,6 +73,19 @@ type WebhookOption func(*webhookOptions)
 // WithWebhookClock injects the freshness-window clock (tests).
 func WithWebhookClock(now func() time.Time) WebhookOption {
 	return func(o *webhookOptions) { o.now = now }
+}
+
+// WithIncidentHook wires the Phase BF incident.reported action (usually
+// CaseService.Open). Unwired + an authentic incident arrives = 422
+// dead-letter, never a silent drop.
+func WithIncidentHook(h IncidentHook) WebhookOption {
+	return func(o *webhookOptions) { o.incident = h }
+}
+
+// WithPartnerLeadHook wires the Phase BF partnerlead.submitted action
+// (usually LeadService.Capture with kind=partner).
+func WithPartnerLeadHook(h PartnerLeadHook) WebhookOption {
+	return func(o *webhookOptions) { o.lead = h }
 }
 
 func NewWebhookHandler(receiver *Receiver, projector *Projector, opts ...WebhookOption) (http.Handler, error) {
@@ -109,6 +124,43 @@ func NewWebhookHandler(receiver *Receiver, projector *Projector, opts ...Webhook
 			stats.Rejected.Add(1)
 			log.Printf("partnerbridge: event %s rejected: occurred_at %q out of window", ev.EventID, ev.OccurredAt)
 			writeWebhookErr(w, http.StatusBadRequest, "rejected")
+			return
+		}
+		// Phase BF: action events route to domain hooks, never to the
+		// projector — the projection thread stays pure (facts about
+		// farmed-in bookings only).
+		if handled, herr := handleAction(ev, cfg.incident, cfg.lead); handled {
+			switch {
+			case herr == nil:
+				stats.Processed.Add(1)
+				log.Printf("partnerbridge: event %s type=%s tenant=%s processed",
+					ev.EventID, ev.Type, ev.Tenant)
+				writeWebhookOK(w, "processed")
+			case errors.Is(herr, errActionHookUnwired):
+				stats.ProjectionRefused.Add(1)
+				log.Printf("partnerbridge: event %s type=%s tenant=%s projection_refused: %v",
+					ev.EventID, ev.Type, ev.Tenant, herr)
+				writeWebhookErr(w, http.StatusUnprocessableEntity, "projection_refused")
+			case errors.Is(herr, httpx.ErrValidation):
+				// Malformed payload: retrying the same bytes can never
+				// succeed — dead-letter via 400.
+				stats.Rejected.Add(1)
+				log.Printf("partnerbridge: event %s type=%s tenant=%s rejected: %v",
+					ev.EventID, ev.Type, ev.Tenant, herr)
+				writeWebhookErr(w, http.StatusBadRequest, "rejected")
+			case errors.Is(herr, httpx.ErrConflict):
+				// Domain idempotency: the fact is already recorded —
+				// ack so the outbox stops retrying.
+				stats.DuplicateAck.Add(1)
+				writeWebhookOK(w, "duplicate_ack")
+			default:
+				// Internal failure: retryable. The hook is idempotent
+				// on the event id, so a redelivery is safe.
+				stats.Rejected.Add(1)
+				log.Printf("partnerbridge: event %s type=%s tenant=%s hook_error: %v",
+					ev.EventID, ev.Type, ev.Tenant, herr)
+				writeWebhookErr(w, http.StatusInternalServerError, "hook_error")
+			}
 			return
 		}
 		if err := projector.Apply(ev); err != nil {

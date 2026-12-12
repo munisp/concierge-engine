@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -310,7 +311,30 @@ func main() {
 		if err != nil {
 			log.Fatalf("liveryos webhook receiver: %v", err)
 		}
-		webhookHandler, err := partnerbridge.NewWebhookHandler(receiver, projector)
+		// Phase BF reverse seam: incidents -> triaged CE cases, fleet
+		// applications -> partner vetting leads. Both idempotent on the
+		// LiveryOS event id (deterministic per case/application).
+		incidentHook := func(ctx context.Context, tenantID string, pl partnerbridge.IncidentPayload, eventID string) error {
+			title := fmt.Sprintf("LiveryOS incident %s (%s)", pl.CaseID, pl.Status)
+			text := fmt.Sprintf("%s\n\nprovenance: liveryos_webhook incident.reported ride=%s booking=%s reporter=%s",
+				pl.Description, pl.Ride, pl.BookingID, pl.Reporter)
+			_, err := svc.Cases.Open(ctx, tenantID, "", title, text, "liveryos:"+eventID)
+			return err
+		}
+		leadHook := func(ctx context.Context, tenantID string, pl partnerbridge.PartnerLeadPayload, eventID string) error {
+			notes := fmt.Sprintf("market=%s fleet_size=%d application=%s\n%s",
+				pl.Market, pl.FleetSize, pl.ApplicationID, pl.Notes)
+			_, err := svc.Leads.Capture(ctx, tenantID, domain.CaptureLeadInput{
+				Kind: "partner", Name: pl.ContactName, Phone: pl.Phone,
+				Email: pl.Email, Company: pl.FleetName,
+				Source: "liveryos", Notes: notes,
+				IdempotencyKey: "liveryos:" + eventID,
+			})
+			return err
+		}
+		webhookHandler, err := partnerbridge.NewWebhookHandler(receiver, projector,
+			partnerbridge.WithIncidentHook(incidentHook),
+			partnerbridge.WithPartnerLeadHook(leadHook))
 		if err != nil {
 			log.Fatalf("liveryos webhook handler: %v", err)
 		}

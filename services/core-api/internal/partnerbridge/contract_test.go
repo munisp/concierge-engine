@@ -127,6 +127,48 @@ func TestContractFixturesStable(t *testing.T) {
 	}
 }
 
+// TestContractActionFixturesDecode: the Phase BF action fixtures must
+// unmarshal into the hook payload structs — a Python-side field rename
+// breaks CE's CI here, not production.
+func TestContractActionFixturesDecode(t *testing.T) {
+	inc := readFixture(t, "webhook_incident_reported.json")
+	r, err := NewReceiver(inc.Secret, NewMapSeenStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := r.Verify(inc.Signature, []byte(inc.Body))
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	var ip IncidentPayload
+	if err := json.Unmarshal(ev.Payload, &ip); err != nil {
+		t.Fatalf("incident payload decode: %v", err)
+	}
+	if ip.CaseID == "" || ip.Description == "" || ip.Status == "" {
+		t.Fatalf("incident payload missing required fields: %+v", ip)
+	}
+
+	lead := readFixture(t, "webhook_partnerlead_submitted.json")
+	r2, err := NewReceiver(lead.Secret, NewMapSeenStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev2, err := r2.Verify(lead.Signature, []byte(lead.Body))
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	var lp PartnerLeadPayload
+	if err := json.Unmarshal(ev2.Payload, &lp); err != nil {
+		t.Fatalf("partner lead payload decode: %v", err)
+	}
+	if lp.ApplicationID == "" || lp.FleetName == "" || lp.ContactName == "" {
+		t.Fatalf("partner lead payload missing required fields: %+v", lp)
+	}
+	if lp.Phone == "" && lp.Email == "" {
+		t.Fatal("partner lead payload carries no contact channel")
+	}
+}
+
 // TestContractWebhookFixtures: Python (LiveryOS outbox) signed these bodies;
 // the Go Receiver must verify them — the LiveryOS->CE direction end to end.
 func TestContractWebhookFixtures(t *testing.T) {
@@ -134,6 +176,8 @@ func TestContractWebhookFixtures(t *testing.T) {
 		"webhook_booking_created.json",
 		"webhook_trip_assigned.json",
 		"webhook_invoice_paid_ng.json",
+		"webhook_incident_reported.json",
+		"webhook_partnerlead_submitted.json",
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := readFixture(t, name)

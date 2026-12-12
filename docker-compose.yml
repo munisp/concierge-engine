@@ -2,7 +2,8 @@ version: "3.9"
 
 # Local development infrastructure — mirrors the Phase-1 platform foundations
 # (Master Spec §9/§15): Postgres (RLS), Redis, Kafka, Temporal, Keycloak,
-# TigerBeetle, OpenSearch. APISIX/openappsec run at the edge in K8s (infra/).
+# TigerBeetle, OpenSearch. APISIX runs at the edge in K8s (infra/).
+# openappsec is evaluated but not yet adopted (see docs/deferred-register.md).
 
 services:
   postgres:
@@ -12,7 +13,11 @@ services:
       POSTGRES_PASSWORD: concierge
       POSTGRES_DB: concierge
     ports: ["5432:5432"]
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    volumes:
+      - "pgdata:/var/lib/postgresql/data"
+      # Optional tuning: uncomment to apply infra/tuning/postgresql.conf
+      # - ./infra/tuning/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    # command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U concierge"]
       interval: 5s
@@ -22,6 +27,10 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+    # Optional tuning: uncomment to apply infra/tuning/redis.conf
+    # volumes:
+    #   - ./infra/tuning/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    # command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
 
   kafka:
     image: apache/kafka:3.8.0
@@ -77,7 +86,12 @@ services:
       discovery.type: single-node
       OPENSEARCH_INITIAL_ADMIN_PASSWORD: "Concierge#Dev1"
       DISABLE_SECURITY_PLUGIN: "true"
+      # Optional tuning: uncomment to apply infra/tuning/opensearch.yml
+      # OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
     ports: ["9200:9200"]
+    # Optional tuning: uncomment to apply infra/tuning/opensearch.yml
+    # volumes:
+    #   - ./infra/tuning/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
 
 volumes:
   pgdata:

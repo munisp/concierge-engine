@@ -19,7 +19,7 @@ Polyglot by design (per Master Spec §10):
 | Python | `ai/concierge-agent` | AI concierge orchestrator: tool-calling, memory, reply guardrail pipeline, human handoff. |
 | Python | `ai/whatsapp-adapter` | Channel-port implementation for WhatsApp Business Platform (BSP-swappable). |
 | TypeScript | `web/console` | Tenant web: SEO/booking surfaces, concierge console, dispatch board, admin. |
-| Infra | `infra/` | K8s + Dapr, APISIX + openappsec edge, Kafka, Temporal, Keycloak, Postgres RLS, TigerBeetle. |
+| Infra | `infra/` | K8s + Dapr, APISIX edge, Kafka, Temporal, Keycloak, Postgres RLS, TigerBeetle. openappsec evaluated but not yet adopted (see docs/deferred-register.md). |
 
 ## Key design decisions
 

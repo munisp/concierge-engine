@@ -1,0 +1,80 @@
+# OpenSearch tuning — Concierge Engine
+# Apply as:  docker run ... -v ./infra/tuning/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
+#
+# Role: full-text search over clients, bookings, and cases.
+#   Honest degrade: when unconfigured every call returns ErrNotConfigured.
+#   Single-node for dev; production requires a 3-node cluster with
+#   dedicated master nodes.
+
+# ------------------------------------------------------------------ cluster
+cluster.name: concierge-engine-search
+
+# Single-node awareness: prevents the "cluster health yellow" noise in dev.
+#   Production MUST remove this and set discovery.seed_hosts.
+discovery.type: single-node
+
+# ------------------------------------------------------------------ JVM heap
+# Heap should be 50 % of container RAM, capped at ~26 GB (compressed-OOP limit).
+#   Dev (2 GB container) -> 1 GB heap.
+#   Production (32 GB container) -> 16 GB heap.
+#   Set via OPENSEARCH_JAVA_OPTS="-Xms1g -Xmx1g" in compose / K8s env.
+
+# ------------------------------------------------------------------ security
+# Dev-only: disable the security plugin to avoid certificate complexity.
+#   Production MUST enable security + TLS inter-node + OIDC auth.
+plugins.security.disabled: true
+
+# ------------------------------------------------------------------ indexing
+# Refresh interval: 5 s gives near-real-time search without hammering
+#   the segment merge thread on every indexing batch.
+index.refresh_interval: 5s
+
+# Number of replicas: 0 for dev (single-node); 1 for production.
+index.number_of_replicas: 0
+
+# Number of shards: 1 per index is fine for <1 M docs.
+#   Scale to 3–6 shards per index when crossing 10 M docs or 10 GB per index.
+index.number_of_shards: 1
+
+# ------------------------------------------------------------------ index templates (match internal/search mappings)
+# These templates are applied automatically by the search client
+# (see services/core-api/internal/search/search.go EnsureIndex).
+# The tuning below aligns the underlying index settings with the mapping.
+
+template:
+  name: concierge-search-template
+  index_patterns: ["concierge*"]
+  settings:
+    number_of_shards: 1
+    number_of_replicas: 0
+    refresh_interval: "5s"
+    analysis:
+      analyzer:
+        default:
+          type: standard
+        # Tenant-scoped search benefits from lowercase + ASCII folding
+        # because tenant IDs are case-sensitive in Postgres but search
+        # should be case-insensitive.
+        tenant_analyzer:
+          tokenizer: keyword
+          filter: [lowercase, ascii_folding]
+  mappings:
+    properties:
+      id:
+        type: keyword
+      tenant_id:
+        type: keyword
+        # keyword is correct: exact-match filter, not full-text.
+      type:
+        type: keyword
+      title:
+        type: text
+        analyzer: standard
+      body:
+        type: text
+        analyzer: standard
+      fields:
+        type: object
+        # Object type allows dynamic sub-field mapping for facets.
+        # If facet cardinality grows (>100 distinct keys), switch to
+        # flattened type to avoid mapping explosion.

@@ -1,0 +1,85 @@
+# APISIX tuning notes — Concierge Engine
+#
+# Role: edge proxy (K8s only); no compose service.  Core-api consumes
+#   X-Tenant-ID header set by APISIX Lua (see infra/apisix/routes.yaml).
+#
+# This file is NOT a drop-in config; it is a tuning guide for the
+# existing routes.yaml plus production overrides.
+
+# ------------------------------------------------------------------ rate limiting
+# Current: limit-count 600 req/min per remote_addr.
+#   This is per-APISIX-node; with 3 replicas the effective limit is
+#   1800 req/min per client IP.
+#   Production: switch to limit-count with redis backing (shared counter
+#   across replicas) or limit-req (token-bucket for burst smoothing).
+#
+# Example shared redis:
+# plugins:
+#   limit-count:
+#     count: 600
+#     time_window: 60
+#     key: consumer_name
+#     rejected_code: 429
+#     policy: redis
+#     redis_host: redis
+#     redis_port: 6379
+
+# ------------------------------------------------------------------ OIDC / JWT caching
+# Keycloak discovery is fetched on every JWT validation by default.
+#   Cache the JWKS for 5 min to reduce Keycloak load:
+# plugins:
+#   openid-connect:
+#     bearer_only: true
+#     cache_ttl: 300
+#     ssl_verify: true   # always verify TLS in production
+
+# ------------------------------------------------------------------ connection pooling
+# upstream keepalive: 320 connections per worker is the OpenResty default.
+#   core-api is long-polling friendly (payout status) — raise to 640
+#   if `ss -s` shows many TIME_WAIT sockets on the core-api pod.
+# nginx_config:
+#   upstream:
+#     keepalive: 640
+#     keepalive_requests: 1000
+#     keepalive_timeout: 60s
+
+# ------------------------------------------------------------------ TLS / mTLS
+# Production edge terminates TLS at APISIX (not at core-api).
+#   Use cert-manager to provision LetsEncrypt certs via
+#   apisix-ingress-controller Certificate resource.
+#
+# mTLS for partner webhooks:
+#   routes:
+#     - id: partner-webhooks
+#       uris: ["/webhooks/*"]
+#       plugins:
+#         mtls-auth:
+#           trusted_ca: "/etc/ssl/certs/partner-ca.pem"
+
+# ------------------------------------------------------------------ canary routing
+# When rolling out a new core-api version, shift 5 % traffic first:
+# plugins:
+#   traffic-split:
+#     rules:
+#       - weighted_upstreams:
+#           - upstream_id: core-api-v1
+#             weight: 95
+#           - upstream_id: core-api-v2
+#             weight: 5
+
+# ------------------------------------------------------------------ observability
+# Enable APISIX prometheus metrics for Grafana dashboards:
+# plugins:
+#   prometheus:
+#     prefer_name: true
+# Metric names: apisix_bandwidth, apisix_http_status, apisix_http_latency
+
+# ------------------------------------------------------------------ Dapr sidecar integration
+# APISIX can proxy to Dapr sidecar for service invocation:
+#   upstream_id: core-api-dapr
+#   nodes:
+#     "localhost:3500": 1   # Dapr sidecar HTTP port
+#   plugins:
+#     proxy-rewrite:
+#       uri: "/v1.0/invoke/core-api/method/v1"
+# This is NOT active today — core-api speaks HTTP directly.

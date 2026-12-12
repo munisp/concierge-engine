@@ -1,0 +1,82 @@
+# MySQL tuning for Mojaloop central-ledger / account-lookup / quoting
+# Apply as:  docker run ... -v ./infra/tuning/mysql-mojaloop.cnf:/etc/mysql/conf.d/mojaloop.cnf:ro
+#
+# WHY MYSQL?  Mojaloop's reference architecture is MySQL-native.
+# Central-Ledger schema, stored procedures, and quoting-service DDL are
+# all written for MySQL / MariaDB.  Using Postgres would require forking
+# upstream (mojaloop/helm, mojaloop/central-ledger) and rewriting
+# stored procedures — out of scope for CE.  See infra-audit.md §4.
+#
+# This config targets the Bitnami MySQL Helm chart (production) and the
+# MariaDB 10.11 image (dev compose) used by LiveryOS ERPNext.
+
+# ------------------------------------------------------------------ isolation
+# transaction_isolation = READ-COMMITTED is the known Mojaloop deadlock fix.
+#   Default REPEATABLE-READ causes timeout-handler deadlocks and
+#   settlement-window stalls because Mojaloop uses optimistic concurrency
+#   on transfer-state rows.  READ-COMMITTED eliminates phantom reads
+#   without the gap-lock contention that stalls the settlement batch.
+#   Source: Mojaloop community runbooks (community.mojaloop.io, 2026).
+transaction_isolation = READ-COMMITTED
+
+# ------------------------------------------------------------------ InnoDB buffer pool
+# innodb_buffer_pool_size: 50–70 % of RAM dedicated to MySQL.
+#   Central-ledger is heavily index-bound (participant, transfer, settlement).
+#   Dev (4 GB) -> 2 GB; Production (32 GB) -> 24 GB.
+innodb_buffer_pool_size = 2G
+
+# innodb_buffer_pool_instances: 1 per GB of buffer pool, capped at 64.
+#   Reduces mutex contention on the buffer pool LRU.
+innodb_buffer_pool_instances = 2
+
+# ------------------------------------------------------------------ redo log
+# innodb_redo_log_capacity: larger = fewer checkpoints, faster bulk inserts.
+#   Mojaloop settlement batches are bursty (nightly window).  1 GB is
+#   conservative; raise to 4 GB if `SHOW ENGINE INNODB STATUS` shows
+#   "Log sequence number" racing ahead of "Last checkpoint at".
+innodb_redo_log_capacity = 1G
+
+# ------------------------------------------------------------------ binlog
+# binlog_format = ROW: required for replication and point-in-time recovery.
+#   Statement-based logging is unsafe for Mojaloop's non-deterministic
+#   timestamps (NOW()) in settlement procedures.
+binlog_format = ROW
+
+# sync_binlog = 1: durability over performance.  Every commit fsyncs the
+#   binlog.  On NVMe this adds ~0.5 ms; on HDD raise to 100 for batch fsync.
+sync_binlog = 1
+
+# innodb_flush_log_at_trx_commit = 1: full ACID durability.
+#   Do NOT relax to 2 on production money ledgers.
+innodb_flush_log_at_trx_commit = 1
+
+# ------------------------------------------------------------------ connections
+# max_connections: Mojaloop helm defaults to 151; CE adds headroom for
+#   the mojaloop-adapter Rust pool (20) and ad-hoc DBA sessions.
+max_connections = 300
+
+# thread_pool_size: 4 for dev; 16 for production (match CPU cores).
+thread_pool_size = 4
+
+# ------------------------------------------------------------------ query cache (disabled)
+# MySQL 8.0 removed query cache; MariaDB 10.11 still has it but it
+#   hurts concurrency on write-heavy workloads (transfer state updates).
+query_cache_type = 0
+query_cache_size = 0
+
+# ------------------------------------------------------------------ temp tables
+# tmp_table_size / max_heap_table_size: raise if Mojaloop settlement
+#   reports create large temp tables.  64 MB is a safe starting point.
+tmp_table_size = 64M
+max_heap_table_size = 64M
+
+# ------------------------------------------------------------------ logging
+# Slow query log: 1 s threshold catches settlement-window outliers.
+slow_query_log = 1
+long_query_time = 1
+log_output = FILE
+
+# ------------------------------------------------------------------ character set
+# Mojaloop uses UTF-8 for participant names and currency codes.
+character-set-server = utf8mb4
+collation-server = utf8mb4_unicode_ci

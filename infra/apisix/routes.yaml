@@ -1,6 +1,7 @@
 # APISIX declarative config (Master Spec §9): OIDC validation, tenant
-# resolution, per-tenant rate limits, canary routing. openappsec sits in front
-# for WAF/bot defense (SEO scraping, credential stuffing).
+# resolution, per-tenant rate limits, canary routing.
+# openappsec is evaluated but not yet adopted (see docs/deferred-register.md).
+# When adopted, it would sit in front for WAF/bot defense.
 apisix_version: 2
 
 routes:

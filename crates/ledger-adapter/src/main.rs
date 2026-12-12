@@ -24,10 +24,22 @@ async fn main() {
                 .ok()
                 .and_then(|c| c.parse().ok())
                 .unwrap_or(0);
-            match ledger::TigerBeetleLedger::connect(cluster, &addrs).await {
+            let namespace = std::env::var("LEDGER_NAMESPACE").unwrap_or_default();
+            let required = matches!(
+                std::env::var("TB_REQUIRED").as_deref(),
+                Ok("1") | Ok("true")
+            );
+            match ledger::TigerBeetleLedger::connect(cluster, &addrs, &namespace).await {
                 Ok(tb) => {
-                    tracing::info!(%addrs, cluster, "connected to TigerBeetle");
+                    tracing::info!(%addrs, cluster, %namespace, "connected to TigerBeetle");
                     Box::new(tb)
+                }
+                Err(e) if required => {
+                    // Never fall back to the in-memory journal when the
+                    // operator asked for the real ledger: exit and let the
+                    // orchestrator retry.
+                    tracing::error!(error = %e, "TigerBeetle unreachable and TB_REQUIRED is set; exiting");
+                    std::process::exit(1);
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "TigerBeetle unreachable; falling back to dev journal (NOT for production)");

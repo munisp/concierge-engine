@@ -4,3 +4,10 @@
 # current tree scans clean. History retains the original diff, so the
 # commit-scoped fingerprint is ignored here.
 a448875988fa1a24afe7b4deb41effa908fd950a:services/core-api/internal/store/pg_integration_phase63_test.go:generic-api-key:85
+# Phase 82: an EMPTY placeholder ("CE_LIVERYOS_WEBHOOK_SECRET=") in the
+# staging env template tripped generic-api-key — gitleaks read the NEXT
+# line (CE_LIVERYOS_MARKET=PT) as the value. No secret ever existed; the
+# template now carries an explicit CHANGEME marker (fixed in a0393e18).
+# History retains the original diff, so the commit-scoped fingerprint is
+# ignored here.
+c0e7160958049ad248aad95224325bcc71d9f961:deploy/staging.env.example:generic-api-key:29

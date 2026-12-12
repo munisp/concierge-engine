@@ -36,7 +36,10 @@ def test_flows_exist():
                 "03-ci-watch.json", "04-staging-smoke-reporter.json",
                 "05-ga-migration-pipeline.json",
                 "06-webhook-deadletter-monitor.json",
-                "07-hypercare-clock.json", "08-dsar-workflow.json"}
+                "07-hypercare-clock.json", "08-dsar-workflow.json",
+                "09-payout-settlement-watch.json",
+                "10-weekly-ops-digest.json",
+                "11-hypercare-drift-action.json"}
     found = {p.name for p in FLOWS.glob("*.json")}
     assert expected <= found, f"missing flows: {expected - found}"
 
@@ -130,38 +133,75 @@ def test_import_script_exists_and_is_shell_valid():
     assert result.returncode == 0, result.stderr.decode()
 
 
-MIGRATION = ROOT / "db" / "migrations" / "0052_ops_views.sql"
+MIGRATIONS = [ROOT / "db" / "migrations" / "0052_ops_views.sql",
+              ROOT / "db" / "migrations" / "0053_ops_views2.sql"]
 OPS_VIEWS = {"ops_money_discrepancies", "ops_failed_sagas",
              "ops_webhook_deadletters", "ops_hypercare_watch",
-             "ops_dsar_requests"}
+             "ops_dsar_requests", "ops_stuck_payouts"}
+
+# n8n is an OPS tool, not an admin console: flows may read the ops views
+# and apply the documented counter-reset UPDATE — never destructive SQL.
+DESTRUCTIVE_RE = re.compile(r"\b(delete\s+from|drop\s+|truncate\s+|alter\s+)",
+                            re.IGNORECASE)
 
 
 def test_migration_defines_every_view_the_flows_read():
-    sql = MIGRATION.read_text(encoding="utf-8").lower()
+    sql = "\n".join(m.read_text(encoding="utf-8").lower()
+                    for m in MIGRATIONS)
     for view in OPS_VIEWS:
-        assert f"view {view}" in sql, f"migration must define {view}"
+        assert f"view {view}" in sql, f"migrations must define {view}"
 
 
 def test_flows_only_read_views_that_exist():
-    import re
     for path in sorted(FLOWS.glob("*.json")):
         flow = json.loads(path.read_text(encoding="utf-8"))
         for n in flow["nodes"]:
             if n["type"] == "n8n-nodes-base.postgres":
                 query = n["parameters"]["query"].lower()
+                assert not DESTRUCTIVE_RE.search(query), \
+                    f"{path.name}: destructive SQL in flow — ops sidecar may not mutate schema or delete rows"
                 refs = set(re.findall(r"from\s+(ops_\w+)", query))
-                assert refs, f"{path.name}: postgres node reads no ops_* view"
+                is_write = query.lstrip().startswith(("update", "insert"))
+                assert refs or is_write, \
+                    f"{path.name}: postgres read node reads no ops_* view"
                 for ref in refs:
                     assert ref in OPS_VIEWS, \
-                        f"{path.name}: reads {ref} which 0052_ops_views.sql does not define"
+                        f"{path.name}: reads {ref} which the ops migrations do not define"
+
+
+def test_payout_watch_reads_stuck_view():
+    flow = _load("09-payout-settlement-watch.json")
+    q = next(n for n in flow["nodes"]
+             if n["name"] == "Query stuck payouts")["parameters"]["query"]
+    assert "ops_stuck_payouts" in q
+
+
+def test_weekly_digest_always_sends():
+    flow = _load("10-weekly-ops-digest.json")
+    # no IF gate between query and alert: a zero-item digest is the
+    # healthy heartbeat — silence must mean n8n is down, not "all clear".
+    names = [n["name"] for n in flow["nodes"]]
+    assert not any(n["type"] == "n8n-nodes-base.if" for n in flow["nodes"])
+    assert names.index("Format digest") < names.index("Alert ops channel")
+
+
+def test_drift_action_resets_only_counters():
+    flow = _load("11-hypercare-drift-action.json")
+    upd = next(n for n in flow["nodes"]
+               if n["name"] == "Reset clean-night counters")["parameters"]["query"].lower()
+    assert upd.lstrip().startswith("update tenant_hypercare")
+    assert "clean_nights = 0" in upd
+    # had_drift is human-cleared only — the flow must not self-clear evidence
+    assert "had_drift = false" not in upd and "had_drift=false" not in upd
 
 
 def test_activation_runbook_covers_all_flows():
     text = (OPS / "ACTIVATION.md").read_text(encoding="utf-8")
     assert (OPS / "ACTIVATION.md").exists()
-    for marker in ("0052_ops_views.sql", "n8n_ops", "BYPASSRLS",
+    for marker in ("0052_ops_views.sql", "0053_ops_views2.sql", "n8n_ops", "BYPASSRLS",
                    "recon-watch", "saga-failed-radar", "ci-watch",
                    "staging-smoke", "migration", "dead-letters",
-                   "hypercare", "dsar"):
+                   "hypercare", "dsar", "payout-settlement-watch",
+                   "weekly-ops-digest", "drift-action"):
         assert marker.lower() in text.lower(), \
             f"activation runbook must cover {marker!r}"

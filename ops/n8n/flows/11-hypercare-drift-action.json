@@ -1,0 +1,101 @@
+{
+  "name": "ops/hypercare-drift-action",
+  "nodes": [
+    {
+      "id": "h1",
+      "name": "Daily 08:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "days", "daysInterval": 1, "triggerAtHour": 8, "triggerAtMinute": 30}]
+        }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Query drifted tenants",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT tenant_slug, clean_nights, required_nights, had_drift FROM ops_hypercare_watch WHERE had_drift = true AND clean_nights > 0",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {"id": "", "name": "CE Postgres (ops read-only)"}
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Any drift to reset?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [460, 0],
+      "parameters": {
+        "conditions": {
+          "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict"},
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.length || 0}}",
+              "rightValue": 0,
+              "operator": {"type": "number", "operation": "larger"}
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Reset clean-night counters",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [680, -80],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE tenant_hypercare SET clean_nights = 0, updated_at = now() WHERE had_drift = true AND clean_nights > 0",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {"id": "", "name": "CE Postgres (ops read-only)"}
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Format drift reset",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [900, -80],
+      "parameters": {
+        "jsCode": "const items = $('Query drifted tenants').all();\nconst lines = items.map(i => `${i.json.tenant_slug} (was ${i.json.clean_nights}/${i.json.required_nights} clean nights)`);\nreturn [{json:{title:`HYPERCARE DRIFT — counters reset (${items.length})`, detail: lines.join(' | ') + ' — investigate root cause; had_drift stays set until a human clears it', run_id: String(Date.now())}}];"
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Alert drift reset",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [1120, -80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Daily 08:30": {"main": [[{"node": "Query drifted tenants", "type": "main", "index": 0}]]},
+    "Query drifted tenants": {"main": [[{"node": "Any drift to reset?", "type": "main", "index": 0}]]},
+    "Any drift to reset?": {"main": [[{"node": "Reset clean-night counters", "type": "main", "index": 0}]]},
+    "Reset clean-night counters": {"main": [[{"node": "Format drift reset", "type": "main", "index": 0}]]},
+    "Format drift reset": {"main": [[{"node": "Alert drift reset", "type": "main", "index": 0}]]}
+  }
+}

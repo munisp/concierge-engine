@@ -88,6 +88,10 @@ If either view is missing, the corresponding flow errors loudly in n8n
 
 ## Setup
 
+Follow **`ACTIVATION.md`** (step-by-step runbook: apply migration
+`0052_ops_views.sql`, create the `n8n_ops` read-only role, start the
+sidecar, bind credentials, verify every flow live). Summary:
+
 ```bash
 export N8N_USER=ops N8N_PASSWORD=... N8N_ENCRYPTION_KEY=...   # required
 export OPS_ALERT_WEBHOOK_URL=https://hooks.slack.com/...      # alert sink

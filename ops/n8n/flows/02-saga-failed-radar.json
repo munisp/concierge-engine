@@ -32,7 +32,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT saga_id, booking_id, tenant, currency, state, compensation_errors, updated_at FROM ops_failed_sagas WHERE state IN ('compensating','failed') AND updated_at > now() - interval '5 minutes'",
+        "query": "SELECT saga_id, booking_id, tenant, currency, state, compensation_errors, updated_at FROM ops_failed_sagas WHERE state IN ('compensating','failed','compensated') AND updated_at > now() - interval '5 minutes'",
         "options": {}
       },
       "credentials": {

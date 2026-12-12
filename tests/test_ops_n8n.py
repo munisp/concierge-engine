@@ -128,3 +128,40 @@ def test_import_script_exists_and_is_shell_valid():
     import subprocess
     result = subprocess.run(["bash", "-n", str(script)], capture_output=True)
     assert result.returncode == 0, result.stderr.decode()
+
+
+MIGRATION = ROOT / "db" / "migrations" / "0052_ops_views.sql"
+OPS_VIEWS = {"ops_money_discrepancies", "ops_failed_sagas",
+             "ops_webhook_deadletters", "ops_hypercare_watch",
+             "ops_dsar_requests"}
+
+
+def test_migration_defines_every_view_the_flows_read():
+    sql = MIGRATION.read_text(encoding="utf-8").lower()
+    for view in OPS_VIEWS:
+        assert f"view {view}" in sql, f"migration must define {view}"
+
+
+def test_flows_only_read_views_that_exist():
+    import re
+    for path in sorted(FLOWS.glob("*.json")):
+        flow = json.loads(path.read_text(encoding="utf-8"))
+        for n in flow["nodes"]:
+            if n["type"] == "n8n-nodes-base.postgres":
+                query = n["parameters"]["query"].lower()
+                refs = set(re.findall(r"from\s+(ops_\w+)", query))
+                assert refs, f"{path.name}: postgres node reads no ops_* view"
+                for ref in refs:
+                    assert ref in OPS_VIEWS, \
+                        f"{path.name}: reads {ref} which 0052_ops_views.sql does not define"
+
+
+def test_activation_runbook_covers_all_flows():
+    text = (OPS / "ACTIVATION.md").read_text(encoding="utf-8")
+    assert (OPS / "ACTIVATION.md").exists()
+    for marker in ("0052_ops_views.sql", "n8n_ops", "BYPASSRLS",
+                   "recon-watch", "saga-failed-radar", "ci-watch",
+                   "staging-smoke", "migration", "dead-letters",
+                   "hypercare", "dsar"):
+        assert marker.lower() in text.lower(), \
+            f"activation runbook must cover {marker!r}"

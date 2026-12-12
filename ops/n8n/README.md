@@ -46,6 +46,14 @@ Tranche 2 (migration + partner seam + compliance):
 | `07-hypercare-clock` | daily 08:00 | Reads `ops_hypercare_watch`: tenants with drift during hypercare page ops; tenants reaching their required clean nights are reported as cutover-complete candidates. |
 | `08-dsar-workflow` | webhook + daily 09:00 | Executes `POST /v1/clients/{id}/erase` on request and alerts with the evidence bundle; a daily check reads `ops_dsar_requests` and pages on any request past its statutory deadline. |
 
+Tranche 3 (settlement silence + heartbeat + drift response):
+
+| Flow | Trigger | What it does |
+|---|---|---|
+| `09-payout-settlement-watch` | every 15 min | Reads `ops_stuck_payouts` — payouts with NO state change beyond their rail's window (IN_FLIGHT 1h, QUOTED/PENDING 24h). Covers the silent failure mode `02` cannot see: stuck with no error at all. |
+| `10-weekly-ops-digest` | Monday 07:30 | Counts open items across all ops views and ALWAYS sends the digest — zero items reads "ALL CLEAR". There is no IF gate: silence means n8n is down, never "nothing wrong". |
+| `11-hypercare-drift-action` | daily 08:30 | After `07` reports drift, resets the clean-night counter for drifted tenants (`UPDATE tenant_hypercare SET clean_nights = 0`). `had_drift` stays set until a HUMAN clears it — the flow never erases evidence. |
+
 Flow 05 env: `CE_API_URL` (e.g. `http://core-api:8000`) on the sidecar.
 
 ## Required Postgres views (ops must create these once)
@@ -81,6 +89,14 @@ FROM tenant_hypercare;                      -- adjust to your table
 CREATE VIEW ops_dsar_requests AS
 SELECT request_id, client_id, tenant, received_at, deadline, status
 FROM dsar_requests;                         -- adjust to your table
+
+-- Stuck payouts: no state change beyond the rail's own window (silent stall).
+CREATE VIEW ops_stuck_payouts AS
+SELECT payout_id, tenant, booking_id, state, amount_minor, currency, rail,
+       stuck_since, stuck_for
+FROM payouts                                -- adjust to your table
+WHERE (state = 'IN_FLIGHT' AND updated_at < now() - interval '1 hour')
+   OR (state IN ('QUOTED','PENDING') AND updated_at < now() - interval '24 hours');
 ```
 
 If either view is missing, the corresponding flow errors loudly in n8n

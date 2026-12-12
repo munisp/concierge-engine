@@ -1,0 +1,85 @@
+{
+  "name": "ops/payout-settlement-watch",
+  "nodes": [
+    {
+      "id": "p1",
+      "name": "Every 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "minutes", "minutesInterval": 15}]
+        }
+      }
+    },
+    {
+      "id": "p2",
+      "name": "Query stuck payouts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT payout_id, tenant, booking_id, state, amount_minor, currency, rail, stuck_since FROM ops_stuck_payouts ORDER BY stuck_since ASC LIMIT 50",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {"id": "", "name": "CE Postgres (ops read-only)"}
+      }
+    },
+    {
+      "id": "p3",
+      "name": "Any stuck payouts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [460, 0],
+      "parameters": {
+        "conditions": {
+          "options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict"},
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.length || 0}}",
+              "rightValue": 0,
+              "operator": {"type": "number", "operation": "larger"}
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "p4",
+      "name": "Consolidate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [680, -80],
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst lines = items.map(i => `${i.json.payout_id} ${i.json.state} ${i.json.amount_minor}${i.json.currency} rail=${i.json.rail} tenant=${i.json.tenant} since=${i.json.stuck_since}`);\nreturn [{json:{title:`STUCK PAYOUTS (${items.length})`, detail: lines.join(' | '), run_id: String(Date.now())}}];"
+      }
+    },
+    {
+      "id": "p5",
+      "name": "Alert ops channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [900, -80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 min": {"main": [[{"node": "Query stuck payouts", "type": "main", "index": 0}]]},
+    "Query stuck payouts": {"main": [[{"node": "Any stuck payouts?", "type": "main", "index": 0}]]},
+    "Any stuck payouts?": {"main": [[{"node": "Consolidate", "type": "main", "index": 0}]]},
+    "Consolidate": {"main": [[{"node": "Alert ops channel", "type": "main", "index": 0}]]}
+  }
+}

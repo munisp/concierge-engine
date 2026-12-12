@@ -1,0 +1,62 @@
+{
+  "name": "ops/weekly-ops-digest",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Monday 07:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "weeks", "weeksInterval": 1, "triggerAtDay": [1], "triggerAtHour": 7, "triggerAtMinute": 30}]
+        }
+      }
+    },
+    {
+      "id": "d2",
+      "name": "Count open ops items",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT 'money_discrepancies' AS area, count(*)::int AS open_items FROM ops_money_discrepancies UNION ALL SELECT 'failed_sagas', count(*)::int FROM ops_failed_sagas UNION ALL SELECT 'webhook_deadletters', count(*)::int FROM ops_webhook_deadletters UNION ALL SELECT 'stuck_payouts', count(*)::int FROM ops_stuck_payouts",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {"id": "", "name": "CE Postgres (ops read-only)"}
+      }
+    },
+    {
+      "id": "d3",
+      "name": "Format digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [460, 0],
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst total = rows.reduce((s, r) => s + (r.open_items || 0), 0);\nconst lines = rows.map(r => `${r.area}: ${r.open_items}`);\nconst health = total === 0 ? 'ALL CLEAR' : `${total} OPEN ITEMS`;\nreturn [{json:{title:`WEEKLY OPS DIGEST — ${health}`, detail: lines.join(' | '), run_id: String(Date.now())}}];"
+      }
+    },
+    {
+      "id": "d4",
+      "name": "Alert ops channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [680, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Monday 07:30": {"main": [[{"node": "Count open ops items", "type": "main", "index": 0}]]},
+    "Count open ops items": {"main": [[{"node": "Format digest", "type": "main", "index": 0}]]},
+    "Format digest": {"main": [[{"node": "Alert ops channel", "type": "main", "index": 0}]]}
+  }
+}

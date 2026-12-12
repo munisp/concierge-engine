@@ -12,6 +12,8 @@ Everything here maps to files in this repo; nothing is done ad-hoc in the UI.
 ```bash
 PGPASSWORD=... psql -h <host> -U postgres -d concierge \
   -v ON_ERROR_STOP=1 -f db/migrations/0052_ops_views.sql
+PGPASSWORD=... psql -h <host> -U postgres -d concierge \
+  -v ON_ERROR_STOP=1 -f db/migrations/0053_ops_views2.sql
 ```
 
 ## 1. Read-only ops role
@@ -24,7 +26,7 @@ CREATE ROLE n8n_ops LOGIN PASSWORD '<generate>' BYPASSRLS;
 GRANT USAGE ON SCHEMA public TO n8n_ops;
 GRANT SELECT ON ops_money_discrepancies, ops_failed_sagas,
                 ops_webhook_deadletters, ops_hypercare_watch,
-                ops_dsar_requests TO n8n_ops;
+                ops_dsar_requests, ops_stuck_payouts TO n8n_ops;
 -- hypercare + DSAR registers are ops-maintained state:
 GRANT SELECT, INSERT, UPDATE ON tenant_hypercare, dsar_requests TO n8n_ops;
 ```
@@ -60,6 +62,9 @@ In `http://127.0.0.1:5678` (basic auth from step 2):
 | 06 dead-letters | Insert an outbox row with `created_at = now() - interval '11 minutes'`, `published_at NULL` → consolidated alert within 10 min. |
 | 07 hypercare | Insert a `tenant_hypercare` row (`clean_nights=7`) → next 08:00 run reports completion candidate. |
 | 08 dsar | POST to `/webhook/dsar-request` → erasure executes on CE and evidence alert fires; insert an overdue `dsar_requests` row → daily 09:00 page. |
+| 09 payout-settlement-watch | Update a scratch payout to `IN_FLIGHT` with `updated_at = now() - interval '2 hours'` → alert within 15 min → set it `SETTLED` → alert stops (stateless). |
+| 10 weekly-ops-digest | Manually "Execute workflow" once → digest arrives even with zero items (reads "ALL CLEAR"). No IF gate exists by design. |
+| 11 hypercare-drift-action | Set a scratch `tenant_hypercare` row to `had_drift=true, clean_nights=5` → next 08:30 run resets `clean_nights` to 0 and pages; `had_drift` must STILL be true (human-cleared only). |
 
 After verification, remove all synthetic rows — the views are stateless,
 so cleanup is deletion, not flag-flipping.

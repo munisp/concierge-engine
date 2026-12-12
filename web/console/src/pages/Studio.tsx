@@ -85,6 +85,8 @@ export default function Studio() {
   const [presets, setPresets] = useState<Preset[]>([]);
   const [packs, setPacks] = useState<Pack[]>([]);
   const [tenantSlug, setTenantSlug] = useState("");
+  const [previewKey, setPreviewKey] = useState(0);
+  const [previewMode, setPreviewMode] = useState<"desktop" | "mobile">("desktop");
   const [theme, setTheme] = useState("");
   const [saved, setSaved] = useState("");
   const [err, setErr] = useState("");
@@ -143,6 +145,7 @@ export default function Studio() {
       await api.post("/v1/studio/apply", draft);
       setSaved(`Content applied (${draft.locale}, engine: ${draft.engine}).`);
       setDraft(null);
+      setPreviewKey((k) => k + 1);
     } catch (e) { setErr(String(e)); }
   };
 
@@ -183,6 +186,7 @@ export default function Studio() {
     try {
       await api.put("/v1/tenant", { site_config: next });
       if (!silent) setSaved("Design saved — live on your public site.");
+      setPreviewKey((k) => k + 1);
     } catch (e) { setErr(String(e)); }
   };
 
@@ -390,6 +394,38 @@ export default function Studio() {
           </label>
         )}
       </div>
+
+      {tenantSlug && (
+        <div className="card">
+          <h2>Live preview</h2>
+          <p className="muted">
+            Your real public site, rendered by the engine with the latest
+            saved config. Every save above refreshes this frame
+            automatically — nothing here is a mock.
+          </p>
+          <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+            <button onClick={() => setPreviewMode("desktop")} disabled={previewMode === "desktop"}>Desktop</button>
+            <button onClick={() => setPreviewMode("mobile")} disabled={previewMode === "mobile"}>Mobile</button>
+            <button onClick={() => setPreviewKey((k) => k + 1)}>Refresh</button>
+            <a href={`/site/${tenantSlug}/`} target="_blank" rel="noreferrer">Open full page ↗</a>
+          </div>
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <iframe
+              key={previewKey}
+              title="Site preview"
+              src={`/site/${tenantSlug}/`}
+              style={{
+                width: previewMode === "mobile" ? 390 : "100%",
+                maxWidth: "100%",
+                height: 640,
+                border: "1px solid #ddd",
+                borderRadius: 10,
+                background: "#fff",
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <h2>Fleet showcase <span className="badge">new</span></h2>

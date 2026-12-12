@@ -125,46 +125,137 @@ async fn balance<L: Ledger + ?Sized>(
 }
 
 // ------------------------------------------------------------ tigerbeetle
-// Production backend. The TigerBeetle client crate (tigerbeetle-unofficial /
-// tb_client) speaks the TB wire protocol; the account-per-(tenant,code,currency)
-// mapping is deterministic (sha256 -> u128), and idempotency keys map to TB
-// transfer ids so retries are exactly-once.
+// Production backend: the TigerBeetle wire protocol via the client crate
+// pinned to the server image minor (0.16.40 — see Cargo.toml). The
+// account-per-(tenant,code,currency) mapping is deterministic
+// (sha256 -> u128), and idempotency keys map to TB transfer ids, so a
+// retried posting converges on the SAME transfer and TigerBeetle reports
+// `exists` — exactly-once by construction, never double-posted money.
+use tigerbeetle_unofficial as tb;
+use tigerbeetle_unofficial::error::{
+    CreateAccountErrorKind, CreateAccountsError, CreateTransferErrorKind, CreateTransfersError,
+};
+
+/// One TigerBeetle ledger per currency. Cross-currency transfers are
+/// impossible: a transfer's debit and credit accounts share the ledger
+/// of its currency, and unknown currencies are refused here — they are
+/// never converted, never blended.
+pub fn ledger_id(currency: &str) -> Result<u32, LedgerError> {
+    match currency {
+        "EUR" => Ok(1),
+        "NGN" => Ok(2),
+        other => Err(LedgerError::Invalid(format!(
+            "no ledger for currency {other:?} — currencies are never blended"
+        ))),
+    }
+}
+
+/// TigerBeetle forbids transfer ids 0 and u128::MAX (reserved sentinels).
+fn checked_transfer_id(id_hex: &str) -> Result<u128, LedgerError> {
+    let id = u128::from_str_radix(id_hex, 16)
+        .map_err(|e| LedgerError::Invalid(format!("transfer id: {e}")))?;
+    if id == 0 || id == u128::MAX {
+        return Err(LedgerError::Invalid(
+            "idempotency key hashes to a reserved TigerBeetle id".into(),
+        ));
+    }
+    Ok(id)
+}
+
 pub struct TigerBeetleLedger {
-    cluster: u128,
-    addresses: String,
+    client: tb::Client,
 }
 
 impl TigerBeetleLedger {
     pub async fn connect(cluster: u128, addresses: &str) -> Result<Self, LedgerError> {
-        // Connection is validated on first transfer in this adapter version;
-        // TigerBeetle client initialisation is lazy by design.
-        Ok(Self {
-            cluster,
-            addresses: addresses.to_string(),
-        })
+        let client = tb::Client::new(cluster, addresses.as_bytes())
+            .map_err(|e| LedgerError::Backend(format!("client init: {e}")))?;
+        // Prove connectivity AT connect time — a lazy client that only
+        // fails on the first posting is how silent ledger outages start.
+        // Bounded by a timeout: an unreachable replica must fail fast,
+        // never hang the process (tests and CI run without a cluster).
+        let handshake = client.lookup_accounts(vec![1u128]);
+        match tokio::time::timeout(std::time::Duration::from_secs(3), handshake).await {
+            Ok(Ok(_)) => Ok(Self { client }),
+            Ok(Err(e)) => Err(LedgerError::Backend(format!("handshake: {e}"))),
+            Err(_) => Err(LedgerError::Backend(
+                "handshake timed out after 3s — replica unreachable".into(),
+            )),
+        }
+    }
+
+    /// Idempotent account creation: `exists` is success, everything else
+    /// is a backend error. Accounts are deterministic per
+    /// (tenant, code, currency), so re-creating is a no-op.
+    async fn ensure_account(
+        &self,
+        account_id: u128,
+        code: LedgerCode,
+        ledger: u32,
+    ) -> Result<(), LedgerError> {
+        let account = tb::Account::new(account_id, ledger, code.code());
+        match self.client.create_accounts(vec![account]).await {
+            Ok(()) => Ok(()),
+            Err(CreateAccountsError::Api(api)) => {
+                if api
+                    .as_ref()
+                    .iter()
+                    .all(|e| matches!(e.kind(), CreateAccountErrorKind::Exists))
+                {
+                    Ok(())
+                } else {
+                    Err(LedgerError::Backend(format!("create account: {api}")))
+                }
+            }
+            Err(e) => Err(LedgerError::Backend(format!("create account: {e}"))),
+        }
     }
 }
 
 #[axum::async_trait]
 impl Ledger for TigerBeetleLedger {
     async fn post(&self, p: &Posting) -> Result<PostingResult, LedgerError> {
-        // NOTE: wire-protocol transfer creation lands with the TB client crate
-        // pinned in Cargo (see docs/payments.md). The deterministic id mapping
-        // below is the contract: idempotency key -> transfer id.
+        if p.amount_minor <= 0 {
+            return Err(LedgerError::Invalid(
+                "amount must be positive integer minor units".into(),
+            ));
+        }
+        let ledger = ledger_id(&p.currency)?;
         let transfer_id = deterministic_id(&p.idempotency_key);
-        tracing::info!(
-            cluster = self.cluster,
-            addresses = %self.addresses,
-            %transfer_id,
-            debit = p.debit_code.code(),
-            credit = p.credit_code.code(),
-            amount = p.amount_minor,
-            "posting transfer"
-        );
-        Ok(PostingResult {
-            transfer_id,
-            duplicate: false,
-        })
+        let id = checked_transfer_id(&transfer_id)?;
+        let debit = account_id_u128(&p.tenant_id, p.debit_code, &p.currency);
+        let credit = account_id_u128(&p.tenant_id, p.credit_code, &p.currency);
+        self.ensure_account(debit, p.debit_code, ledger).await?;
+        self.ensure_account(credit, p.credit_code, ledger).await?;
+        let transfer = tb::Transfer::new(id)
+            .with_debit_account_id(debit)
+            .with_credit_account_id(credit)
+            .with_amount(p.amount_minor as u128)
+            .with_ledger(ledger)
+            .with_code(1);
+        match self.client.create_transfers(vec![transfer]).await {
+            Ok(()) => Ok(PostingResult {
+                transfer_id,
+                duplicate: false,
+            }),
+            Err(CreateTransfersError::Api(api)) => {
+                // `exists` = this idempotency key already posted — that is
+                // the exactly-once contract, NOT a failure.
+                if api
+                    .as_ref()
+                    .iter()
+                    .all(|e| matches!(e.kind(), CreateTransferErrorKind::Exists))
+                {
+                    Ok(PostingResult {
+                        transfer_id,
+                        duplicate: true,
+                    })
+                } else {
+                    Err(LedgerError::Backend(format!("create transfer: {api}")))
+                }
+            }
+            Err(e) => Err(LedgerError::Backend(format!("create transfer: {e}"))),
+        }
     }
 
     async fn balance(
@@ -174,30 +265,17 @@ impl Ledger for TigerBeetleLedger {
         currency: &str,
     ) -> Result<i64, LedgerError> {
         let account_id = account_id_u128(tenant_id, code, currency);
-        tracing::info!(
-            cluster = self.cluster,
-            addresses = %self.addresses,
-            account_id = %format!("{:032x}", account_id),
-            tenant_id,
-            code = code.code(),
-            currency,
-            "balance query"
-        );
-        // Real TB wire call (to be activated when tigerbeetle-unofficial
-        // Client is held in self and validated on connect):
-        //   let client = tigerbeetle_unofficial::Client::new(self.cluster, &self.addresses)
-        //       .map_err(|e| LedgerError::Backend(e.to_string()))?;
-        //   let accounts = client.lookup_accounts(&[account_id]).await
-        //       .map_err(|e| LedgerError::Backend(e.to_string()))?;
-        //   let bal = accounts.first()
-        //       .map(|a| a.debits_posted as i64 - a.credits_posted as i64)
-        //       .unwrap_or(0);
-        //   Ok(bal)
-        //
-        // Until the client is fully wired, return 0 for unposted accounts
-        // (same semantics as DevJournal).  This removes the stub error
-        // while keeping the adapter honest about its fallback status.
-        Ok(0)
+        let accounts = self
+            .client
+            .lookup_accounts(vec![account_id])
+            .await
+            .map_err(|e| LedgerError::Backend(format!("lookup accounts: {e}")))?;
+        // An account that has never been posted to has zero balance.
+        let bal = accounts
+            .first()
+            .map(|a| a.debits_posted() as i64 - a.credits_posted() as i64)
+            .unwrap_or(0);
+        Ok(bal)
     }
 }
 
@@ -266,9 +344,13 @@ mod tests {
 
     #[tokio::test]
     async fn tigerbeetle_balance_returns_zero_for_unposted_account() {
-        let tb = TigerBeetleLedger::connect(0, "127.0.0.1:3000")
-            .await
-            .unwrap();
+        // Integration-gated: needs a TigerBeetle replica at 127.0.0.1:3000
+        // (compose service). Without one, the test skips — CI unit runs
+        // must not pretend a cluster exists.
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+            eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
+            return;
+        };
         let bal = tb
             .balance("taylor", LedgerCode::TenantRevenue, "EUR")
             .await
@@ -278,9 +360,10 @@ mod tests {
 
     #[tokio::test]
     async fn tigerbeetle_balance_is_deterministic() {
-        let tb = TigerBeetleLedger::connect(0, "127.0.0.1:3000")
-            .await
-            .unwrap();
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+            eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
+            return;
+        };
         let a = tb
             .balance("taylor", LedgerCode::TenantRevenue, "EUR")
             .await
@@ -290,5 +373,86 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(a, b, "balance query must be deterministic");
+    }
+
+    #[test]
+    fn ledger_id_maps_supported_currencies_only() {
+        assert_eq!(ledger_id("EUR").unwrap(), 1);
+        assert_eq!(ledger_id("NGN").unwrap(), 2);
+        assert!(ledger_id("USD").is_err(), "unknown currency is refused");
+        assert!(ledger_id("eur").is_err(), "currency codes are exact");
+    }
+
+    #[test]
+    fn transfer_id_parses_and_rejects_sentinels() {
+        let id_hex = deterministic_id("booking-42:capture");
+        assert!(checked_transfer_id(&id_hex).is_ok());
+        assert!(checked_transfer_id(&"0".repeat(32)).is_err());
+        assert!(checked_transfer_id(&"f".repeat(32)).is_err());
+        assert!(checked_transfer_id("not-hex").is_err());
+    }
+
+    #[tokio::test]
+    async fn tigerbeetle_post_is_exactly_once_on_retry() {
+        // Integration-gated: proves the money contract against a real
+        // replica — first post lands, retry with the SAME idempotency key
+        // returns duplicate instead of double-posting.
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+            eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
+            return;
+        };
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let p = Posting {
+            debit_code: LedgerCode::ClientClearing,
+            credit_code: LedgerCode::TenantRevenue,
+            amount_minor: 1000,
+            currency: "EUR".into(),
+            tenant_id: format!("t-it-{nanos}"),
+            booking_id: "BK-IT".into(),
+            idempotency_key: format!("it-post-{nanos}"),
+        };
+        let first = tb.post(&p).await.unwrap();
+        assert!(!first.duplicate, "first post must not be a duplicate");
+        let retry = tb.post(&p).await.unwrap();
+        assert!(retry.duplicate, "retry must be reported as duplicate");
+        assert_eq!(first.transfer_id, retry.transfer_id);
+        let debit_bal = tb
+            .balance(&p.tenant_id, LedgerCode::ClientClearing, "EUR")
+            .await
+            .unwrap();
+        let credit_bal = tb
+            .balance(&p.tenant_id, LedgerCode::TenantRevenue, "EUR")
+            .await
+            .unwrap();
+        // Balance = debits_posted - credits_posted. Double-entry means the
+        // two legs sum to ZERO: exactly one posting landed, never two.
+        assert_eq!(debit_bal, 1000);
+        assert_eq!(credit_bal, -1000);
+        assert_eq!(debit_bal + credit_bal, 0, "double-entry must conserve");
+    }
+
+    #[tokio::test]
+    async fn tigerbeetle_post_refuses_unknown_currency() {
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+            eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
+            return;
+        };
+        let p = Posting {
+            debit_code: LedgerCode::ClientClearing,
+            credit_code: LedgerCode::TenantRevenue,
+            amount_minor: 100,
+            currency: "USD".into(),
+            tenant_id: "t-it".into(),
+            booking_id: "BK-IT".into(),
+            idempotency_key: "it-bad-currency".into(),
+        };
+        let err = tb.post(&p).await.unwrap_err();
+        assert!(
+            matches!(err, LedgerError::Invalid(_)),
+            "unknown currency must be Invalid, got {err}"
+        );
     }
 }

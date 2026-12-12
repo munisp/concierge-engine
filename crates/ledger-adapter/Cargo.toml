@@ -13,10 +13,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 sha2 = "0.10"
 thiserror = "2"
-# TigerBeetle client crate — intentionally NOT a dependency yet: the wire
-# protocol integration is documented in crates/ledger-adapter/src/ledger.rs
-# and infra/tuning/tigerbeetle.md. When activated, pin the client crate to
-# the same minor as the server image, e.g.:
-#   tigerbeetle-unofficial = "<matching server minor>"
-#   let client = tigerbeetle_unofficial::Client::new(cluster, &[&addrs])?;
-#   let accounts = client.lookup_accounts(&[account_id]).await?;
+# TigerBeetle client — pinned EXACTLY (resolves to 0.11.6+0.16.40, matching
+# the ghcr.io/tigerbeetle/tigerbeetle:0.16.40 server image in
+# docker-compose.yml). If the server image is bumped, bump this in lockstep.
+tigerbeetle-unofficial = "=0.11.6"

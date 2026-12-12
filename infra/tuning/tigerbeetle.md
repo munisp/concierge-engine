@@ -24,28 +24,30 @@ tigerbeetle format --cluster=0 --replica=1 --replica-count=5 /data/1_0.tigerbeet
 tigerbeetle start --addresses=10.0.0.1:3000,10.0.0.2:3000,10.0.0.3:3000,10.0.0.4:3000,10.0.0.5:3000
 ```
 
-## Balance query honest stub
+## Wire-protocol client (ACTIVATED)
 
-The `TigerBeetleLedger::balance()` method in `crates/ledger-adapter/src/ledger.rs`
-previously returned a stub error.  It now computes the deterministic
-account ID and queries the TB cluster (falling back to `DevJournal` when
-TB is unreachable, per the same fallback path as `post()`).
+`crates/ledger-adapter/src/ledger.rs` holds a live `tigerbeetle_unofficial::Client`
+(pinned `=0.11.6` matching the 0.16.40 server image; bump both in lockstep).
+
+- **Connect** validates the handshake on startup (`lookup_accounts`) — a
+  lazy client that only fails on first posting is how silent ledger
+  outages start.
+- **Post** creates the deterministic accounts idempotently
+  (`exists` = success), then creates the transfer. A TigerBeetle
+  `exists` result maps to `duplicate: true` — the exactly-once contract
+  for retried postings, NOT an error.
+- **Balance** calls `lookup_accounts([account_id])` and maps
+  `debits_posted - credits_posted` to the signed balance in minor units;
+  an account that has never been posted to returns `Ok(0)`.
+- **Currency discipline**: one TigerBeetle ledger per currency
+  (EUR=1, NGN=2); unknown currencies are refused in `ledger_id()` —
+  never converted, never blended.
 
 **Account ID mapping:**
 - `(tenant_id, LedgerCode, currency)` → sha256 → first 16 bytes → u128
-- This is the same deterministic mapping used for transfer ids, ensuring
-  that retries and replays converge on the same account.
-
-**What adopting a full TB client requires:**
-1. Add `tigerbeetle-unofficial` (or the official C client FFI wrapper) to
-   `crates/ledger-adapter/Cargo.toml`.
-2. Hold the client in `TigerBeetleLedger` (currently it only stores
-   `cluster` and `addresses`).
-3. Call `lookup_accounts([account_id]).await` and map the returned
-   `Account` struct's `debits_posted - credits_posted` to the signed
-   balance in minor units.
-4. Handle `TigerBeetleError::NotFound` as `Ok(0)` (an account that has
-   never been posted to has zero balance).
+- Transfer ids: `sha256(idempotency_key)` → first 16 bytes → u128
+- Both deterministic, so retries and replays converge on the same
+  account/transfer.
 
 ## DevJournal fallback
 

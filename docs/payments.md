@@ -22,11 +22,18 @@
 
 ## TigerBeetle client crate
 
-`crates/ledger-adapter` speaks HTTP/JSON to core-api. The production backend
-pins the TigerBeetle client crate and maps (tenant, ledger code, currency) to
-deterministic 128-bit account ids; idempotency keys map to transfer ids for
-exactly-once semantics. The dev journal (`journal.rs`) implements the same
-contract for local dev/tests.
+`crates/ledger-adapter` speaks HTTP/JSON to core-api and the TigerBeetle
+wire protocol to the ledger of record. The client crate
+(`tigerbeetle-unofficial = "=0.11.6"`) is pinned to the 0.16.40 server
+image; the adapter validates the handshake on connect, creates accounts
+idempotently (`exists` = success), and maps a TigerBeetle `exists` on
+transfer creation to `duplicate: true` — exactly-once on retried
+postings. Accounts are deterministic 128-bit ids per
+(tenant, ledger code, currency); idempotency keys map to transfer ids.
+One TigerBeetle ledger per currency (EUR=1, NGN=2); unknown currencies
+are refused, never converted. The dev journal (`journal.rs`) implements
+the same contract for local dev/tests when `TB_ADDRESSES` is unset or
+unreachable.
 
 ## Mojaloop (Phase 2+)
 

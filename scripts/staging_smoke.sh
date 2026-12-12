@@ -18,8 +18,18 @@ RUN="$(date +%s)"
 SLUG="smoke-lisboa-$RUN"
 PASS=0
 
+# Optional ops reporting: if N8N_WEBHOOK_URL is set, the result of this run
+# is POSTed to the n8n staging-smoke-reporter flow (ops/n8n/). Failure to
+# report never fails the smoke itself.
+report() {  # report <status> <check>
+    [ -n "${N8N_WEBHOOK_URL:-}" ] || return 0
+    curl -sf -m 5 "$N8N_WEBHOOK_URL" -H 'Content-Type: application/json' \
+        -d "{\"status\":\"$1\",\"check\":\"$2\",\"slug\":\"$SLUG\",\"pass\":$PASS,\"api\":\"$API\",\"ts\":$RUN}" \
+        >/dev/null 2>&1 || echo "  WARN: n8n report failed (ignored)"
+}
+
 ok()   { PASS=$((PASS+1)); echo "  PASS  $1"; }
-die()  { echo "  FAIL  $1" >&2; exit 1; }
+die()  { echo "  FAIL  $1" >&2; report failed "$1"; exit 1; }
 
 echo "== 1/5 healthz ($API)"
 curl -sf "$API/healthz" >/dev/null && ok "healthz" || die "healthz unreachable"
@@ -66,3 +76,4 @@ COUNT=$(curl -sf "$API/v1/catalog" -H "X-Tenant-ID: $TENANT" | python3 -c 'impor
 
 echo
 echo "STAGING SMOKE: $PASS checks passed (tenant $SLUG left in place for manual QA)"
+report passed all

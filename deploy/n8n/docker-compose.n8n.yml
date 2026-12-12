@@ -1,0 +1,37 @@
+version: "3.9"
+
+# n8n INTERNAL ops-automation sidecar (ops/n8n/).
+#
+# LICENSE BOUNDARY (n8n Sustainable Use License): internal business
+# automation is permitted. Offering n8n itself to tenants/customers as a
+# hosted feature is NOT — that requires n8n's paid Embed license. This
+# sidecar is therefore INTERNAL-ONLY: bound to 127.0.0.1, basic-auth
+# protected, never exposed through APISIX/ingress, never in tenant
+# surfaces, pricing pages, or investor feature lists. See ops/n8n/README.md.
+#
+# Launch alongside the dev stack:
+#   docker compose -f docker-compose.yml -f deploy/n8n/docker-compose.n8n.yml up -d n8n
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:1.69.2
+    environment:
+      N8N_BASIC_AUTH_ACTIVE: "true"
+      N8N_BASIC_AUTH_USER: ${N8N_USER:?set N8N_USER in environment}
+      N8N_BASIC_AUTH_PASSWORD: ${N8N_PASSWORD:?set N8N_PASSWORD in environment}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in environment}
+      N8N_HOST: 127.0.0.1
+      N8N_PORT: "5678"
+      N8N_LOG_LEVEL: info
+      GENERIC_TIMEZONE: UTC
+      # Flow env (referenced by expressions inside the flows):
+      OPS_ALERT_WEBHOOK_URL: ${OPS_ALERT_WEBHOOK_URL:-}
+      GITHUB_OPS_PAT: ${GITHUB_OPS_PAT:-}
+    ports:
+      # localhost bind only — never 0.0.0.0, never via the edge proxy
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+
+volumes:
+  n8n-data:

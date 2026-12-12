@@ -1,0 +1,214 @@
+{
+  "name": "ops/ci-watch",
+  "nodes": [
+    {
+      "id": "c1",
+      "name": "Every 10 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c2",
+      "name": "Check CE main",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        220,
+        -80
+      ],
+      "parameters": {
+        "url": "https://api.github.com/repos/munisp/concierge-engine/commits/main/check-runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.GITHUB_OPS_PAT}}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "c3",
+      "name": "Check LO main",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        220,
+        80
+      ],
+      "parameters": {
+        "url": "https://api.github.com/repos/munisp/liveryos/commits/main/check-runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.GITHUB_OPS_PAT}}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "c4",
+      "name": "Find red checks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const out=[];\nfor (const item of $input.all()) {\n  const repo = item.json.check_runs ? (item.json.check_runs[0]?.app?.slug ? 'repo' : 'repo') : 'repo';\n  for (const c of (item.json.check_runs||[])) {\n    if (c.status==='completed' && c.conclusion!=='success' && c.conclusion!=='skipped'\n        && c.conclusion!=='neutral') {\n      out.push({json:{title:'RED CI: '+c.name, detail:c.html_url||c.details_url||'', run_id:String(c.id)}});\n    }\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "c5",
+      "name": "Any red?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.length || 0}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "larger"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c6",
+      "name": "Alert ops channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        900,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every 10 min": {
+      "main": [
+        [
+          {
+            "node": "Check LO main",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check CE main": {
+      "main": [
+        [
+          {
+            "node": "Find red checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check LO main": {
+      "main": [
+        [
+          {
+            "node": "Find red checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find red checks": {
+      "main": [
+        [
+          {
+            "node": "Any red?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any red?": {
+      "main": [
+        [
+          {
+            "node": "Alert ops channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

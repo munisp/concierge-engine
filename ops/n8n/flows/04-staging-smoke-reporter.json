@@ -1,0 +1,192 @@
+{
+  "name": "ops/staging-smoke-reporter",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Smoke result webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "staging-smoke-result",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "d2",
+      "name": "Passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.body.status}}",
+              "rightValue": "passed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d3",
+      "name": "Ack OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        460,
+        -80
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"recorded\": true, \"status\": \"passed\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d4",
+      "name": "Format failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        460,
+        80
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "title",
+              "value": "=STAGING SMOKE FAILED ({{$json.body.check}})",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "detail",
+              "value": "=slug={{$json.body.slug}} pass_count={{$json.body.pass}} api={{$json.body.api}}",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "run_id",
+              "value": "={{$json.body.slug}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d5",
+      "name": "Alert ops channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        680,
+        80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d6",
+      "name": "Ack FAIL",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        900,
+        80
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"recorded\": true, \"status\": \"failed\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Smoke result webhook": {
+      "main": [
+        [
+          {
+            "node": "Passed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Passed?": {
+      "main": [
+        [
+          {
+            "node": "Ack OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format failure": {
+      "main": [
+        [
+          {
+            "node": "Alert ops channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert ops channel": {
+      "main": [
+        [
+          {
+            "node": "Ack FAIL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

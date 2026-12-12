@@ -1,0 +1,180 @@
+{
+  "name": "ops/saga-failed-radar",
+  "nodes": [
+    {
+      "id": "b1",
+      "name": "Every 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b2",
+      "name": "Query failed sagas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT saga_id, booking_id, tenant, currency, state, compensation_errors, updated_at FROM ops_failed_sagas WHERE state IN ('compensating','failed') AND updated_at > now() - interval '5 minutes'",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "CE Postgres (ops read-only)"
+        }
+      }
+    },
+    {
+      "id": "b3",
+      "name": "Any failed sagas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{$json.length || 0}}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "larger"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b4",
+      "name": "Format page",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        620,
+        -80
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "title",
+              "value": "=SAGA FAILED ({{$json.saga_id}})",
+              "type": "string"
+            },
+            {
+              "id": "s2",
+              "name": "detail",
+              "value": "=tenant={{$json.tenant}} booking={{$json.booking_id}} errors={{$json.compensation_errors}}",
+              "type": "string"
+            },
+            {
+              "id": "s3",
+              "name": "run_id",
+              "value": "={{$json.saga_id}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b5",
+      "name": "Alert ops channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        840,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OPS_ALERT_WEBHOOK_URL}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\": \"[LiveryOS OPS] {{$json.title}}: {{$json.detail}} (run {{$json.run_id}})\"}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 min": {
+      "main": [
+        [
+          {
+            "node": "Query failed sagas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query failed sagas": {
+      "main": [
+        [
+          {
+            "node": "Any failed sagas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any failed sagas?": {
+      "main": [
+        [
+          {
+            "node": "Format page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format page": {
+      "main": [
+        [
+          {
+            "node": "Alert ops channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

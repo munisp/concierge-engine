@@ -65,7 +65,7 @@ func TestSiteDesignLayer32(t *testing.T) {
 		"site_config": map[string]any{"design": "editorial"},
 	}, http.StatusOK, nil)
 	_, _, body := getHost(t, env.server.URL, "/site/taylor/", "", "", "")
-	for _, want := range []string{`class="design-editorial"`, "body.design-editorial .hero{", "body.design-editorial .cards li{display:flex"} {
+	for _, want := range []string{`class="design-editorial hero-fullbleed motion-`, "body.design-editorial .hero{", "body.design-editorial .cards li{display:flex"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("editorial layout missing %q", want)
 		}

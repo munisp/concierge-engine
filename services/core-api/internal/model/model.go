@@ -345,6 +345,48 @@ type SiteConfig struct {
 	// wiring (POST /v1/packs/{slug}/launch). Validated in
 	// ValidateSiteConfig on every write path.
 	Packs []IndustryPack `json:"packs,omitempty"`
+	// HeroVariant (Phase 75): the landing hero composition —
+	// "fullbleed" (default: image/gradient behind centered copy),
+	// "split" (copy left, media right), "video" (looping muted video
+	// with poster fallback), "typographic" (oversized display type,
+	// hairline rules, no imagery needed — the zero-asset tenant still
+	// looks designed).
+	HeroVariant string `json:"hero_variant,omitempty"`
+	// HeroVideoURL: https only, mp4/webm; poster = hero image (tenant
+	// media or the curated stock slot). Rendered only with variant=video.
+	HeroVideoURL string `json:"hero_video_url,omitempty"`
+	// Fleet (Phase 75): the fleet showcase — up to 8 vehicles with
+	// tenant-media or curated-stock imagery and optional blurbs.
+	Fleet []FleetEntry `json:"fleet,omitempty"`
+	// TrustedBy (Phase 75): client/partner names for the "trusted by"
+	// marquee — plain text, never fabricated by the engine; the tenant
+	// asserts the relationship by listing the name.
+	TrustedBy []string `json:"trusted_by,omitempty"`
+	// FAQs (Phase 75): landing-page Q&A, rendered as a section AND as
+	// FAQPage JSON-LD (rich-result eligibility). Studio-generated drafts
+	// land here after explicit apply.
+	FAQs []SiteFAQ `json:"faqs,omitempty"`
+	// StockOptOut: the curated stock library backfills empty hero/
+	// gallery/fleet imagery so a tenant with zero photography still
+	// launches a designed site. A tenant with full brand assets opts
+	// out here — their empty slots then render the classic gradient.
+	StockOptOut bool `json:"stock_opt_out,omitempty"`
+}
+
+// SiteFAQ (Phase 75): one landing-page Q&A pair.
+type SiteFAQ struct {
+	Q string `json:"q"`
+	A string `json:"a"`
+}
+
+// FleetEntry (Phase 75): one vehicle in the fleet showcase. ImageID wins
+// over StockSlot when both are set (tenant photography beats the library).
+type FleetEntry struct {
+	Name      string `json:"name"`
+	Class     string `json:"class,omitempty"`      // sedan | suv | van | minibus | coach
+	ImageID   string `json:"image_id,omitempty"`   // tenant_media id
+	StockSlot string `json:"stock_slot,omitempty"` // curated library slot
+	Blurb     string `json:"blurb,omitempty"`
 }
 
 // IndustryPack (Phase 55): a named, campaignable bundle of catalog
@@ -365,11 +407,20 @@ type IndustryPack struct {
 // consumes. Preset selects a curated palette/font bundle; the token fields
 // override individual variables ("custom" preset = tokens only).
 type SiteTheme struct {
-	Preset  string `json:"preset,omitempty"`  // noir-gold | azure-modern | slate-minimal | emerald-classic | terracotta-warm | custom
+	Preset  string `json:"preset,omitempty"`  // preset gallery name | custom
 	Primary string `json:"primary,omitempty"` // #rrggbb — hero background / ink
 	Accent  string `json:"accent,omitempty"`  // #rrggbb — CTAs, rating chip, links
 	Font    string `json:"font,omitempty"`    // serif | sans
 	Corners string `json:"corners,omitempty"` // rounded | sharp
+	// Phase 75 art-direction tokens (all optional; the preset bundle
+	// backfills every one). A tenant can override any single token
+	// without leaving the curated package.
+	InkMuted      string `json:"ink_muted,omitempty"`      // #rrggbb — secondary text
+	Surface       string `json:"surface,omitempty"`        // #rrggbb — page background
+	SurfaceRaised string `json:"surface_raised,omitempty"` // #rrggbb — cards
+	OnAccent      string `json:"on_accent,omitempty"`      // #rrggbb — text on accent fills
+	Hairline      string `json:"hairline,omitempty"`       // #rrggbb — rules/borders
+	Motion        string `json:"motion,omitempty"`         // full | subtle | none
 }
 
 // Review (Phase 27): a post-trip client review, submitted through the
@@ -626,8 +677,8 @@ type Assignment struct {
 	CreatedAt    time.Time `json:"created_at"`
 	// Phase ML: demand hint provenance. When the ML demand forecaster is
 	// wired, the boost applied to the match score is recorded here.
-	DemandBoost     float64 `json:"demand_boost,omitempty"`
-	DemandProvenance string `json:"demand_provenance,omitempty"` // model version or "ml_unavailable"
+	DemandBoost      float64 `json:"demand_boost,omitempty"`
+	DemandProvenance string  `json:"demand_provenance,omitempty"` // model version or "ml_unavailable"
 }
 
 type GeoStamp struct {

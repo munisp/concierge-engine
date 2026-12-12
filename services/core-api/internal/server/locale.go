@@ -65,6 +65,10 @@ type siteDict struct {
 	CTABandTitle   string
 	CTABandBody    string
 	VerifiedClient string // review attribution line
+	// Phase 75: new landing sections.
+	StoryEyebrow   string // eyebrow above the story block
+	FleetHeading   string // fleet showcase h2
+	TrustedByLabel string // marquee aria-label
 }
 
 var siteDicts = map[string]siteDict{
@@ -98,6 +102,9 @@ var siteDicts = map[string]siteDict{
 		CTABandTitle:   "Ready when you are",
 		CTABandBody:    "Book in under a minute — your concierge takes it from there.",
 		VerifiedClient: "Verified client",
+		StoryEyebrow:   "Our story",
+		FleetHeading:   "The fleet",
+		TrustedByLabel: "Trusted by",
 	},
 	"pt-PT": {
 		BookYourConcierge: "Reserve o seu concierge", BookNow: "Reserve já", BookPrefix: "Reservar ",
@@ -129,6 +136,9 @@ var siteDicts = map[string]siteDict{
 		CTABandTitle:   "Prontos quando quiser",
 		CTABandBody:    "Reserve em menos de um minuto — o seu concierge trata do resto.",
 		VerifiedClient: "Cliente verificado",
+		StoryEyebrow:   "A nossa história",
+		FleetHeading:   "A frota",
+		TrustedByLabel: "Confiam em nós",
 	},
 	"de": {
 		BookYourConcierge: "Ihren Concierge buchen", BookNow: "Jetzt buchen", BookPrefix: "Buchen: ",
@@ -179,6 +189,8 @@ func dictFor(locale string) siteDict {
 		{&d.ClientsServed, &en.ClientsServed}, {&d.TripsCompleted, &en.TripsCompleted},
 		{&d.CTABandTitle, &en.CTABandTitle}, {&d.CTABandBody, &en.CTABandBody},
 		{&d.VerifiedClient, &en.VerifiedClient},
+		{&d.StoryEyebrow, &en.StoryEyebrow}, {&d.FleetHeading, &en.FleetHeading},
+		{&d.TrustedByLabel, &en.TrustedByLabel},
 	} {
 		if *f.dst == "" {
 			*f.dst = *f.src

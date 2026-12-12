@@ -28,6 +28,7 @@ import (
 
 func (h *handlers) registerStudio(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/studio/presets", h.studioPresets)
+	mux.HandleFunc("GET /v1/studio/packs", h.studioPacks)
 	mux.HandleFunc("PUT /v1/studio/theme", h.studioSetTheme)
 	mux.HandleFunc("POST /v1/studio/generate", h.studioGenerate)
 	mux.HandleFunc("POST /v1/studio/apply", h.studioApply)
@@ -38,6 +39,13 @@ func (h *handlers) registerStudio(mux *http.ServeMux) {
 
 func (h *handlers) studioPresets(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"presets": domain.StudioPresets()})
+}
+
+// studioPacks (Phase 75): the art-direction package gallery — full token
+// sets + type pairings + motion levels. The legacy presets endpoint
+// stays frozen (existing studio UIs depend on its shape).
+func (h *handlers) studioPacks(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"packs": domain.StudioPacks()})
 }
 
 func (h *handlers) studioSetTheme(w http.ResponseWriter, r *http.Request) {

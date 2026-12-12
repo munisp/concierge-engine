@@ -74,6 +74,15 @@ func ValidateTheme(t *model.SiteTheme) error {
 				break
 			}
 		}
+		// Phase 75: v2 art-direction packages are also valid presets.
+		if !found {
+			for _, p := range studioPacks {
+				if p.Name == preset {
+					found = true
+					break
+				}
+			}
+		}
 		if !found {
 			return httpx.ErrValidation
 		}
@@ -104,6 +113,8 @@ var SiteDesigns = map[string]bool{"": true, "classic": true, "editorial": true}
 var SiteSections = map[string]bool{
 	"trust": true, "stats": true, "services": true, "steps": true,
 	"platform": true, "gallery": true, "reviews": true, "areas": true, "cta": true,
+	// Phase 75 sections.
+	"fleet": true, "story": true, "trustedby": true, "faq": true,
 }
 
 // MaxGalleryImages caps the landing gallery strip (Phase 32).
@@ -118,10 +129,25 @@ var SiteContentBlocks = map[string]bool{
 	"cta_label":    true, // primary landing CTA button
 	"footer_note":  true, // footer tagline line
 	"announcement": true, // slim top bar; empty = not rendered at all
+	// Phase 75: the editorial story block (studio-generated or
+	// marketer-written).
+	"story_title": true, // story section headline
+	"story_body":  true, // story section prose (longer cap)
 }
 
 // MaxContentBlockLen keeps a block a headline, not a page (280 chars).
 const MaxContentBlockLen = 280
+
+// contentBlockCaps: per-slot rune caps (Phase 75 adds one prose slot;
+// everything else stays headline-length).
+var contentBlockCaps = map[string]int{"story_body": 1200}
+
+func contentBlockCap(key string) int {
+	if c, ok := contentBlockCaps[key]; ok {
+		return c
+	}
+	return MaxContentBlockLen
+}
 
 // Pack limits (Phase 55): a pack is a curated bundle, not a catalog dump.
 const (
@@ -192,7 +218,7 @@ func ValidateContentBlocks(blocks map[string]map[string]string) (map[string]map[
 			if text == "" {
 				continue
 			}
-			if len([]rune(text)) > MaxContentBlockLen || strings.ContainsAny(text, "<>") {
+			if len([]rune(text)) > contentBlockCap(key) || strings.ContainsAny(text, "<>") {
 				return nil, httpx.ErrValidation
 			}
 			if out[key] == nil {
@@ -249,6 +275,13 @@ func ValidateSiteConfig(sc *model.SiteConfig) error {
 	if err := ValidatePacks(sc.Packs); err != nil {
 		return err
 	}
+	// Phase 75: art-direction tokens + new site sections.
+	if err := ValidateThemeV2(sc.Theme); err != nil {
+		return err
+	}
+	if err := ValidateSiteV2(sc); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -285,6 +318,9 @@ func (svc *StudioService) SetTheme(ctx context.Context, tenantID string, theme *
 	if err := ValidateTheme(theme); err != nil {
 		return nil, err
 	}
+	if err := ValidateThemeV2(theme); err != nil {
+		return nil, err
+	}
 	t, err := svc.s.Store.Tenants().Get(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -308,6 +344,15 @@ type StudioDraft struct {
 	Description  string            `json:"description"`
 	ServiceDescs map[string]string `json:"service_descs"` // catalog service ID → description
 	Engine       string            `json:"engine"`        // provenance, never hidden
+	// Phase 75: full-page generation. Story feeds the editorial story
+	// block (content blocks story_title/story_body for the draft
+	// locale); FAQs feed the landing FAQ section + FAQPage JSON-LD.
+	// FAQs are derived from REAL tenant facts (rails, areas, catalog)
+	// even on the agent path — marketing prose may be drafted, facts
+	// may not be invented.
+	StoryTitle string          `json:"story_title,omitempty"`
+	StoryBody  string          `json:"story_body,omitempty"`
+	FAQs       []model.SiteFAQ `json:"faqs,omitempty"`
 }
 
 // GenerateContent drafts tagline/description/per-service copy from a free-
@@ -373,7 +418,16 @@ func (svc *StudioService) GenerateContent(ctx context.Context, tenantID, busines
 				draft.ServiceDescs[s2.ID] = strings.TrimSpace(d)
 			}
 		}
+		// Phase 75: story block via the agent too; FAQs stay
+		// deterministic (facts, not prose).
+		if storyTitle, _, err := svc.assist.Draft(ctx, "site-content story-title "+locale, ctxStr); err == nil {
+			draft.StoryTitle = strings.TrimSpace(storyTitle)
+		}
+		if storyBody, _, err := svc.assist.Draft(ctx, "site-content story-body "+locale, ctxStr); err == nil {
+			draft.StoryBody = strings.TrimSpace(storyBody)
+		}
 		if ok && draft.Tagline != "" && draft.Description != "" {
+			draft.FAQs = generateFAQs(t, services, areas, svc.s.Payments.LiveRails(t.PaymentConfig))
 			return draft, nil
 		}
 		// partial failure → full deterministic fallback (never ship a
@@ -404,7 +458,76 @@ func (svc *StudioService) GenerateContent(ctx context.Context, tenantID, busines
 		}
 		draft.ServiceDescs[s2.ID] = d + "."
 	}
+	// Phase 75 fallback: story + FAQs from real tenant facts.
+	draft.StoryTitle, draft.StoryBody = generateStory(t, businessCase, areas, locale)
+	draft.FAQs = generateFAQs(t, services, areas, svc.s.Payments.LiveRails(t.PaymentConfig))
 	return draft, nil
+}
+
+// generateStory builds the editorial story block from real data: the
+// operator's business case (or a fact-only default), the tenant name and
+// the configured coverage. Never invents facts.
+func generateStory(t *model.Tenant, businessCase string, areas []model.ServiceArea, locale string) (string, string) {
+	names := make([]string, 0, len(areas))
+	for _, a := range areas {
+		names = append(names, a.Name)
+	}
+	title := t.Name
+	body := strings.TrimSpace(businessCase)
+	if body == "" {
+		body = fmt.Sprintf("%s operates a chauffeured concierge service", t.Name)
+		if len(names) > 0 {
+			body += " across " + strings.Join(names, ", ")
+		}
+		body += ". Every booking is confirmed by a dedicated concierge with live tracking and a full receipt trail."
+	}
+	if len([]rune(body)) > 1100 {
+		body = string([]rune(body)[:1100])
+	}
+	return title, body
+}
+
+// generateFAQs derives landing Q&A from facts the platform already
+// knows: payment rails actually live, the real coverage list, the real
+// booking channels. A fact the platform doesn't hold is never asserted.
+func generateFAQs(t *model.Tenant, services []model.CatalogService, areas []model.ServiceArea, liveRails []string) []model.SiteFAQ {
+	var faqs []model.SiteFAQ
+	if len(areas) > 0 {
+		names := make([]string, 0, len(areas))
+		for _, a := range areas {
+			names = append(names, a.Name)
+		}
+		faqs = append(faqs, model.SiteFAQ{
+			Q: "Where does " + t.Name + " operate?",
+			A: "We currently serve " + strings.Join(names, ", ") + ". Each area page lists the services available there.",
+		})
+	}
+	if len(liveRails) > 0 {
+		faqs = append(faqs, model.SiteFAQ{
+			Q: "How do I pay for my booking?",
+			A: "Your concierge sends one secure payment link per booking. Payment is processed online and the receipt stays in your booking thread.",
+		})
+	}
+	faqs = append(faqs, model.SiteFAQ{
+		Q: "How do I book?",
+		A: "Book online through the instant booking form, or message us on WhatsApp — a dedicated concierge confirms every detail before anything is booked.",
+	})
+	if len(services) > 0 {
+		faqs = append(faqs, model.SiteFAQ{
+			Q: "What services are available?",
+			A: fmt.Sprintf("The catalog lists %d services with transparent starting prices on each service page.", len(services)),
+		})
+	}
+	return faqs
+}
+
+// defaultStudioLocale mirrors the locale defaulting in GenerateContent:
+// first configured locale, else "en".
+func defaultStudioLocale(t *model.Tenant) string {
+	if len(t.SiteConfig.Locales) > 0 {
+		return t.SiteConfig.Locales[0]
+	}
+	return "en"
 }
 
 func taglineOrCase(businessCase, name string) string {
@@ -426,7 +549,8 @@ func humanizeVertical(v string) string {
 // locale) and catalog desc_i18n overrides. Validates every service ID
 // belongs to the tenant before writing anything (all-or-nothing).
 func (svc *StudioService) ApplyDraft(ctx context.Context, tenantID string, d *StudioDraft) error {
-	if d == nil || (d.Tagline == "" && d.Description == "" && len(d.ServiceDescs) == 0) {
+	if d == nil || (d.Tagline == "" && d.Description == "" && len(d.ServiceDescs) == 0 &&
+		d.StoryTitle == "" && d.StoryBody == "" && len(d.FAQs) == 0) {
 		return httpx.ErrValidation
 	}
 	t, err := svc.s.Store.Tenants().Get(ctx, tenantID)
@@ -461,6 +585,32 @@ func (svc *StudioService) ApplyDraft(ctx context.Context, tenantID string, d *St
 			m["description"] = d.Description
 		}
 		t.SiteConfig.BrandI18n[d.Locale] = m
+		if _, err := svc.s.Tenants.UpdateConfig(ctx, t); err != nil {
+			return err
+		}
+	}
+	// Phase 75: story block (per-locale content blocks) + landing FAQs.
+	// FAQs are site-wide (one section, one JSON-LD graph), so they apply
+	// only from the default-locale draft — a secondary-locale draft
+	// would otherwise overwrite the section with the wrong language.
+	if d.StoryTitle != "" || d.StoryBody != "" || len(d.FAQs) > 0 {
+		if d.StoryTitle != "" || d.StoryBody != "" {
+			if t.SiteConfig.ContentBlocks == nil {
+				t.SiteConfig.ContentBlocks = map[string]map[string]string{}
+			}
+			if d.StoryTitle != "" {
+				t.SiteConfig.ContentBlocks["story_title"] = map[string]string{d.Locale: d.StoryTitle}
+			}
+			if d.StoryBody != "" {
+				t.SiteConfig.ContentBlocks["story_body"] = map[string]string{d.Locale: d.StoryBody}
+			}
+		}
+		if len(d.FAQs) > 0 && d.Locale == defaultStudioLocale(t) {
+			t.SiteConfig.FAQs = d.FAQs
+		}
+		if err := ValidateSiteConfig(&t.SiteConfig); err != nil {
+			return err // the draft itself was invalid — refuse wholesale
+		}
 		if _, err := svc.s.Tenants.UpdateConfig(ctx, t); err != nil {
 			return err
 		}

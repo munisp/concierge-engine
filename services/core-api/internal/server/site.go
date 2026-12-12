@@ -42,25 +42,15 @@ import (
 	"concierge-engine/services/core-api/internal/model"
 )
 
-// themeCSS renders the studio theme as a :root override block (Phase 30).
-// Tokens are validated at write time (SetTheme), so this can emit raw CSS
-// without re-escaping; an unset theme emits nothing and the template
-// defaults (the noir-gold preset) apply.
-func themeCSS(theme *model.SiteTheme) template.CSS {
-	if theme == nil {
-		return ""
-	}
-	r := domain.ResolveTheme(theme)
-	font := "Georgia,'Times New Roman',serif"
-	if r.Font == "sans" {
-		font = "system-ui,sans-serif"
-	}
-	radius := "8px"
-	if r.Corners == "sharp" {
-		radius = "0"
-	}
-	return template.CSS(fmt.Sprintf(":root{--ink:%s;--accent:%s;--font-main:%s;--radius:%s}",
-		r.Primary, r.Accent, font, radius))
+// themeCSS renders the resolved art-direction package as a :root block
+// (Phase 75 — supersedes the Phase 30 four-token override). Tokens are
+// validated at write time (ValidateSiteConfig on every write path), so
+// this can emit raw CSS without re-escaping.
+func themeCSS(r domain.ResolvedTheme) template.CSS {
+	return template.CSS(fmt.Sprintf(
+		":root{--ink:%s;--ink-muted:%s;--muted:%s;--accent:%s;--on-accent:%s;--surface:%s;--bg:%s;--surface-raised:%s;--hairline:%s;--radius:%s;--font-main:%s;--font-body:%s}",
+		r.Ink, r.InkMuted, r.InkMuted, r.Accent, r.OnAccent, r.Surface,
+		r.Surface, r.SurfaceRaised, r.Hairline, r.Radius, r.FontDisplay, r.FontBody))
 }
 
 func (h *handlers) registerSite(mux *http.ServeMux) {
@@ -237,6 +227,17 @@ type siteServiceView struct {
 	URL        string
 	Initial    string // first letter, rendered as the card monogram
 	ImageURL   string // Phase 31: card image; empty = monogram tile
+	Delay      string // Phase 75: reveal stagger, e.g. "0.08"
+}
+
+// siteFleetView (Phase 75): one vehicle in the fleet showcase.
+type siteFleetView struct {
+	Name     string
+	Class    string
+	Blurb    string
+	ImageURL string // resolved tenant media or curated stock; empty = gradient tile
+	Srcset   string // responsive candidates (stock only; tenant media is single-size)
+	Delay    string
 }
 
 type siteStat struct {
@@ -331,6 +332,18 @@ type sitePage struct {
 	// renders as a slim top bar when set; empty = no bar in the DOM.
 	HeroTag      string
 	Announcement string
+	// Phase 75: art direction + new sections.
+	HeroVariant   string // fullbleed | split | video | typographic
+	HeroVideoURL  string
+	HeroSrcset    string // stock hero responsive candidates
+	Eyebrow       string // small caps line above the display headline
+	MotionLevel   string // full | subtle | none
+	FontsURL      string // curated type pairing stylesheet, "" = system stacks
+	StoryTitle    string
+	StoryBody     string
+	StoryImageURL string
+	Fleet         []siteFleetView
+	TrustedBy     []string
 }
 
 // Show reports whether a landing section is visible (Phase 32).
@@ -411,7 +424,16 @@ func (h *handlers) basePage(r *http.Request, t *model.Tenant, locale, ogPath str
 		// when no rail is enabled.
 		p.D.Step2Body = p.D.Step2BodyNoPay
 	}
-	p.ThemeCSS = themeCSS(t.SiteConfig.Theme)
+	rt := domain.ResolveThemeV2(t.SiteConfig.Theme)
+	p.ThemeCSS = themeCSS(rt)
+	p.MotionLevel = rt.Motion
+	p.FontsURL = rt.FontsURL
+	// Phase 75: hero composition — validated on write, default fullbleed.
+	p.HeroVariant = t.SiteConfig.HeroVariant
+	if p.HeroVariant == "" {
+		p.HeroVariant = "fullbleed"
+	}
+	p.HeroVideoURL = t.SiteConfig.HeroVideoURL
 	// Phase 32: layout family + section visibility. Editorial is a CSS
 	// re-flow of the same semantic DOM — one structure, two designs, no
 	// template drift.
@@ -534,6 +556,7 @@ func serviceCards(t *model.Tenant, services []model.CatalogService, base, mediaB
 			Name: name, Desc: desc, PriceLabel: priceLabel(s), Initial: initial,
 			URL:      fmt.Sprintf("%s/book/%s", base, s.ID),
 			ImageURL: live(s.ImageID),
+			Delay:    fmt.Sprintf("%.2f", float64(len(out))*0.08),
 		})
 	}
 	return out
@@ -781,8 +804,86 @@ func (h *handlers) siteLanding(w http.ResponseWriter, r *http.Request) {
 			URL:  fmt.Sprintf("%s/areas/%s", base, a.ID),
 		})
 	}
-	p.JSONLD = marshalLDGraph(h.landingLD(r, t, p, services, areas)...)
+	h.decorateLanding75(r, t, &p, areas, rawBase)
+	ld := h.landingLD(r, t, p, services, areas)
+	if len(p.FAQs) > 0 {
+		ld = append(ld, faqLD(p.FAQs))
+	}
+	p.JSONLD = marshalLDGraph(ld...)
 	renderSite(w, r, p)
+}
+
+// decorateLanding75 (Phase 75): the art-direction layer on the landing —
+// hero imagery with the curated stock fallback, eyebrow line, editorial
+// story block, fleet showcase, trusted-by marquee and landing FAQs.
+// Tenant assets always win per slot; the stock library backfills only
+// empty slots and only when the tenant hasn't opted out.
+func (h *handlers) decorateLanding75(r *http.Request, t *model.Tenant, p *sitePage, areas []model.ServiceArea, rawBase string) {
+	sc := &t.SiteConfig
+	// Hero: tenant media wins; otherwise the curated hero slot (market-
+	// matched, deterministic per tenant) so no tenant launches a flat
+	// gradient unless they opted out.
+	if p.HeroImageURL == "" && !sc.StockOptOut && p.HeroVariant != "typographic" {
+		if u := domain.StockURL("hero", t.TaxConfig.Country, t.ID, 1920); u != "" {
+			p.HeroImageURL = u
+			p.HeroSrcset = domain.StockSrcset("hero", t.TaxConfig.Country, t.ID)
+			// OG stays the platform-rendered card: link shares carry the
+			// tenant's brand, not a third-party CDN URL.
+		}
+	}
+	// Eyebrow: the coverage line, from real service areas (never
+	// invented — empty when the tenant serves nowhere configured).
+	names := make([]string, 0, 3)
+	locale := p.Lang
+	for _, a := range areas {
+		if len(names) >= 3 {
+			break
+		}
+		names = append(names, localizedAreaName(a, locale))
+	}
+	p.Eyebrow = strings.Join(names, " · ")
+	// Story block (studio draft or marketer copy; both are content
+	// blocks, so the render path is one).
+	p.StoryTitle = contentBlock(t, locale, "story_title")
+	p.StoryBody = contentBlock(t, locale, "story_body")
+	if p.StoryTitle != "" && !sc.StockOptOut {
+		p.StoryImageURL = domain.StockURL("city", t.TaxConfig.Country, t.ID, 1200)
+	}
+	// Fleet showcase.
+	for i, f := range sc.Fleet {
+		fv := siteFleetView{
+			Name: f.Name, Class: f.Class, Blurb: f.Blurb,
+			Delay: fmt.Sprintf("%.2f", float64(i)*0.08),
+		}
+		if u := h.liveMediaURL(r.Context(), t.ID, rawBase, f.ImageID); u != "" {
+			fv.ImageURL = u
+		} else if !sc.StockOptOut {
+			slot := f.StockSlot
+			if slot == "" && f.Class != "" {
+				slot = "fleet-" + f.Class
+			}
+			if slot != "" {
+				fv.ImageURL = domain.StockURL(slot, t.TaxConfig.Country, t.ID, 800)
+				fv.Srcset = domain.StockSrcset(slot, t.TaxConfig.Country, t.ID)
+			}
+		}
+		p.Fleet = append(p.Fleet, fv)
+	}
+	// Trusted-by marquee — the tenant's own asserted names, verbatim.
+	p.TrustedBy = sc.TrustedBy
+	// Landing FAQs (also feed FAQPage JSON-LD in the caller).
+	for _, f := range sc.FAQs {
+		p.FAQs = append(p.FAQs, siteFAQ{Q: f.Q, A: f.A})
+	}
+	// Gallery stock fallback: an empty gallery is the cheapest-looking
+	// section — backfill with the four curated gallery slots.
+	if len(p.Gallery) == 0 && !sc.StockOptOut {
+		for _, slot := range []string{"gallery-1", "gallery-2", "gallery-3", "gallery-4"} {
+			if u := domain.StockURL(slot, t.TaxConfig.Country, t.ID, 800); u != "" {
+				p.Gallery = append(p.Gallery, u)
+			}
+		}
+	}
 }
 
 // landingLD builds the LocalBusiness JSON-LD graph, attaching consented

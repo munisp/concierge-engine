@@ -31,7 +31,7 @@ func (svc *TenantService) Create(ctx context.Context, t *model.Tenant) (*model.T
 		t.SLAConfig.QuoteSLASeconds = 3600 // Taylor's 1-hour promise
 	}
 	if t.Tier2LimitMinor == 0 {
-		t.Tier2LimitMinor = 50000
+		t.Tier2LimitMinor = defaultTier2LimitMinor(t.PricingRules.Currency)
 	}
 	// Phase 3: regional residency (Master Spec §13). EU is the default home;
 	// UAE is the only other residency region currently offered.
@@ -88,4 +88,14 @@ func (svc *TenantService) SetAutonomyDial(ctx context.Context, tenantID string, 
 	svc.s.Events.Emit(ctx, tenantID, "tenant", tenantID, "tenant.autonomy_changed",
 		map[string]any{"dial": dial, "evidence": evidenceRef})
 	return nil
+}
+
+// defaultTier2LimitMinor is the auto-approve ceiling for a new tenant, in its
+// own currency. 50000 minor units is EUR 500 but only NGN 500, which sent
+// every naira quote to the human queue.
+func defaultTier2LimitMinor(currency string) int64 {
+	if currency == "NGN" {
+		return 75_000_000 // NGN 750,000
+	}
+	return 50_000
 }

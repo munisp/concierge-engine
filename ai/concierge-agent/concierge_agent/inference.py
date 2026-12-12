@@ -89,6 +89,8 @@ class OpenAICompatibleProvider:
             "stream": False,
             "temperature": temperature,
             "max_tokens": max_tokens,
+            **({"reasoning_effort": config.MODEL_REASONING_EFFORT}
+               if config.MODEL_REASONING_EFFORT else {}),
         }).encode()
 
         headers = {"Content-Type": "application/json"}
@@ -174,6 +176,8 @@ class OllamaProvider:
             # Structured tasks (triage/next-action) must not burn the token
             # budget on qwen3 thinking traces; ignored by models without it.
             "think": False,
+            # The /v1 endpoint ignores `think`; this is the switch it honours.
+            "reasoning_effort": "none",
             "options": {"temperature": temperature, "num_predict": max_tokens},
         }).encode()
         req = urllib.request.Request(

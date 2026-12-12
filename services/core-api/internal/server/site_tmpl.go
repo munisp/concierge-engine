@@ -285,13 +285,7 @@ body.motion-full [data-reveal].in,body.motion-subtle [data-reveal].in{opacity:1;
 {{.TenantName}} — {{.D.FooterTagline}}<br>
 <a href="{{.HomeURL}}">{{.TenantName}}</a> · <a href="{{.PartnersURL}}">{{.D.OurPartners}}</a> · <a href="{{.LinksURL}}">{{.D.BookNow}}</a>
 </footer>
-{{if ne .MotionLevel "none"}}<script>
-(function(){if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){document.querySelectorAll("[data-reveal]").forEach(function(el){el.classList.add("in")});return}
-var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{threshold:.12});
-document.querySelectorAll("[data-reveal]").forEach(function(el){io.observe(el)});
-var bg=document.querySelector(".hero .hero-bg");
-if(bg&&document.body.classList.contains("motion-full")){var ticking=false;window.addEventListener("scroll",function(){if(!ticking){window.requestAnimationFrame(function(){var y=window.scrollY;if(y<window.innerHeight){bg.style.transform="translate3d(0,"+(y*0.18)+"px,0)"}ticking=false});ticking=true}},{passive:true})}})();
-</script>{{end}}
+{{if ne .MotionLevel "none"}}<script>` + siteMotionJS + `</script>{{end}}
 </body>
 </html>`))
 
@@ -341,3 +335,15 @@ body.design-editorial .areas li a{border-radius:0}
 body.design-editorial .cta-band{text-align:left;padding:72px 48px}
 @media (max-width:760px){body.design-editorial .hero .hero-bg{left:0;width:100%;opacity:.16;-webkit-mask-image:none;mask-image:none}body.design-editorial .cards li{flex-direction:column}body.design-editorial .cards li:nth-child(even){flex-direction:column}body.design-editorial .gallery{grid-template-columns:1fr 1fr}body.design-editorial .cta-band{padding:56px 24px}}
 `)
+
+// siteMotionJS is the site's scroll-reveal script. It lives in one constant
+// so the CSP can allow exactly this inline script by its hash (see
+// siteMotionCSPHash); without that the browser blocks it and every
+// [data-reveal] section stays invisible.
+const siteMotionJS = `
+(function(){if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){document.querySelectorAll("[data-reveal]").forEach(function(el){el.classList.add("in")});return}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{threshold:.12});
+document.querySelectorAll("[data-reveal]").forEach(function(el){io.observe(el)});
+var bg=document.querySelector(".hero .hero-bg");
+if(bg&&document.body.classList.contains("motion-full")){var ticking=false;window.addEventListener("scroll",function(){if(!ticking){window.requestAnimationFrame(function(){var y=window.scrollY;if(y<window.innerHeight){bg.style.transform="translate3d(0,"+(y*0.18)+"px,0)"}ticking=false});ticking=true}},{passive:true})}})();
+`

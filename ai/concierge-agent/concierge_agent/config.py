@@ -6,6 +6,9 @@ MODEL_PROVIDER = os.getenv("CE_MODEL_PROVIDER", "mock")  # mock | openai-compati
 MODEL_BASE_URL = os.getenv("CE_MODEL_BASE_URL", "")
 MODEL_NAME = os.getenv("CE_MODEL_NAME", "concierge-frontier")
 MODEL_API_KEY = os.getenv("CE_MODEL_API_KEY", "")
+# Optional: "none" stops reasoning models spending max_tokens on thinking and
+# returning an empty reply. Unset by default: not every provider accepts it.
+MODEL_REASONING_EFFORT = os.getenv("CE_MODEL_REASONING_EFFORT", "")
 # Self-hosted inference (Phase 4): Ollama (llama.cpp) serving Qwen locally.
 # Unreachable daemon -> deterministic rule fallback, never an outage.
 OLLAMA_BASE_URL = os.getenv("CE_OLLAMA_BASE_URL", "http://localhost:11434")

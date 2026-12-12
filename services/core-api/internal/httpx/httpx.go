@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 )
 
 type ErrorEnvelope struct {
@@ -24,6 +25,10 @@ var (
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
+	// Empty lists go out as [], not null, at any depth: the Postgres store
+	// returns nil slices when nothing matches and the console calls .map()
+	// and .length on them.
+	v = emptyLists(v)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
@@ -51,4 +56,72 @@ func Decode(r *http.Request, v any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	return dec.Decode(v)
+}
+
+// emptyLists returns v with every nil slice (other than []byte, which JSON
+// writes as a string) replaced by an empty one, in nested structs, pointers,
+// maps and interfaces too. v itself is not changed: it works on a copy.
+func emptyLists(v any) any {
+	if v == nil {
+		return nil
+	}
+	out := fixValue(reflect.ValueOf(v), 0)
+	if !out.IsValid() {
+		return v
+	}
+	return out.Interface()
+}
+
+func fixValue(v reflect.Value, depth int) reflect.Value {
+	if depth > 24 || !v.IsValid() {
+		return v
+	}
+	switch v.Kind() {
+	case reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			return v
+		}
+		if v.IsNil() {
+			return reflect.MakeSlice(v.Type(), 0, 0)
+		}
+		c := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		for i := 0; i < v.Len(); i++ {
+			c.Index(i).Set(fixValue(v.Index(i), depth+1))
+		}
+		return c
+	case reflect.Ptr:
+		if v.IsNil() {
+			return v
+		}
+		c := reflect.New(v.Type().Elem())
+		c.Elem().Set(fixValue(v.Elem(), depth+1))
+		return c
+	case reflect.Interface:
+		if v.IsNil() {
+			return v
+		}
+		c := reflect.New(v.Type()).Elem()
+		c.Set(fixValue(v.Elem(), depth+1))
+		return c
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+		c := reflect.MakeMapWithSize(v.Type(), v.Len())
+		it := v.MapRange()
+		for it.Next() {
+			c.SetMapIndex(it.Key(), fixValue(it.Value(), depth+1))
+		}
+		return c
+	case reflect.Struct:
+		c := reflect.New(v.Type()).Elem()
+		c.Set(v)
+		for i := 0; i < c.NumField(); i++ {
+			if f := c.Field(i); f.CanSet() {
+				f.Set(fixValue(f, depth+1))
+			}
+		}
+		return c
+	}
+	return v
 }

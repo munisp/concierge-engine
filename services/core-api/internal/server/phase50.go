@@ -18,6 +18,7 @@ package server
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"net"
 	"net/http"
@@ -104,12 +105,24 @@ func (o *Options) withDefaults() Options {
 // stricter CSP). The /embed/ booking widget is DESIGNED to be iframed onto
 // tenant websites, so framing headers are skipped there — everything else
 // is frame-denied to kill clickjacking.
+// siteMotionCSPHash allows the site's one inline script (siteMotionJS).
+var siteMotionCSPHash = func() string {
+	sum := sha256.Sum256([]byte(siteMotionJS))
+	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}()
+
 func securityHeaders(next http.Handler) http.Handler {
-	const csp = "default-src 'self'; img-src 'self' data:; " +
-		"style-src 'self' 'unsafe-inline'; script-src 'self'; " +
+	// Tenant sites use the stock library (Unsplash photos and videos), their
+	// own https image links and Google Fonts, so images, video and fonts may
+	// come from https hosts. Scripts and API calls stay on this origin.
+	const media = "img-src 'self' data: https:; media-src 'self' https:; " +
+		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+		"font-src 'self' https://fonts.gstatic.com; "
+	script := "script-src 'self' " + siteMotionCSPHash + "; "
+	csp := "default-src 'self'; " + media + script +
 		"connect-src 'self'; frame-ancestors 'self'; base-uri 'self'"
-	const cspEmbeddable = "default-src 'self'; img-src 'self' data:; " +
-		"style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'"
+	cspEmbeddable := "default-src 'self'; " + media + script +
+		"connect-src 'self'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")

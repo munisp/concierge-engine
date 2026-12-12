@@ -34,7 +34,7 @@ type CaseAssistClient struct {
 }
 
 func NewCaseAssistClient(base string) *CaseAssistClient {
-	return &CaseAssistClient{base: strings.TrimSuffix(base, "/"), hc: &http.Client{Timeout: 8 * time.Second}}
+	return &CaseAssistClient{base: strings.TrimSuffix(base, "/"), hc: &http.Client{Timeout: 25 * time.Second}}
 }
 
 type triageResult struct {

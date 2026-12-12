@@ -37,9 +37,9 @@ export const api = {
 
 export function dispatchStream(tenantId: string): EventSource {
   // SSE hub — dispatch board live feed (events: assignment, trip_status, geostamp).
-  const url = `/v1/dispatch/stream`;
+  // EventSource cannot set headers: the tenant rides in the query and the
+  // authenticated gateway turns it into X-Tenant-ID for this path only.
+  const url = `/v1/dispatch/stream?tenant=${encodeURIComponent(tenantId)}`;
   const es = new EventSource(url);
-  void tenantId; // EventSource cannot set headers; tenant resolution moves to
-  // a signed query token at the APISIX edge in production.
   return es;
 }

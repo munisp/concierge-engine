@@ -89,7 +89,8 @@ func tenantScoped(path string) bool {
 		!strings.HasPrefix(path, "/v1/consent/") &&
 		!strings.HasPrefix(path, "/v1/statement/") &&
 		!strings.HasPrefix(path, "/v1/pay/") &&
-		path != "/v1/payments/stripe/webhook"
+		path != "/v1/payments/stripe/webhook" &&
+		path != "/v1/payments/paystack/webhook"
 }
 
 // scopeOK enforces API-key scopes: reads need "read" ("write" implies it),

@@ -7,8 +7,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"database/sql"
 	"crypto/x509"
+	"database/sql"
 	"log"
 	"net/http"
 	"os"
@@ -95,6 +95,7 @@ func main() {
 		SMSURL:               cfg.SMSURL,
 		PushURL:              cfg.PushURL,
 		MLURL:                cfg.MLURL,
+		ETABase:              cfg.ETABase,
 		Now:                  time.Now,
 	})
 	if cfg.FieldKeyB64 == "" {
@@ -259,10 +260,10 @@ func main() {
 	// Keycloak OIDC bearer auth: configured via CE_KEYCLOAK_ISSUER.
 	if cfg.KeycloakIssuer != "" {
 		oidcVerifier := oidc.NewVerifier(oidc.Config{
-			IssuerURL:   cfg.KeycloakIssuer,
-			Audience:    cfg.KeycloakAudience,
-			CacheTTL:    time.Duration(cfg.KeycloakJWKSTTLMin) * time.Minute,
-			HTTPClient:  http.DefaultClient,
+			IssuerURL:  cfg.KeycloakIssuer,
+			Audience:   cfg.KeycloakAudience,
+			CacheTTL:   time.Duration(cfg.KeycloakJWKSTTLMin) * time.Minute,
+			HTTPClient: http.DefaultClient,
 		})
 		stopRefresh := oidcVerifier.StartBackgroundRefresh(dispatchCtx)
 		defer stopRefresh()

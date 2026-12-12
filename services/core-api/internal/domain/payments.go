@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"concierge-engine/services/core-api/internal/ml"
 	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/ml"
 	"concierge-engine/services/core-api/internal/model"
 )
 
@@ -299,6 +299,17 @@ func (svc *PaymentService) HandlePSPWebhook(ctx context.Context, tenantID, inten
 		}
 		svc.s.Events.Emit(ctx, tenantID, "payment", intentID, "payment.failed", nil)
 	case "charge.refunded":
+		// Out-of-order delivery: a refund confirmation for an intent that
+		// never captured carries no money — acknowledge and drop it (the
+		// audit event keeps the evidence). Refund settlement runs only
+		// against CAPTURED funds; replays of an already-refunded intent
+		// are likewise dropped (ledger ids make a re-post idempotent, but
+		// the state walk must not regress).
+		if intent.State != "CAPTURED" {
+			svc.s.Events.Emit(ctx, tenantID, "payment", intentID, "payment.refund_ignored",
+				map[string]any{"state": intent.State, "reason": "not_captured"})
+			return nil
+		}
 		if err := svc.s.Store.Payments().UpdateIntentState(ctx, tenantID, intentID, "REFUNDED", pspRef); err != nil {
 			return err
 		}

@@ -45,6 +45,7 @@ type Deps struct {
 	EmailURL      string // CE_EMAIL_ADAPTER_URL: Phase 39 email channel adapter; empty = record-only
 	OperatorPhone string // CE_OPERATOR_PHONE: operator WhatsApp for reply-failure alerts; empty = events only
 	GeocodeURL    string // CE_GEOCODE_URL: Nominatim-compatible endpoint; empty = built-in gazetteer
+	ETABase       string // CE_ETA_BASE_URL: OSRM-compatible routing engine; empty = ETA unavailable (honest degrade)
 	GeocodeKey    string // CE_GEOCODE_API_KEY when the provider needs one
 	ConsoleBase   string // CE_CONSOLE_BASE: public origin of the console SPA (SEO CTA target); empty = same-origin
 	// Phase 59: music provider for signature ride soundscapes. Empty URL =
@@ -116,7 +117,7 @@ type Services struct {
 	// Search (Gap 2) is nil unless CE_OPENSEARCH_URL is configured.
 	Search *SearchService
 	// Devices (Gap 4) manages push token registry.
-	Devices *DeviceService
+	Devices       *DeviceService
 	Audit         *AuditService
 	Policy        *PolicyClient
 	Ledger        *LedgerClient
@@ -125,6 +126,7 @@ type Services struct {
 	Events        *EventBus
 	Cipher        *FieldCipher
 	ML            *ml.Client
+	ETA           *ETAProvider
 	publicBase    string
 	consoleBase   string
 	waURL         string // shared operator-alert transport (Phase 27 notices)
@@ -155,6 +157,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 	}
 	s.Cipher = cipher
 	s.ML = ml.NewClient(deps.MLURL)
+	s.ETA = NewETAProvider(deps.ETABase, nil)
 	s.Tenants = &TenantService{s: s}
 	s.Clients = &ClientService{s: s}
 	s.Catalog = &CatalogService{s: s}

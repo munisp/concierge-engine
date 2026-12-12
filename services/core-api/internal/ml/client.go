@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"concierge-engine/services/core-api/internal/httpx"
 )
 
 // ErrMLUnavailable is returned when CE_ML_URL is unset or the service
@@ -24,6 +26,7 @@ type Client struct {
 	base    string
 	client  *http.Client
 	timeout time.Duration
+	breaker *httpx.Breaker
 }
 
 // Option customises the client (tests inject transports, adjust timeouts).
@@ -41,6 +44,13 @@ func WithTimeout(d time.Duration) Option {
 	return func(c *Client) {
 		c.timeout = d
 		c.client.Timeout = d
+	}
+}
+
+// WithBreaker wires a circuit breaker around outbound calls.
+func WithBreaker(b *httpx.Breaker) Option {
+	return func(c *Client) {
+		c.breaker = b
 	}
 }
 
@@ -64,25 +74,25 @@ func (c *Client) Available() bool { return c.base != "" }
 
 // FraudRecord is one row sent to /ml/score/fraud.
 type FraudRecord struct {
-	AmountMinor   int64   `json:"amount_minor"`
-	Currency      string  `json:"currency"`
-	Hour          int     `json:"hour"`
-	DayOfWeek     int     `json:"day_of_week"`
-	ZoneID        string  `json:"zone_id"`
-	TripType      string  `json:"trip_type"`
-	ClientSegment string  `json:"client_segment"`
-	State         string  `json:"state"`
+	AmountMinor   int64  `json:"amount_minor"`
+	Currency      string `json:"currency"`
+	Hour          int    `json:"hour"`
+	DayOfWeek     int    `json:"day_of_week"`
+	ZoneID        string `json:"zone_id"`
+	TripType      string `json:"trip_type"`
+	ClientSegment string `json:"client_segment"`
+	State         string `json:"state"`
 }
 
 // FraudResponse is the scoring result for a single record.
 type FraudResponse struct {
-	Score           float64 `json:"score"`
-	ModelVersion    string  `json:"model_version"`
-	DataProvenance  string  `json:"data_provenance"`
-	Shadow          bool    `json:"shadow"`
-	ShadowScore     float64 `json:"shadow_score,omitempty"`
-	ShadowVersion   string  `json:"shadow_version,omitempty"`
-	MLUnavailable   bool    `json:"-"` // set by caller when ML is down
+	Score          float64 `json:"score"`
+	ModelVersion   string  `json:"model_version"`
+	DataProvenance string  `json:"data_provenance"`
+	Shadow         bool    `json:"shadow"`
+	ShadowScore    float64 `json:"shadow_score,omitempty"`
+	ShadowVersion  string  `json:"shadow_version,omitempty"`
+	MLUnavailable  bool    `json:"-"` // set by caller when ML is down
 }
 
 // DemandRecord is one row sent to /ml/score/demand.
@@ -110,27 +120,36 @@ func (c *Client) post(ctx context.Context, path string, payload any, out any) er
 	if c.base == "" {
 		return ErrMLUnavailable
 	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
+	fn := func() error {
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.client.Do(req)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrMLUnavailable, err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			return ErrMLUnavailable
+		}
+		if resp.StatusCode >= 300 {
+			return fmt.Errorf("ml scoring: status %d", resp.StatusCode)
+		}
+		return json.NewDecoder(resp.Body).Decode(out)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(body))
-	if err != nil {
-		return err
+	if c.breaker != nil {
+		if err := c.breaker.Call(fn); err != nil {
+			return err
+		}
+		return nil
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrMLUnavailable, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusServiceUnavailable {
-		return ErrMLUnavailable
-	}
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("ml scoring: status %d", resp.StatusCode)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return fn()
 }
 
 // ------------------------------------------------------------------ fraud scoring

@@ -26,6 +26,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"concierge-engine/services/core-api/internal/httpx"
 )
 
 // ErrNotConfigured is returned when the bridge is used without the
@@ -59,11 +61,12 @@ type Client struct {
 	market     string
 	http       HTTPClient
 	timeout    time.Duration
+	breaker    *httpx.Breaker
 }
 
 // NewClient validates configuration up front — a bridge that is wrong
 // at construction must never reach production traffic.
-func NewClient(baseURL, partnerKey, market string, hc HTTPClient) (*Client, error) {
+func NewClient(baseURL, partnerKey, market string, hc HTTPClient, opts ...ClientOption) (*Client, error) {
 	if !strings.HasPrefix(baseURL, "https://") {
 		return nil, fmt.Errorf("%w: base URL must be https, got %q", ErrNotConfigured, baseURL)
 	}
@@ -76,9 +79,23 @@ func NewClient(baseURL, partnerKey, market string, hc HTTPClient) (*Client, erro
 	if hc == nil {
 		hc = http.DefaultClient
 	}
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"),
+	c := &Client{baseURL: strings.TrimRight(baseURL, "/"),
 		partnerKey: partnerKey, market: market,
-		http: hc, timeout: 15 * time.Second}, nil
+		http: hc, timeout: 15 * time.Second}
+	for _, o := range opts {
+		o(c)
+	}
+	return c, nil
+}
+
+// ClientOption customises the partner bridge client.
+type ClientOption func(*Client)
+
+// WithBreaker wires a circuit breaker around outbound calls.
+func WithBreaker(b *httpx.Breaker) ClientOption {
+	return func(c *Client) {
+		c.breaker = b
+	}
 }
 
 // QuoteRequest asks LiveryOS for a supply-side quote.
@@ -176,44 +193,50 @@ func (c *Client) CreateBooking(ctx context.Context, b *BookingRequest) (*Booking
 // X-Correlation-Id so LiveryOS's request log and CE's log join on one
 // value end to end (Phase AL).
 func (c *Client) post(ctx context.Context, path string, in any, idemKey, corr string, out any) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return fmt.Errorf("partnerbridge: encode: %w", err)
+	fn := func() error {
+		body, err := json.Marshal(in)
+		if err != nil {
+			return fmt.Errorf("partnerbridge: encode: %w", err)
+		}
+		ctx, cancel := context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+			c.baseURL+path, bytes.NewReader(body))
+		if err != nil {
+			return fmt.Errorf("partnerbridge: build request: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Api-Key", c.partnerKey)
+		if idemKey != "" {
+			req.Header.Set("Idempotency-Key", idemKey)
+		}
+		if corr != "" {
+			req.Header.Set("X-Correlation-Id", corr)
+		}
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return fmt.Errorf("partnerbridge: transport: %w", err)
+		}
+		defer resp.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if err != nil {
+			return fmt.Errorf("partnerbridge: read response: %w", err)
+		}
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return fmt.Errorf("partnerbridge: partner key rejected (%d) — check scopes and tenant LIVE status", resp.StatusCode)
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("partnerbridge: %s returned %d: %s", path, resp.StatusCode, truncate(string(data), 300))
+		}
+		if err := json.Unmarshal(data, out); err != nil {
+			return fmt.Errorf("partnerbridge: decode response: %w", err)
+		}
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.baseURL+path, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("partnerbridge: build request: %w", err)
+	if c.breaker != nil {
+		return c.breaker.Call(fn)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Api-Key", c.partnerKey)
-	if idemKey != "" {
-		req.Header.Set("Idempotency-Key", idemKey)
-	}
-	if corr != "" {
-		req.Header.Set("X-Correlation-Id", corr)
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("partnerbridge: transport: %w", err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return fmt.Errorf("partnerbridge: read response: %w", err)
-	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("partnerbridge: partner key rejected (%d) — check scopes and tenant LIVE status", resp.StatusCode)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("partnerbridge: %s returned %d: %s", path, resp.StatusCode, truncate(string(data), 300))
-	}
-	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("partnerbridge: decode response: %w", err)
-	}
-	return nil
+	return fn()
 }
 
 func truncate(s string, n int) string {

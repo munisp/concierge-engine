@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"concierge-engine/services/core-api/internal/ml"
 	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/ml"
 	"concierge-engine/services/core-api/internal/model"
 )
 
@@ -37,6 +37,12 @@ type ScoredCrew struct {
 	Crew    model.CrewMember `json:"crew"`
 	Score   int              `json:"score"`
 	Reasons []string         `json:"reasons"`
+	// Traffic-aware pickup proximity (audit-gap tranche). ETAMinutes is set
+	// only when the routing engine returned a real drive time; Provenance
+	// records "osrm" (or "eta_unavailable" when the provider degraded) so
+	// operators can tell a measured ETA from a missing one.
+	ETAMinutes    *float64 `json:"eta_minutes,omitempty"`
+	ETAProvenance string   `json:"eta_provenance,omitempty"`
 }
 
 // MatchScore scores one crew member for one client. Blocked is excluded
@@ -144,10 +150,22 @@ func (svc *DispatchService) SuggestCrew(ctx context.Context, tenantID, bookingID
 			continue
 		}
 		score, reasons := svc.MatchScore(ctx, tenantID, r.ClientID, c, links, rp, demandBoost)
+		etaMin, etaProv := svc.pickupETA(ctx, tenantID, c.ID, r)
+		if etaMin != nil {
+			// Proximity is a real signal but never dominates: 0..10 points,
+			// decaying one point per 3 drive minutes, nothing beyond 30 min.
+			pts := 10 - int(*etaMin)/3
+			if pts < 0 {
+				pts = 0
+			}
+			score += pts
+			reasons = append(reasons, fmt.Sprintf("≈%.0f min from pickup (traffic)", *etaMin))
+		}
 		if len(reasons) == 0 {
 			reasons = []string{"available — no specific match signals"}
 		}
-		out = append(out, ScoredCrew{Crew: *c, Score: score, Reasons: reasons})
+		out = append(out, ScoredCrew{Crew: *c, Score: score, Reasons: reasons,
+			ETAMinutes: etaMin, ETAProvenance: etaProv})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Score != out[j].Score {
@@ -212,6 +230,43 @@ func (svc *DispatchService) demandHint(ctx context.Context, tenantID string, b *
 	}
 	svc.demandCacheMu.Unlock()
 	return resp.Score, resp.ModelVersion
+}
+
+// pickupETA returns the traffic-aware drive minutes from the crew member's
+// last known position (latest geostamp on their most recent assignment) to
+// the request's first pickup, plus provenance: "osrm" when the routing
+// engine measured it, "eta_unavailable" on every honest degrade — provider
+// unconfigured, no crew position, no pickup coordinates, or no route.
+func (svc *DispatchService) pickupETA(ctx context.Context, tenantID, crewID string, r *model.ServiceRequest) (*float64, string) {
+	p := svc.s.ETA
+	if p == nil || !p.Enabled() {
+		return nil, "eta_unavailable"
+	}
+	if len(r.Items) == 0 || (r.Items[0].PickupLat == 0 && r.Items[0].PickupLng == 0) {
+		return nil, "eta_unavailable"
+	}
+	assignments, err := svc.s.Store.Dispatch().ListAssignments(ctx, tenantID)
+	if err != nil {
+		return nil, "eta_unavailable"
+	}
+	var stamp *model.GeoStamp
+	for i := len(assignments) - 1; i >= 0; i-- {
+		if assignments[i].CrewMemberID != crewID {
+			continue
+		}
+		if g, err := svc.s.Store.Dispatch().LatestGeoStamp(ctx, tenantID, assignments[i].ID); err == nil {
+			stamp = g
+		}
+		break
+	}
+	if stamp == nil {
+		return nil, "eta_unavailable" // no position fix for this crew member
+	}
+	minutes, err := p.DriveMinutes(ctx, stamp.Lat, stamp.Lng, r.Items[0].PickupLat, r.Items[0].PickupLng)
+	if err != nil {
+		return nil, "eta_unavailable"
+	}
+	return &minutes, "osrm"
 }
 
 // AssignMatched assigns the top-ranked crew member to the booking. The

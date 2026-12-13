@@ -129,8 +129,8 @@ export default function Clients() {
     setErr(""); setMsg("");
     try {
       const r = await api.get<{ url: string }>(`/v1/clients/${view.client.id}/consent-link`);
-      await navigator.clipboard.writeText(r.url);
-      setMsg("consent link copied");
+      const copied = await navigator.clipboard.writeText(r.url).then(() => true, () => false);
+      setMsg(`consent link${copied ? " copied" : ""}: ${r.url}`);
     } catch (e) { setErr(String(e)); }
   };
 

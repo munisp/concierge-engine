@@ -293,6 +293,7 @@ func (svc *PaymentService) HandlePSPWebhook(ctx context.Context, tenantID, inten
 		svc.s.Events.Emit(ctx, tenantID, "payment", intentID, "payment.captured",
 			map[string]any{"amount_minor": intent.AmountMinor, "psp_ref": pspRef,
 				"reward_applied_minor": intent.RewardAppliedMinor})
+		svc.confirmPaidBooking(ctx, tenantID, intent)
 	case "payment.failed":
 		if err := svc.s.Store.Payments().UpdateIntentState(ctx, tenantID, intentID, "FAILED", pspRef); err != nil {
 			return err
@@ -500,5 +501,26 @@ func (svc *PaymentService) applyFraudGate(ctx context.Context, tenantID string, 
 			map[string]any{"score": resp.Score, "model_version": resp.ModelVersion})
 	default:
 		intent.FraudStatus = "pass"
+	}
+}
+
+// confirmPaidBooking turns the paid quote into a booking (the same step as
+// POST /v1/quotes/{id}/confirm). Before this, a captured payment left the
+// request QUOTED, so a paid trip never reached dispatch. It never fails the
+// capture: the money is in. A request already confirmed (an operator got
+// there first) is left alone; a refused confirm (KYC gate, expired quote) is
+// emitted as booking.confirm_blocked for an operator to resolve.
+func (svc *PaymentService) confirmPaidBooking(ctx context.Context, tenantID string, intent *model.PaymentIntent) {
+	q, err := svc.s.Store.Quotes().Get(ctx, tenantID, intent.QuoteID)
+	if err != nil {
+		return
+	}
+	req, err := svc.s.Store.Requests().Get(ctx, tenantID, q.RequestID)
+	if err != nil || !svc.s.Booking.canTransition(req.State, model.StateConfirmed) {
+		return
+	}
+	if _, err := svc.s.Booking.Confirm(ctx, tenantID, q.ID); err != nil {
+		svc.s.Events.Emit(ctx, tenantID, "payment", intent.ID, "booking.confirm_blocked",
+			map[string]any{"quote_id": q.ID, "reason": err.Error()})
 	}
 }

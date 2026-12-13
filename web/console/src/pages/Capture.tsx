@@ -61,6 +61,11 @@ export default function Capture() {
   const selectedService = services.find((s) => s.id === serviceId);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [paymentUrl, setPaymentUrl] = useState("");
+  // Sandbox links (no PSP configured) point at a placeholder page; the test
+  // payment button pays them here, exactly as a PSP capture would.
+  const [intentId, setIntentId] = useState("");
+  const [intentPsp, setIntentPsp] = useState("");
+  const [paidBooking, setPaidBooking] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // Phase 20: promo redemption + reward credit visibility.
@@ -173,11 +178,23 @@ export default function Capture() {
 
   async function pay() {
     if (!quote) return;
-    const intent = await api.post<{ hosted_url: string; reward_applied_minor?: number }>(
+    const intent = await api.post<{ id: string; psp: string; hosted_url: string; reward_applied_minor?: number }>(
       "/v1/payments/links",
       { quote_id: quote.id, mode: "FULL", idempotency_key: `pay-${quote.id}` });
     setRewardApplied(intent.reward_applied_minor ?? 0);
     setPaymentUrl(intent.hosted_url);
+    setIntentId(intent.id);
+    setIntentPsp(intent.psp);
+  }
+
+  async function payTest() {
+    setError("");
+    try {
+      const r = await api.post<{ booking_id?: string }>(`/v1/payments/sandbox/${intentId}/capture`, {});
+      setPaidBooking(r.booking_id ?? "pending");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   return (
@@ -265,6 +282,18 @@ export default function Capture() {
                   </p>
                 )}
                 <p>Complete payment securely: <a href={paymentUrl}>{paymentUrl}</a></p>
+                {intentPsp === "sandbox" && !paidBooking && (
+                  <p>
+                    <button onClick={payTest}>Pay now (test payment)</button>{" "}
+                    <span className="muted">No payment provider is connected, so this records a test payment.</span>
+                  </p>
+                )}
+                {paidBooking && (
+                  <p className="ok">
+                    Paid. Booking {paidBooking.slice(0, 8)} is confirmed and waiting on the{" "}
+                    <a href="/dispatch">dispatch board</a>.
+                  </p>
+                )}
               </>
             )}
         </div>

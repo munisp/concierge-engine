@@ -29,7 +29,13 @@ var roleToScopes = map[string][]string{
 	"dispatcher":   {"read", "write"},
 	"concierge":    {"read", "write"},
 	"tenant-owner": {"read", "write", "webhooks:manage"},
+	// Operator staff: full access, may act for any business (chosen per
+	// request) and may use /v1/platform/*.
+	PlatformAdmin: {"read", "write", "webhooks:manage"},
 }
+
+// PlatformAdmin is the operator role (not tied to one business).
+const PlatformAdmin = "platform-admin"
 
 // ScopesForRole returns the scopes a role confers.
 func ScopesForRole(role string) []string {
@@ -43,7 +49,7 @@ func HasRole(roles []string, need string) bool {
 
 // AllRoles returns the known realm roles (for validation / docs).
 func AllRoles() []string {
-	return []string{"viewer", "chauffeur", "dispatcher", "concierge", "tenant-owner"}
+	return []string{"viewer", "chauffeur", "dispatcher", "concierge", "tenant-owner", PlatformAdmin}
 }
 
 // RoleFromContext returns the first role stored by the OIDC middleware.

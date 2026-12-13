@@ -24,6 +24,7 @@ import (
 	"concierge-engine/services/core-api/internal/partnerbridge"
 	"concierge-engine/services/core-api/internal/server"
 	"concierge-engine/services/core-api/internal/store"
+	"concierge-engine/services/core-api/internal/tenantctx"
 )
 
 func main() {
@@ -258,11 +259,14 @@ func main() {
 			cfg.RatePublicRPS, cfg.RatePublicBurst, cfg.RateTenantRPS, cfg.RateTenantBurst))
 	}
 
+	tenantctx.SetGatewayHeader(cfg.GatewayHeader)
+
 	// Keycloak OIDC bearer auth: configured via CE_KEYCLOAK_ISSUER.
 	if cfg.KeycloakIssuer != "" {
 		oidcVerifier := oidc.NewVerifier(oidc.Config{
 			IssuerURL:  cfg.KeycloakIssuer,
 			Audience:   cfg.KeycloakAudience,
+			JWKSURL:    cfg.KeycloakJWKSURL,
 			CacheTTL:   time.Duration(cfg.KeycloakJWKSTTLMin) * time.Minute,
 			HTTPClient: http.DefaultClient,
 		})

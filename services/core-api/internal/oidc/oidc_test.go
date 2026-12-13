@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -237,7 +238,7 @@ func mintJWT(t *testing.T, iss, aud, sub, orgID, orgName, role string, exp time.
 	})
 	signingInput := header + "." + payload
 	hash := sha256.Sum256([]byte(signingInput))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, testKey, 0, hash[:])
+	sig, err := rsa.SignPKCS1v15(rand.Reader, testKey, crypto.SHA256, hash[:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +261,7 @@ func mintJWTWithRealmAccess(t *testing.T, iss, aud, sub, orgID, orgName string, 
 	})
 	signingInput := header + "." + payload
 	hash := sha256.Sum256([]byte(signingInput))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, testKey, 0, hash[:])
+	sig, err := rsa.SignPKCS1v15(rand.Reader, testKey, crypto.SHA256, hash[:])
 	if err != nil {
 		t.Fatal(err)
 	}

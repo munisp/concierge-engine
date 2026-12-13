@@ -61,6 +61,52 @@ var oidcVerifier *oidc.Verifier
 
 func SetKeyAuthenticator(a KeyAuthenticator) { keyAuth = a }
 
+// gatewayHeader: see config.GatewayHeader. Requests that carry it came in
+// through the public gateway and must authenticate.
+var gatewayHeader string
+
+// SetGatewayHeader sets the header the public gateway stamps on every
+// request it forwards ("" = off). Called once at startup.
+func SetGatewayHeader(h string) {
+	gatewayHeader = h
+	if h != "" {
+		log.Println("auth: requests via the gateway (" + h + ") must carry a Keycloak token or API key")
+	}
+}
+
+func viaGateway(r *http.Request) bool {
+	return gatewayHeader != "" && r.Header.Get(gatewayHeader) != ""
+}
+
+func writeUnauthorized(w http.ResponseWriter, code, msg string) {
+	httpx.WriteJSON(w, http.StatusUnauthorized, map[string]any{
+		"error": map[string]string{"code": code, "message": msg},
+	})
+}
+
+// platformAdmin authorizes a gateway request to /v1/platform/*: only a valid
+// Keycloak token with the platform-admin role gets through.
+func platformAdmin(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	if oidcVerifier == nil || !oidcVerifier.IsConfigured() {
+		writeUnauthorized(w, "unauthorized", "sign-in required")
+		return r, false
+	}
+	claims, err := oidcVerifier.Authenticate(r.Context(), r.Header.Get("Authorization"))
+	if err == oidc.ErrExpired {
+		writeUnauthorized(w, "token_expired", "token expired")
+		return r, false
+	}
+	if err != nil || claims == nil {
+		writeUnauthorized(w, "unauthorized", "sign-in required")
+		return r, false
+	}
+	if claims.PrimaryRole() != rbac.PlatformAdmin {
+		httpx.WriteError(w, httpx.ErrForbidden)
+		return r, false
+	}
+	return r.WithContext(rbac.WithRole(r.Context(), rbac.PlatformAdmin)), true
+}
+
 // SetOIDCVerifier wires the OIDC verifier into the middleware.
 // Called once at startup by the server package.
 func SetOIDCVerifier(v *oidc.Verifier) {
@@ -122,6 +168,15 @@ func scopeListHas(scopes []string, need string) bool {
 // rides in the HMAC-signed event metadata, never the caller's headers).
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		external := viaGateway(r)
+		if external && strings.HasPrefix(r.URL.Path, "/v1/platform/") {
+			r2, ok := platformAdmin(w, r)
+			if !ok {
+				return
+			}
+			next.ServeHTTP(w, r2)
+			return
+		}
 		if tenantScoped(r.URL.Path) {
 			id := r.Header.Get("X-Tenant-ID")
 			authHeader := r.Header.Get("Authorization")
@@ -158,13 +213,29 @@ func Middleware(next http.Handler) http.Handler {
 						httpx.WriteError(w, httpx.ErrForbidden)
 						return
 					}
-					ctx := WithTenant(r.Context(), claims.TenantID)
+					// The business comes from the token (org_id). Only the
+					// operator role chooses one per request (X-Tenant-ID).
+					tenant := claims.TenantID
+					if claims.PrimaryRole() == rbac.PlatformAdmin {
+						tenant = id
+					}
+					if tenant == "" {
+						httpx.WriteError(w, httpx.ErrForbidden)
+						return
+					}
+					ctx := WithTenant(r.Context(), tenant)
 					ctx = context.WithValue(ctx, ctxScopesKey{}, scopes)
 					ctx = rbac.WithRole(ctx, claims.PrimaryRole())
 					next.ServeHTTP(w, r.WithContext(ctx))
 					return
 				}
 				// claims==nil means header was not a JWT shape — fall through to API key
+			}
+
+			// Gateway callers never choose a business by header: only a
+			// token or an API key can say which one they act for.
+			if external {
+				id = ""
 			}
 
 			// 2. API-key path (Bearer cek_...).
@@ -188,6 +259,10 @@ func Middleware(next http.Handler) http.Handler {
 				}
 			}
 			if id == "" {
+				if external {
+					writeUnauthorized(w, "unauthorized", "sign-in required")
+					return
+				}
 				httpx.WriteError(w, httpx.ErrForbidden)
 				return
 			}

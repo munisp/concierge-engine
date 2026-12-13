@@ -7,6 +7,7 @@ package oidc
 
 import (
 	"context"
+	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -196,7 +197,7 @@ func (v *Verifier) verify(ctx context.Context, token string) (*Claims, error) {
 	}
 
 	hash := sha256.Sum256([]byte(signingInput))
-	if err := rsa.VerifyPKCS1v15(pub, 0, hash[:], sig); err != nil {
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, hash[:], sig); err != nil {
 		return nil, ErrInvalidToken
 	}
 
@@ -212,11 +213,26 @@ func (v *Verifier) verify(ctx context.Context, token string) (*Claims, error) {
 	}, nil
 }
 
+// appRoles are the roles the API understands. Keycloak also puts its own
+// entries (default-roles-<realm>, offline_access, uma_authorization) in
+// realm_access.roles; those carry no permissions and are dropped, so the
+// first role is always an application role. Give each user one of these.
+var appRoles = map[string]bool{
+	"platform-admin": true, "tenant-owner": true, "concierge": true,
+	"dispatcher": true, "chauffeur": true, "viewer": true,
+}
+
 func extractRoles(role string, realmRoles []string) []string {
 	if role != "" {
 		return []string{role}
 	}
-	return realmRoles
+	var out []string
+	for _, r := range realmRoles {
+		if appRoles[r] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func audienceContains(aud any, want string) bool {

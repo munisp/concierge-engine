@@ -69,6 +69,12 @@ type Config struct {
 	KeycloakIssuer     string // e.g. https://keycloak.example.com/realms/concierge
 	KeycloakAudience   string // e.g. core-api
 	KeycloakJWKSTTLMin int    // CE_KEYCLOAK_JWKS_TTL_MIN, default 15
+	KeycloakJWKSURL    string // CE_KEYCLOAK_JWKS_URL: fetch signing keys here (e.g. in-cluster) instead of issuer+/certs
+	// CE_GATEWAY_HEADER: a header the public gateway always sets on what it
+	// forwards. Requests carrying it must authenticate (Keycloak token or API
+	// key) and cannot choose a business with X-Tenant-ID; in-cluster callers
+	// (no header) keep the X-Tenant-ID path. Empty = off.
+	GatewayHeader string
 	// OpenSearch general search (Gap 2). Empty = search routes answer 503.
 	OpenSearchURL   string // CE_OPENSEARCH_URL
 	OpenSearchIndex string // CE_OPENSEARCH_INDEX, default "concierge"
@@ -134,6 +140,8 @@ func Load() Config {
 		KeycloakIssuer:             getenv("CE_KEYCLOAK_ISSUER", ""),
 		KeycloakAudience:           getenv("CE_KEYCLOAK_AUDIENCE", "core-api"),
 		KeycloakJWKSTTLMin:         getenvInt("CE_KEYCLOAK_JWKS_TTL_MIN", 15),
+		KeycloakJWKSURL:            getenv("CE_KEYCLOAK_JWKS_URL", ""),
+		GatewayHeader:              getenv("CE_GATEWAY_HEADER", ""),
 		OpenSearchURL:              getenv("CE_OPENSEARCH_URL", ""),
 		OpenSearchIndex:            getenv("CE_OPENSEARCH_INDEX", "concierge"),
 		SMSURL:                     getenv("CE_SMS_ADAPTER_URL", ""),

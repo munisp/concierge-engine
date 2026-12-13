@@ -20,7 +20,7 @@ type ApiKey struct {
 	// the /v1/partner/* surface for this partner, never the tenant API.
 	PartnerID  string    `json:"partner_id,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
-	LastUsedAt time.Time `json:"last_used_at,omitempty"`
+	LastUsedAt time.Time `json:"last_used_at,omitzero"`
 }
 
 // WebhookSubscription is a tenant's outbound event subscription. Secret signs
@@ -42,7 +42,7 @@ type WebhookSubscription struct {
 	// receivers can cut over without dropping deliveries. PrevSecret is
 	// never exposed over the API.
 	PrevSecret      string    `json:"-"`
-	SecretRotatedAt time.Time `json:"secret_rotated_at,omitempty"`
+	SecretRotatedAt time.Time `json:"secret_rotated_at,omitzero"`
 }
 
 // WebhookDelivery is one outbound attempt record (at-least-once). The
@@ -57,7 +57,7 @@ type WebhookDelivery struct {
 	Attempts       int       `json:"attempts"`
 	MaxAttempts    int       `json:"max_attempts"`
 	NextAttemptAt  time.Time `json:"next_attempt_at"`
-	DeliveredAt    time.Time `json:"delivered_at,omitempty"`
+	DeliveredAt    time.Time `json:"delivered_at,omitzero"`
 	LastStatus     int       `json:"last_status,omitempty"`
 	LastError      string    `json:"last_error,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`

@@ -304,8 +304,8 @@ type TrackView struct {
 	VehicleClass string    `json:"vehicle_class,omitempty"`
 	VehicleLabel string    `json:"vehicle_label,omitempty"`
 	DriverName   string    `json:"driver_name,omitempty"` // first name only
-	WindowStart  time.Time `json:"window_start,omitempty"`
-	WindowEnd    time.Time `json:"window_end,omitempty"`
+	WindowStart  time.Time `json:"window_start,omitzero"`
+	WindowEnd    time.Time `json:"window_end,omitzero"`
 	// Position is nil until the chauffeur's first stamp — the page says
 	// "position pending", never invents one.
 	Position *TrackPosition `json:"position,omitempty"`

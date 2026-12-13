@@ -88,7 +88,7 @@ type PayView struct {
 	RailLive         bool       `json:"rail_live"` // honest gate — no fake checkout
 	TermsDays        int        `json:"terms_days"`
 	OverdueDays      int        `json:"overdue_days"`
-	DueAt            *time.Time `json:"due_at,omitempty"`
+	DueAt            *time.Time `json:"due_at,omitzero"`
 }
 
 // PayByToken resolves the pay page's view model.

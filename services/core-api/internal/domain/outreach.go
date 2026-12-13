@@ -84,7 +84,7 @@ type SendOutreachInput struct {
 	// past/nil = immediate (subject to quiet-hours/optimization deferral
 	// for marketing sends). Operator-set schedules always win over the
 	// automatic deferral.
-	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
+	ScheduledFor *time.Time `json:"scheduled_for,omitzero"`
 }
 
 // Verdict reports whether a send to this client would be allowed right now,
@@ -119,7 +119,7 @@ type OutreachVerdict struct {
 	// marketing send, the console composer previews the computed delivery
 	// time instead of letting the operator assume "now". Advisory — the
 	// send path recomputes it authoritatively.
-	OptimizedSendAt *time.Time `json:"optimized_send_at,omitempty"`
+	OptimizedSendAt *time.Time `json:"optimized_send_at,omitzero"`
 }
 
 // Phase 40 deliverability guard: below the minimum volume there is no

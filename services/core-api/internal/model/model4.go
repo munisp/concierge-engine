@@ -35,8 +35,8 @@ type Case struct {
 	IdempotencyKey string    `json:"-"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
-	ResolvedAt     time.Time `json:"resolved_at,omitempty"`
-	ClosedAt       time.Time `json:"closed_at,omitempty"`
+	ResolvedAt     time.Time `json:"resolved_at,omitzero"`
+	ClosedAt       time.Time `json:"closed_at,omitzero"`
 }
 
 const (
@@ -63,7 +63,7 @@ type CaseTask struct {
 	CaseID    string    `json:"case_id"`
 	Title     string    `json:"title"`
 	Done      bool      `json:"done"`
-	DoneAt    time.Time `json:"done_at,omitempty"`
+	DoneAt    time.Time `json:"done_at,omitzero"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

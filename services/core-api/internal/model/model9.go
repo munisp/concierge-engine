@@ -59,7 +59,7 @@ type Lead struct {
 	Company  string `json:"company,omitempty"`
 	// Event-kind brief.
 	EventType string     `json:"event_type,omitempty"`
-	EventDate *time.Time `json:"event_date,omitempty"`
+	EventDate *time.Time `json:"event_date,omitzero"`
 	Headcount int        `json:"headcount,omitempty"`
 	Venue     string     `json:"venue,omitempty"`
 	// Partner-kind brief.
@@ -89,7 +89,7 @@ type Lead struct {
 	ConvertedPartnerID string `json:"converted_partner_id,omitempty"`
 	ConvertedAccountID string `json:"converted_account_id,omitempty"`
 	// Speed-to-lead SLA: stamped when the operator alert fires (once).
-	SLAAlertedAt *time.Time `json:"sla_alerted_at,omitempty"`
+	SLAAlertedAt *time.Time `json:"sla_alerted_at,omitzero"`
 
 	IdempotencyKey string    `json:"-"`
 	CreatedAt      time.Time `json:"created_at"`

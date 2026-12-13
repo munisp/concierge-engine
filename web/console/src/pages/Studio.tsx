@@ -5,7 +5,7 @@
 // Phase 32: media library (upload/list/delete, hero assignment, gallery
 // membership) and the design layer (layout family + section visibility).
 import { useCallback, useEffect, useState } from "react";
-import { api, getTenantId } from "../api";
+import { api, getTenantId, openApiFile } from "../api";
 import MediaThumb from "../components/MediaThumb";
 import type { Media, Tenant } from "../types";
 
@@ -646,13 +646,9 @@ export default function Studio() {
         <p>
           <a className="btn" href="/v1/studio/export"
             onClick={(e) => {
-              // tenant header needed — fetch manually as blob
+              // sign-in token + business header needed — fetch as a blob
               e.preventDefault();
-              fetch("/v1/studio/export", { headers: { "X-Tenant-ID": tenant } })
-                .then((r) => r.blob()).then((b) => {
-                  const a = document.createElement("a");
-                  a.href = URL.createObjectURL(b); a.download = "site-export.zip"; a.click();
-                });
+              openApiFile("/v1/studio/export", "site-export.zip").catch((err) => setErr(String(err)));
             }}>Download static export (zip)</a>
         </p>
         {integrations && Object.entries(integrations.shapes).map(([k, v]) => (

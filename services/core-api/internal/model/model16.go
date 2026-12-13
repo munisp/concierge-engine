@@ -39,10 +39,10 @@ type ItineraryLeg struct {
 	Origin       string    `json:"origin,omitempty"`
 	Destination  string    `json:"destination,omitempty"`
 	SchedStart   time.Time `json:"sched_start"`
-	SchedEnd     time.Time `json:"sched_end,omitempty"`
+	SchedEnd     time.Time `json:"sched_end,omitzero"`
 	// ActualStart is the live value once known — flight ETA, or the
 	// adjusted pickup time after a delay cascade. Zero = on schedule.
-	ActualStart  time.Time `json:"actual_start,omitempty"`
+	ActualStart  time.Time `json:"actual_start,omitzero"`
 	Status       string    `json:"status"`
 	DelayMinutes int       `json:"delay_minutes,omitempty"`
 	Source       string    `json:"source"` // live | manual | scheduled

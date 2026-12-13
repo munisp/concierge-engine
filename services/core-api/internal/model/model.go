@@ -273,7 +273,7 @@ type PromoCampaign struct {
 	CreditMinor    int64     `json:"credit_minor"`
 	Currency       string    `json:"currency"`
 	MaxRedemptions int       `json:"max_redemptions,omitempty"`
-	ExpiresAt      time.Time `json:"expires_at,omitempty"`
+	ExpiresAt      time.Time `json:"expires_at,omitzero"`
 	Active         bool      `json:"active"`
 	Gift           bool      `json:"gift,omitempty"`
 	SwitchOffer    bool      `json:"switch_offer,omitempty"`
@@ -462,7 +462,7 @@ type Client struct {
 	// Phase 16 (GDPR Art. 17 / CCPA): erasure tombstone. Once set the record
 	// is anonymized (PII fields scrubbed) and kept only as a pseudonymous
 	// anchor for financial/booking records the platform must retain.
-	ErasedAt  time.Time `json:"erased_at,omitempty"`
+	ErasedAt  time.Time `json:"erased_at,omitzero"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -668,8 +668,8 @@ type Assignment struct {
 	// (pickup_at + hours, else tenant default duration) or set explicitly.
 	// Zero window = schedule unknown; conflict gating only applies to
 	// windowed assignments.
-	StartAt time.Time `json:"start_at,omitempty"`
-	EndAt   time.Time `json:"end_at,omitempty"`
+	StartAt time.Time `json:"start_at,omitzero"`
+	EndAt   time.Time `json:"end_at,omitzero"`
 	// Phase 62: the match decision, recorded at assign time — score and
 	// human-readable reasons, never an opaque ranking.
 	MatchScore   int       `json:"match_score,omitempty"`
@@ -737,8 +737,8 @@ type ClientReward struct {
 	State            string    `json:"state"` // ACCRUED | REDEEMED | EXPIRED
 	RedeemedIntentID string    `json:"redeemed_intent_id,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`
-	RedeemedAt       time.Time `json:"redeemed_at,omitempty"`
-	ExpiresAt        time.Time `json:"expires_at,omitempty"`
+	RedeemedAt       time.Time `json:"redeemed_at,omitzero"`
+	ExpiresAt        time.Time `json:"expires_at,omitzero"`
 }
 
 const (
@@ -813,5 +813,5 @@ type AttributionEvent struct {
 	ValueMinor int64  `json:"value_minor,omitempty"`
 	// At (Phase 40): when the event happened. Zero = the store stamps it at
 	// write time. The deliverability guard's 7-day windows read this.
-	At time.Time `json:"at,omitempty"`
+	At time.Time `json:"at,omitzero"`
 }

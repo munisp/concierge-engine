@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, setTenantId } from "../api";
+import { api, apiFetch, setTenantId } from "../api";
 import type { CatalogService, Quote, ServiceRequest } from "../types";
 import { money } from "../types";
 
@@ -114,10 +114,7 @@ export default function Capture() {
           vehicle_class: vehicleClass,
         }],
       });
-      const resp = await fetch(`/v1/requests/${sr.id}/quote`, {
-        method: "POST",
-        headers: { "X-Tenant-ID": localStorage.getItem("ce_tenant_id") ?? "" },
-      });
+      const resp = await apiFetch(`/v1/requests/${sr.id}/quote`, { method: "POST" });
       if (resp.status === 202) {
         setError("This itinerary needs a human quote — a concierge will reply within the hour.");
         return;

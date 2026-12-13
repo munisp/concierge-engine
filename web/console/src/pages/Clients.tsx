@@ -110,6 +110,17 @@ export default function Clients() {
     } catch (e) { setErr(String(e)); }
   };
 
+  // Opens a KYC case for this client (the KYC page needs the full client id,
+  // which the search results only show shortened).
+  const startKyc = async () => {
+    if (!view) return;
+    setErr(""); setMsg("");
+    try {
+      await api.post("/v1/kyc/cases", { client_id: view.client.id, level: "STANDARD", idempotency_key: `console-${view.client.id}-${Date.now()}` });
+      setMsg("KYC check opened — it is in the queue on KYC checks");
+    } catch (e) { setErr(String(e)); }
+  };
+
   // Phase 45: copy the client's self-service consent-center link (also
   // rides in every marketing email footer — this is for pasting into a
   // direct conversation).
@@ -217,6 +228,12 @@ export default function Clients() {
                 tombstone. No further processing or contact permitted.
               </p>
             )}
+
+            <h3>Identity checks (KYC)</h3>
+            <div className="row">
+              <button className="secondary" onClick={startKyc} disabled={!!view.client.erased_at}>Start a KYC check</button>
+              <span className="muted">Client ID <code>{view.client.id}</code></span>
+            </div>
 
             <h3>Data rights (GDPR / CCPA)</h3>
             <div className="row">

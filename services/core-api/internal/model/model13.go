@@ -76,8 +76,8 @@ type KycCase struct {
 	// case row survives as the AML record, the document pointers do not.
 	DecisionReason string    `json:"decision_reason,omitempty"`
 	DecidedBy      string    `json:"decided_by,omitempty"`
-	SubmittedAt    time.Time `json:"submitted_at,omitempty"`
-	DecidedAt      time.Time `json:"decided_at,omitempty"`
+	SubmittedAt    time.Time `json:"submitted_at,omitzero"`
+	DecidedAt      time.Time `json:"decided_at,omitzero"`
 	IdempotencyKey string    `json:"-"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`

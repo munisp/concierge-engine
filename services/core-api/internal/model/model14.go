@@ -36,7 +36,7 @@ type SettlementBatch struct {
 	TransferID   string `json:"transfer_id,omitempty"`
 	// QuoteExpiresAt enforces the scheme's FX lock, same rule as single
 	// payouts: executing against an expired quote is a 409.
-	QuoteExpiresAt time.Time `json:"quote_expires_at,omitempty"`
+	QuoteExpiresAt time.Time `json:"quote_expires_at,omitzero"`
 	IdempotencyKey string    `json:"-"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`

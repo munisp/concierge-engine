@@ -79,7 +79,7 @@ type CaptureLeadInput struct {
 	Email     string     `json:"email,omitempty"`
 	Company   string     `json:"company,omitempty"`
 	EventType string     `json:"event_type,omitempty"`
-	EventDate *time.Time `json:"event_date,omitempty"`
+	EventDate *time.Time `json:"event_date,omitzero"`
 	Headcount int        `json:"headcount,omitempty"`
 	Venue     string     `json:"venue,omitempty"`
 	Verticals []string   `json:"verticals,omitempty"`

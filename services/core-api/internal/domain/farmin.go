@@ -296,3 +296,34 @@ func (s *FarmInService) TenantForBooking(bookingID string) (string, bool) {
 	}
 	return "", false
 }
+
+// FarmInDetail is what the dispatch desk shows for an item handed to
+// LiveryOS: LiveryOS's booking, its price to us, and how far it has got
+// (from LiveryOS's own events, never assumed).
+type FarmInDetail struct {
+	BookingID    string `json:"booking_id"`
+	Status       string `json:"status"` // created | booking_created | trip_assigned | settled
+	AmountMinor  int64  `json:"amount_minor"`
+	Currency     string `json:"currency"`
+	VehiclePlate string `json:"vehicle_plate,omitempty"`
+	InvoiceID    string `json:"invoice_id,omitempty"`
+}
+
+// DetailForItem returns the LiveryOS hand-off of one request item, if any.
+func (s *FarmInService) DetailForItem(tenantID, requestID, itemID string) (*FarmInDetail, bool) {
+	s.mu.Lock()
+	rec, ok := s.records[tenantID+"/"+requestID+"/"+itemID]
+	s.mu.Unlock()
+	if !ok && s.store != nil {
+		rec, ok = s.store.GetFarmInRecord(tenantID, requestID, itemID)
+	}
+	if !ok || rec == nil {
+		return nil, false
+	}
+	d := &FarmInDetail{BookingID: rec.BookingID, Status: "created",
+		AmountMinor: rec.AmountMinor, Currency: rec.Currency}
+	if p, found := s.projections.GetFarmIn(rec.BookingID); found {
+		d.Status, d.VehiclePlate, d.InvoiceID = string(p.Status), p.VehiclePlate, p.InvoiceID
+	}
+	return d, true
+}

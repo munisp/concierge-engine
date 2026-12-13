@@ -29,6 +29,24 @@ type DeskBooking = {
   currency?: string;
   assignment_id?: string;
   assignment_status?: string;
+  request_id?: string;
+  item_id?: string;
+  // Set once the trip was handed to LiveryOS; status comes from LiveryOS's own events.
+  liveryos?: {
+    booking_id: string;
+    status: string;
+    amount_minor: number;
+    currency: string;
+    vehicle_plate?: string;
+    invoice_id?: string;
+  };
+};
+
+const LIVERYOS_STATUS: Record<string, string> = {
+  created: "Sent, waiting for LiveryOS",
+  booking_created: "Booked in LiveryOS",
+  trip_assigned: "Driver and car assigned",
+  settled: "Driven, invoiced and paid",
 };
 
 function money(minor: number, currency?: string) {
@@ -160,6 +178,23 @@ export default function Dispatch() {
     }
   }
 
+  // Hand the trip to LiveryOS: it books it with its own drivers and cars, and
+  // reports back (assigned, invoiced and paid) through its events.
+  const [sending, setSending] = useState("");
+  async function sendToLiveryOS(b: DeskBooking) {
+    if (!b.request_id || !b.item_id) return;
+    setError("");
+    setSending(b.id);
+    try {
+      await api.post(`/v1/requests/${b.request_id}/farm-in`, { item_id: b.item_id });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending("");
+    }
+  }
+
   // The chauffeur's own trip page (signed link, no sign-in needed).
   async function chauffeurLink(a: Assignment) {
     try {
@@ -175,7 +210,17 @@ export default function Dispatch() {
   const carName = (id?: string) => fleet.find((f) => f.id === id)?.label ?? (id ? id.slice(0, 8) : "—");
   const crewName = (id?: string) => crew.find((c) => c.id === id)?.full_name ?? (id ? id.slice(0, 8) : "—");
   const bookingOf = (id: string) => bookings.find((b) => b.id === id);
-  const waiting = bookings.filter((b) => !b.assignment_id);
+  const waiting = bookings.filter((b) => !b.assignment_id && !b.liveryos);
+  const handedOff = bookings.filter((b) => b.liveryos);
+  const openHandOffs = handedOff.some((b) => b.liveryos?.status !== "settled");
+
+  // LiveryOS reports back by webhook, not on this page's live stream: re-read
+  // while a hand-off is still open.
+  useEffect(() => {
+    if (!openHandOffs) return;
+    const t = window.setInterval(refresh, 10000);
+    return () => window.clearInterval(t);
+  }, [openHandOffs]);
 
   const next: Record<string, string> = {
     ASSIGNED: "EN_ROUTE_TO_PICKUP",
@@ -222,6 +267,11 @@ export default function Dispatch() {
                       <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
                     </div>
                     <MatchPanel bookingID={b.id} onDone={refresh} onError={setError} />
+                    {b.request_id && b.item_id && (
+                      <button className="secondary" onClick={() => sendToLiveryOS(b)} disabled={sending === b.id}>
+                        {sending === b.id ? "Sending…" : "Send to LiveryOS"}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -229,6 +279,36 @@ export default function Dispatch() {
           </table>
         )}
       </div>
+      {handedOff.length > 0 && (
+        <div className="card liveryos">
+          <h2>Handed to LiveryOS ({handedOff.length})</h2>
+          <p className="muted">LiveryOS drives these with its own chauffeurs and cars, and reports back as it goes.</p>
+          <table>
+            <thead><tr><th>Client</th><th>Trip</th><th>Client paid</th><th>LiveryOS price</th><th>Status</th><th>LiveryOS</th></tr></thead>
+            <tbody>
+              {handedOff.map((b) => {
+                const l = b.liveryos!;
+                return (
+                  <tr key={b.id}>
+                    <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? new Date(b.pickup_at * 1000).toLocaleString() : ""}</span></td>
+                    <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
+                    <td>{money(b.total_minor, b.currency)}</td>
+                    <td>{money(l.amount_minor, l.currency)}
+                      {b.currency === l.currency && <><br /><span className="muted">margin {money(b.total_minor - l.amount_minor, l.currency)}</span></>}
+                    </td>
+                    <td><strong>{LIVERYOS_STATUS[l.status] ?? l.status}</strong>
+                      {l.vehicle_plate && <><br /><span className="muted">car {l.vehicle_plate}</span></>}
+                    </td>
+                    <td><span className="muted">booking {l.booking_id}</span>
+                      {l.invoice_id && <><br /><span className="muted">invoice {l.invoice_id}</span></>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div className="card">
         <h2>Fleet availability</h2>
         <div className="row">

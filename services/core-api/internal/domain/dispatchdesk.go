@@ -29,6 +29,10 @@ type DispatchBooking struct {
 	Currency         string    `json:"currency,omitempty"`
 	AssignmentID     string    `json:"assignment_id,omitempty"`
 	AssignmentStatus string    `json:"assignment_status,omitempty"`
+	RequestID        string    `json:"request_id,omitempty"`
+	ItemID           string    `json:"item_id,omitempty"`
+	// LiveryOS is set once the trip was handed to LiveryOS (farm-in).
+	LiveryOS *FarmInDetail `json:"liveryos,omitempty"`
 }
 
 // Bookings lists the tenant's bookings, newest first, each with its trip
@@ -52,7 +56,7 @@ func (svc *DispatchService) Bookings(ctx context.Context, tenantID string) ([]Di
 	}
 	out := make([]DispatchBooking, 0, len(bookings))
 	for _, b := range bookings {
-		row := DispatchBooking{ID: b.ID, State: b.State, CreatedAt: b.CreatedAt}
+		row := DispatchBooking{ID: b.ID, State: b.State, CreatedAt: b.CreatedAt, RequestID: b.RequestID}
 		if q, err := st.Quotes().Get(ctx, tenantID, b.QuoteID); err == nil {
 			row.TotalMinor, row.Currency = q.TotalMinor, q.Currency
 		}
@@ -61,6 +65,12 @@ func (svc *DispatchService) Bookings(ctx context.Context, tenantID string) ([]Di
 				it := r.Items[0]
 				row.PickupAddress, row.DropoffAddress = it.PickupAddress, it.DropoffAddress
 				row.PickupAt, row.VehicleClass = it.PickupAt, it.VehicleClass
+				row.ItemID = it.ID
+				if svc.s.FarmIn != nil {
+					if d, ok := svc.s.FarmIn.DetailForItem(tenantID, b.RequestID, it.ID); ok {
+						row.LiveryOS = d
+					}
+				}
 			}
 			if c, err := st.Clients().Get(ctx, tenantID, r.ClientID); err == nil {
 				row.ClientName, row.ClientPhone = c.FullName, c.Phone

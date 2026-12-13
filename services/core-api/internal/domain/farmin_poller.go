@@ -13,17 +13,17 @@ import (
 // FarmInPoller polls LiveryOS for in-flight farmed booking status and applies
 // transitions through the SAME idempotent projection path the webhook uses.
 type FarmInPoller struct {
-	bridge      FarmInBridge
-	projector   *partnerbridge.Projector
-	store       FarmInRecordStore
-	http        partnerbridge.HTTPClient
-	baseURL     string
-	partnerKey  string
-	tenantKeys  map[string]string // business id -> its own partner key
-	interval    time.Duration
-	clock       func() time.Time
-	disabled    bool
-	lastError   string
+	bridge     FarmInBridge
+	projector  *partnerbridge.Projector
+	store      FarmInRecordStore
+	http       partnerbridge.HTTPClient
+	baseURL    string
+	partnerKey string
+	tenantKeys map[string]string // business id -> its own partner key
+	interval   time.Duration
+	clock      func() time.Time
+	disabled   bool
+	lastError  string
 }
 
 // NewFarmInPoller creates a poller. If baseURL or partnerKey are empty the
@@ -52,7 +52,7 @@ func NewFarmInPoller(baseURL, partnerKey string, projector *partnerbridge.Projec
 	}, nil
 }
 
-func (p *FarmInPoller) IsDisabled() bool { return p.disabled }
+func (p *FarmInPoller) IsDisabled() bool  { return p.disabled }
 func (p *FarmInPoller) LastError() string { return p.lastError }
 
 // Run blocks, polling on interval until ctx is cancelled.

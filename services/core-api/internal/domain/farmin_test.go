@@ -164,3 +164,27 @@ func TestFarmInStatusComesFromVerifiedProjection(t *testing.T) {
 		t.Fatalf("tenant isolation broken: %+v", got)
 	}
 }
+
+func TestDetailForItemFollowsLiveryOSEvents(t *testing.T) {
+	fb, store := farmFixtures()
+	svc, _ := NewFarmInService(fb, "PT", store)
+	if _, ok := svc.DetailForItem("t1", "sr_1", "it_1"); ok {
+		t.Fatal("nothing handed over yet")
+	}
+	if _, err := svc.FarmItem(context.Background(), "t1", farmRequest(), "it_1"); err != nil {
+		t.Fatal(err)
+	}
+	d, ok := svc.DetailForItem("t1", "sr_1", "it_1")
+	if !ok || d.BookingID != "bk_1" || d.Status != "created" || d.AmountMinor != 2450 || d.Currency != "EUR" {
+		t.Fatalf("after hand-off: %+v", d)
+	}
+	store.PutFarmIn(&partnerbridge.FarmInProjection{BookingID: "bk_1", Status: partnerbridge.FarmInSettled,
+		VehiclePlate: "AR-07-MZ", InvoiceID: "ACC-SINV-1"})
+	d, _ = svc.DetailForItem("t1", "sr_1", "it_1")
+	if d.Status != "settled" || d.VehiclePlate != "AR-07-MZ" || d.InvoiceID != "ACC-SINV-1" {
+		t.Fatalf("after LiveryOS events: %+v", d)
+	}
+	if _, ok := svc.DetailForItem("t2", "sr_1", "it_1"); ok {
+		t.Fatal("another business must not see it")
+	}
+}

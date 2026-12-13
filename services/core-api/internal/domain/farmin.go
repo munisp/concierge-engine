@@ -87,6 +87,42 @@ type FarmInService struct {
 
 	mu      sync.Mutex
 	records map[string]*FarmInRecord // key: tenant + "/" + request + "/" + item
+	links   map[string]farmLink      // business id -> its own LiveryOS connection
+}
+
+// farmLink is one business's own LiveryOS connection (key + market).
+type farmLink struct {
+	bridge   FarmInBridge
+	currency string
+}
+
+// AddBusinessLink gives one business its own LiveryOS connection, e.g. a
+// Portuguese business quoting in EUR through LiveryOS's Lisbon tenant.
+// Businesses without one use the default bridge and market.
+func (s *FarmInService) AddBusinessLink(tenantID string, bridge FarmInBridge, market string) error {
+	currency, ok := partnerbridge.MarketCurrency[market]
+	if !ok {
+		return fmt.Errorf("farmin: unknown market %q for business %s", market, tenantID)
+	}
+	if bridge == nil || tenantID == "" {
+		return errors.New("farmin: business link needs a business id and a bridge")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.links == nil {
+		s.links = map[string]farmLink{}
+	}
+	s.links[tenantID] = farmLink{bridge: bridge, currency: currency}
+	return nil
+}
+
+func (s *FarmInService) linkFor(tenantID string) (FarmInBridge, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l, ok := s.links[tenantID]; ok {
+		return l.bridge, l.currency
+	}
+	return s.bridge, s.currency
 }
 
 func NewFarmInService(bridge FarmInBridge, market string,
@@ -156,19 +192,20 @@ func (s *FarmInService) FarmItem(ctx context.Context, tenantID string,
 	idemSum := sha256.Sum256([]byte("farm-in:" + key))
 	idemKey := "fi-" + hex.EncodeToString(idemSum[:])[:32]
 
-	quote, err := s.bridge.RequestQuote(ctx, &partnerbridge.QuoteRequest{
+	bridge, currency := s.linkFor(tenantID)
+	quote, err := bridge.RequestQuote(ctx, &partnerbridge.QuoteRequest{
 		Pickup:        item.PickupAddress,
 		Dropoff:       item.DropoffAddress,
 		PickupAt:      time.Unix(item.PickupAt, 0).UTC().Format(time.RFC3339),
 		Passengers:    passengers,
 		ServiceType:   serviceType,
-		Currency:      s.currency,
+		Currency:      currency,
 		CorrelationID: correlation,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("farmin: quote: %w", err)
 	}
-	booking, err := s.bridge.CreateBooking(ctx, &partnerbridge.BookingRequest{
+	booking, err := bridge.CreateBooking(ctx, &partnerbridge.BookingRequest{
 		QuoteID: quote.QuoteID, CorrelationID: correlation,
 		IdempotencyKey: idemKey,
 	})

@@ -406,6 +406,18 @@ func main() {
 		if err != nil {
 			log.Fatalf("liveryos farm-in service: %v", err)
 		}
+		tenantKeys := map[string]string{}
+		for biz, link := range cfg.LiveryOSBusinessLinks {
+			c, err := partnerbridge.NewClient(cfg.LiveryOSPartnerURL, link.Key, link.Market, farmHTTP)
+			if err != nil {
+				log.Fatalf("liveryos farm-in link for %s: %v", biz, err)
+			}
+			if err := farmIn.AddBusinessLink(biz, c, link.Market); err != nil {
+				log.Fatalf("liveryos farm-in link for %s: %v", biz, err)
+			}
+			tenantKeys[biz] = link.Key
+			log.Printf("liveryos farm-in: business %s uses its own link, market %s", biz, link.Market)
+		}
 		svc.FarmIn = farmIn
 		log.Printf("liveryos farm-in: %s market %s (POST /v1/requests/{id}/farm-in live)",
 			cfg.LiveryOSPartnerURL, cfg.LiveryOSMarket)
@@ -415,7 +427,7 @@ func main() {
 			if err != nil {
 				log.Printf("liveryos farm-in poller: %v", err)
 			} else if !poller.IsDisabled() {
-				go poller.Run(dispatchCtx)
+				go poller.WithTenantKeys(tenantKeys).Run(dispatchCtx)
 				log.Println("liveryos farm-in poller: started")
 			} else {
 				log.Println("liveryos farm-in poller: disabled (endpoint unconfigured)")

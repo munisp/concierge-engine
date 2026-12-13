@@ -19,6 +19,7 @@ type FarmInPoller struct {
 	http        partnerbridge.HTTPClient
 	baseURL     string
 	partnerKey  string
+	tenantKeys  map[string]string // business id -> its own partner key
 	interval    time.Duration
 	clock       func() time.Time
 	disabled    bool
@@ -107,8 +108,22 @@ func (p *FarmInPoller) allRecords() []*FarmInRecord {
 	return nil
 }
 
+// WithTenantKeys makes the poller ask about a business's bookings with
+// that business's own partner key (LiveryOS scopes bookings by tenant).
+func (p *FarmInPoller) WithTenantKeys(keys map[string]string) *FarmInPoller {
+	p.tenantKeys = keys
+	return p
+}
+
+func (p *FarmInPoller) keyFor(tenantID string) string {
+	if k, ok := p.tenantKeys[tenantID]; ok && k != "" {
+		return k
+	}
+	return p.partnerKey
+}
+
 func (p *FarmInPoller) pollOne(ctx context.Context, rec *FarmInRecord) error {
-	status, err := p.fetchStatus(ctx, rec.BookingID)
+	status, err := p.fetchStatus(ctx, rec.BookingID, p.keyFor(rec.TenantID))
 	if err != nil {
 		return err
 	}
@@ -133,13 +148,13 @@ func (p *FarmInPoller) pollOne(ctx context.Context, rec *FarmInRecord) error {
 	return nil
 }
 
-func (p *FarmInPoller) fetchStatus(ctx context.Context, bookingID string) (string, error) {
+func (p *FarmInPoller) fetchStatus(ctx context.Context, bookingID, key string) (string, error) {
 	url := fmt.Sprintf("%s/api/partner/bookings/%s/status", p.baseURL, bookingID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("X-Api-Key", p.partnerKey)
+	req.Header.Set("X-Api-Key", key)
 	resp, err := p.http.Do(req)
 	if err != nil {
 		return "", err

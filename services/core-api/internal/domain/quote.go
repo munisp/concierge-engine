@@ -80,14 +80,7 @@ func BuildQuote(tenant model.Tenant, catalog []model.CatalogService, r *model.Se
 	}
 	instant = true
 	for _, item := range r.Items {
-		var cat *model.CatalogService
-		for i := range catalog {
-			c := catalog[i]
-			if c.Vertical == item.Vertical && (item.VehicleClass == "" || classOf(c.Name) == item.VehicleClass) {
-				cat = &catalog[i]
-				break
-			}
-		}
+		cat := matchCatalog(catalog, item)
 		if cat == nil || !cat.AutoQuotable {
 			instant = false // human-quote fallback with SLA timer
 			continue
@@ -101,6 +94,39 @@ func BuildQuote(tenant model.Tenant, catalog []model.CatalogService, r *model.Se
 		deposit = int64(math.Round(float64(total) * rules.DepositPct))
 	}
 	return lines, total, deposit, currency, instant
+}
+
+// matchCatalog picks the catalog service that prices an item:
+//  1. the service the client picked (attributes.catalog_service_id), if it
+//     belongs to this tenant and is active;
+//  2. else a service of the same vertical whose name carries the requested
+//     class ("Business Sedan|business");
+//  3. else a service of the same vertical with no class suffix — it prices
+//     every class. Services created in the console never get a suffix, so
+//     without this step every console booking fell back to a human quote.
+func matchCatalog(catalog []model.CatalogService, item model.ServiceItem) *model.CatalogService {
+	if id := item.Attributes["catalog_service_id"]; id != "" {
+		for i := range catalog {
+			if catalog[i].ID == id && catalog[i].Active {
+				return &catalog[i]
+			}
+		}
+	}
+	var classless *model.CatalogService
+	for i := range catalog {
+		c := catalog[i]
+		if c.Vertical != item.Vertical {
+			continue
+		}
+		cls := classOf(c.Name)
+		if item.VehicleClass == "" || cls == item.VehicleClass {
+			return &catalog[i]
+		}
+		if cls == "" && classless == nil {
+			classless = &catalog[i]
+		}
+	}
+	return classless
 }
 
 func classOf(name string) string {

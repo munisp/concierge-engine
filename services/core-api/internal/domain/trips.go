@@ -136,7 +136,7 @@ func (svc *TripService) View(ctx context.Context, token string) (*TripView, erro
 		return nil, httpx.ErrNotFound
 	}
 	view := &TripView{
-		AssignmentID: a.ID, Status: a.Status, AllowedNext: tripStatusFlow[a.Status],
+		AssignmentID: a.ID, Status: a.Status, AllowedNext: chauffeurNext(a.Status),
 	}
 	// Join booking -> request -> first item for addresses/timing, client for
 	// the masked name. All best-effort: the trip renders even if a join fails.
@@ -304,8 +304,8 @@ type TrackView struct {
 	VehicleClass string    `json:"vehicle_class,omitempty"`
 	VehicleLabel string    `json:"vehicle_label,omitempty"`
 	DriverName   string    `json:"driver_name,omitempty"` // first name only
-	WindowStart  time.Time `json:"window_start,omitempty"`
-	WindowEnd    time.Time `json:"window_end,omitempty"`
+	WindowStart  time.Time `json:"window_start,omitzero"`
+	WindowEnd    time.Time `json:"window_end,omitzero"`
 	// Position is nil until the chauffeur's first stamp — the page says
 	// "position pending", never invents one.
 	Position *TrackPosition `json:"position,omitempty"`
@@ -414,4 +414,17 @@ func firstName(full string) string {
 		return parts[0]
 	}
 	return ""
+}
+
+// chauffeurNext is what the chauffeur may do next. PARTNER_ACCEPTED and
+// PARTNER_DECLINED are the partner's answer, given on the partner portal;
+// the chauffeur page offered them as raw buttons on every trip.
+func chauffeurNext(status string) []string {
+	out := []string{}
+	for _, s := range tripStatusFlow[status] {
+		if !strings.HasPrefix(s, "PARTNER_") {
+			out = append(out, s)
+		}
+	}
+	return out
 }

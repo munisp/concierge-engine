@@ -230,3 +230,32 @@ func (s *FarmInService) statusOf(bookingID string) string {
 	}
 	return "created" // booking acked, no lifecycle events seen yet
 }
+
+// farmInByBooking is the optional store capability TenantForBooking uses
+// (the Postgres store has it; a store without it falls back to memory).
+type farmInByBooking interface {
+	FarmInRecordByBooking(bookingID string) (*FarmInRecord, bool)
+}
+
+// TenantForBooking returns the CE business that farmed a LiveryOS booking
+// in. LiveryOS events carry LiveryOS's own tenant label, never a CE id, so
+// reverse-seam events (incidents) resolve their business through this.
+func (s *FarmInService) TenantForBooking(bookingID string) (string, bool) {
+	if bookingID == "" {
+		return "", false
+	}
+	s.mu.Lock()
+	for _, r := range s.records {
+		if r.BookingID == bookingID {
+			s.mu.Unlock()
+			return r.TenantID, true
+		}
+	}
+	s.mu.Unlock()
+	if bs, ok := s.store.(farmInByBooking); ok {
+		if r, found := bs.FarmInRecordByBooking(bookingID); found {
+			return r.TenantID, true
+		}
+	}
+	return "", false
+}

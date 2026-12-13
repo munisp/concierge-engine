@@ -1,13 +1,11 @@
-// Tenant-scoped media thumbnail. The media bytes endpoint requires the
-// X-Tenant-ID header, which a plain <img> cannot send — so we fetch as a
-// blob and hand out a short-lived object URL.
+// Tenant-scoped media thumbnail. The media bytes endpoint needs the sign-in
+// token and business header, which a plain <img> cannot send — so we fetch
+// as a blob and hand out a short-lived object URL.
 import { useEffect, useState } from "react";
-import { getTenantId } from "../api";
+import { apiFetch } from "../api";
 
 export function mediaObjectUrl(id: string): Promise<string> {
-  return fetch(`/v1/media/${id}/raw`, {
-    headers: { "X-Tenant-ID": getTenantId() },
-  }).then((r) => {
+  return apiFetch(`/v1/media/${id}/raw`).then((r) => {
     if (!r.ok) throw new Error(`${r.status}`);
     return r.blob().then((b) => URL.createObjectURL(b));
   });

@@ -14,8 +14,37 @@ type Availability = {
   busy: { assignment_id: string; booking_id: string; start_at: string; end_at: string }[];
 };
 
+// Dispatch desk: confirmed bookings with who/where/when, from GET /v1/bookings.
+type DeskBooking = {
+  id: string;
+  state: string;
+  created_at: string;
+  client_name?: string;
+  client_phone?: string;
+  pickup_address?: string;
+  dropoff_address?: string;
+  pickup_at?: number;
+  vehicle_class?: string;
+  total_minor: number;
+  currency?: string;
+  assignment_id?: string;
+  assignment_status?: string;
+};
+
+function money(minor: number, currency?: string) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "NGN" }).format(minor / 100);
+  } catch { return `${(minor / 100).toFixed(2)} ${currency ?? ""}`; }
+}
+
 export default function Dispatch() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [bookings, setBookings] = useState<DeskBooking[]>([]);
+  const [pickCar, setPickCar] = useState<Record<string, string>>({});
+  const [pickCrew, setPickCrew] = useState<Record<string, string>>({});
+  const [pickPartner, setPickPartner] = useState<Record<string, string>>({});
+  const [partners, setPartners] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [chauffeurLinks, setChauffeurLinks] = useState<Record<string, string>>({});
   const [events, setEvents] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [fleet, setFleet] = useState<FleetResource[]>([]);
@@ -46,6 +75,8 @@ export default function Dispatch() {
   async function refresh() {
     try {
       setAssignments(await api.get<Assignment[]>("/v1/dispatch/assignments"));
+      setBookings(await api.get<DeskBooking[]>("/v1/bookings"));
+      setPartners(await api.get<{ id: string; name: string; status: string }[]>("/v1/partners").catch(() => []));
       setFleet(await api.get<FleetResource[]>("/v1/dispatch/fleet"));
       setCrew(await api.get<CrewMember[]>("/v1/dispatch/crew"));
     } catch (e) {
@@ -113,6 +144,39 @@ export default function Dispatch() {
     }
   }
 
+  // Assign a car and/or chauffeur to a confirmed booking.
+  async function assignBooking(b: DeskBooking) {
+    setError("");
+    try {
+      await api.post("/v1/dispatch/assignments", {
+        booking_id: b.id,
+        ...(pickCar[b.id] ? { fleet_resource_id: pickCar[b.id] } : {}),
+        ...(pickCrew[b.id] ? { crew_member_id: pickCrew[b.id] } : {}),
+        ...(pickPartner[b.id] ? { partner_id: pickPartner[b.id] } : {}),
+      });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  // The chauffeur's own trip page (signed link, no sign-in needed).
+  async function chauffeurLink(a: Assignment) {
+    try {
+      const r = await api.get<{ token: string; url: string }>(`/v1/dispatch/assignments/${a.id}/chauffeur-link`);
+      const full = `${window.location.origin}${r.url}`;
+      setChauffeurLinks((prev) => ({ ...prev, [a.id]: full }));
+      try { await navigator.clipboard.writeText(full); } catch { /* clipboard optional */ }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  const carName = (id?: string) => fleet.find((f) => f.id === id)?.label ?? (id ? id.slice(0, 8) : "—");
+  const crewName = (id?: string) => crew.find((c) => c.id === id)?.full_name ?? (id ? id.slice(0, 8) : "—");
+  const bookingOf = (id: string) => bookings.find((b) => b.id === id);
+  const waiting = bookings.filter((b) => !b.assignment_id);
+
   const next: Record<string, string> = {
     ASSIGNED: "EN_ROUTE_TO_PICKUP",
     EN_ROUTE_TO_PICKUP: "ARRIVED",
@@ -125,6 +189,46 @@ export default function Dispatch() {
     <div>
       <h1>Dispatch board</h1>
       {error && <p className="error">{error}</p>}
+      <div className="card desk">
+        <h2>Bookings to dispatch ({waiting.length})</h2>
+        {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}
+        {waiting.length > 0 && (
+          <table>
+            <thead><tr><th>Client</th><th>Trip</th><th>Pickup time</th><th>Total</th><th>Assign</th></tr></thead>
+            <tbody>
+              {waiting.map((b) => (
+                <tr key={b.id}>
+                  <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span></td>
+                  <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
+                  <td>{b.pickup_at ? new Date(b.pickup_at * 1000).toLocaleString() : "—"}</td>
+                  <td>{money(b.total_minor, b.currency)}</td>
+                  <td>
+                    <div className="row">
+                      <select aria-label="Car" value={pickCar[b.id] ?? ""}
+                        onChange={(e) => setPickCar((p) => ({ ...p, [b.id]: e.target.value }))}>
+                        <option value="">Car…</option>
+                        {fleet.filter((f) => f.active).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                      </select>
+                      <select aria-label="Chauffeur" value={pickCrew[b.id] ?? ""}
+                        onChange={(e) => setPickCrew((p) => ({ ...p, [b.id]: e.target.value }))}>
+                        <option value="">Chauffeur…</option>
+                        {crew.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
+                      </select>
+                      <select aria-label="Partner" value={pickPartner[b.id] ?? ""}
+                        onChange={(e) => setPickPartner((p) => ({ ...p, [b.id]: e.target.value }))}>
+                        <option value="">or a partner…</option>
+                        {partners.filter((x) => x.status !== "SUSPENDED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                      </select>
+                      <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
+                    </div>
+                    <MatchPanel bookingID={b.id} onDone={refresh} onError={setError} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
       <div className="card">
         <h2>Fleet availability</h2>
         <div className="row">
@@ -207,9 +311,15 @@ export default function Dispatch() {
           {assignments.map((a) => (
             <div key={a.id} className="card">
               <span className="badge">{a.status}</span>{" "}
-              <strong>Booking {a.booking_id.slice(0, 8)}</strong>
+              <strong>{bookingOf(a.booking_id)?.client_name || `Booking ${a.booking_id.slice(0, 8)}`}</strong>
+              {bookingOf(a.booking_id)?.pickup_address && (
+                <span className="muted"> · {bookingOf(a.booking_id)?.pickup_address} → {bookingOf(a.booking_id)?.dropoff_address}</span>
+              )}
               <p className="muted">
-                Resource {a.fleet_resource_id?.slice(0, 8) ?? "—"} · Crew {a.crew_member_id?.slice(0, 8) ?? "—"}
+                {a.partner_id
+                  ? <>Partner {partners.find((x) => x.id === a.partner_id)?.name ?? a.partner_id.slice(0, 8)} · </>
+                  : null}
+                Car {carName(a.fleet_resource_id)} · Chauffeur {crewName(a.crew_member_id)}
                 {a.start_at && a.end_at && (
                   <>
                     {" · "}{new Date(a.start_at).toLocaleString()} – {new Date(a.end_at).toLocaleTimeString()}
@@ -227,9 +337,15 @@ export default function Dispatch() {
                 </button>
               )}{" "}
               <button onClick={() => clientLink(a)}>Client link</button>{" "}
+              <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
               <SoundtrackButton bookingID={a.booking_id} onError={setError} />
               {!a.crew_member_id && (
                 <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
+              )}
+              {chauffeurLinks[a.id] && (
+                <p className="muted" style={{ wordBreak: "break-all" }}>
+                  Chauffeur link (copied): {chauffeurLinks[a.id]}
+                </p>
               )}
               {trackLinks[a.id] && (
                 <p className="muted" style={{ wordBreak: "break-all" }}>

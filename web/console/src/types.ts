@@ -95,6 +95,7 @@ export interface HandoffItem {
 }
 
 export interface Assignment {
+  partner_id?: string;
   id: string;
   booking_id: string;
   fleet_resource_id?: string;

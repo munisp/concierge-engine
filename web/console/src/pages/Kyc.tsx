@@ -78,7 +78,7 @@ export default function Kyc() {
       <div className="card">
         <h2>Open case</h2>
         <div className="row">
-          <input placeholder="client id" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+          <input placeholder="client id (or use Start a KYC check on the client's page)" value={clientId} onChange={(e) => setClientId(e.target.value)} />
           <select value={level} onChange={(e) => setLevel(e.target.value)}>
             <option>STANDARD</option>
             <option>ENHANCED</option>

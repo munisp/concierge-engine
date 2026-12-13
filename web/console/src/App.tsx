@@ -171,6 +171,10 @@ export default function App() {
   if (location.pathname === "/chauffeur" || location.pathname.startsWith("/chauffeur/")) return <PublicPage><Chauffeur /></PublicPage>;
   if (location.pathname === "/partner" || location.pathname.startsWith("/partner/")) return <PublicPage><PartnerPortal /></PublicPage>;
 
+  const session = getSession();
+  // A platform admin has no business of their own: until they pick one, the
+  // business pages would only show "forbidden" errors.
+  const needsBusiness = !!session?.isPlatformAdmin && !getTenantId();
   const label = LABELS[location.pathname] ?? "";
   const group = GROUP_OF[location.pathname] ?? "";
   return (
@@ -189,6 +193,12 @@ export default function App() {
           <SessionBar />
         </header>
         <main className="page">
+          {needsBusiness ? (
+            <div className="card empty-state">
+              <h1>Choose a business</h1>
+              <p className="muted">You are signed in as a platform admin. Pick the business to work in from the menu at the top right; every page then shows that business.</p>
+            </div>
+          ) : (
           <Routes>
             <Route path="/" element={<Navigate to="/capture" replace />} />
             <Route path="/capture" element={<Capture />} />
@@ -215,6 +225,7 @@ export default function App() {
             <Route path="/onboarding" element={<Onboarding />} />
             <Route path="*" element={<Navigate to="/capture" replace />} />
           </Routes>
+          )}
         </main>
       </div>
     </div>

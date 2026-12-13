@@ -516,8 +516,8 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
             <button onClick={() => void act(async () => {
               const res = await api.get<{ url: string }>(`/v1/partners/${partnerID}/portal-link`);
-              await navigator.clipboard.writeText(res.url);
-              setNotice(res.url);
+              setNotice(res.url); // always show it; copying is a convenience the browser may refuse
+              try { await navigator.clipboard.writeText(res.url); } catch { /* clipboard optional */ }
             })}>
               Copy portal link
             </button>
@@ -791,8 +791,8 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
   async function copyStatementLink(f: Folio) {
     try {
       const res = await api.get<{ url: string }>(`/v1/folios/${f.id}/statement-link`);
-      await navigator.clipboard.writeText(res.url);
-      onError("Statement link copied — the page prints/saves to PDF from the browser.");
+      const copied = await navigator.clipboard.writeText(res.url).then(() => true, () => false);
+      onError(`Statement link${copied ? " copied" : ""}: ${res.url} — the page prints/saves to PDF from the browser.`);
     } catch (e) { onError(String(e)); }
   }
 
@@ -803,8 +803,8 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
   async function copyPayLink(f: Folio) {
     try {
       const res = await api.get<{ url: string }>(`/v1/folios/${f.id}/pay-link`);
-      await navigator.clipboard.writeText(res.url);
-      onError("Pay link copied — the partner pays the outstanding balance by card on the live rail.");
+      const copied = await navigator.clipboard.writeText(res.url).then(() => true, () => false);
+      onError(`Pay link${copied ? " copied" : ""}: ${res.url} — the partner pays the outstanding balance by card on the live rail.`);
     } catch (e) { onError(String(e)); }
   }
 

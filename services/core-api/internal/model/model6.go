@@ -28,7 +28,7 @@ type OutreachSend struct {
 	// "scheduled" and the hourly sweep delivers it once due. Nil = send
 	// immediately. A scheduled send still passes consent/cap gates at
 	// schedule time AND re-validates consent at delivery time.
-	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
+	ScheduledFor *time.Time `json:"scheduled_for,omitzero"`
 	CreatedAt    time.Time  `json:"created_at"`
 }
 

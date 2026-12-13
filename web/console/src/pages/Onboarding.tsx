@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, getTenantId } from "../api";
+import { api, getTenantId, openApiFile } from "../api";
 
 // Tenant onboarding wizard (Phase 27): the setup journey as a live checklist.
 // Step statuses are DERIVED server-side from real resources (catalog, areas,
@@ -183,7 +183,7 @@ export default function Onboarding() {
         <h2>Marketing assets</h2>
         <p>
           Printable QR booking codes:{" "}
-          <a href="/v1/marketing/qr?target=landing" target="_blank" rel="noreferrer">landing</a>
+          <a href="/v1/marketing/qr?target=landing" onClick={(e) => { e.preventDefault(); void openApiFile("/v1/marketing/qr?target=landing"); }}>landing</a>
           {" "}(per-service and per-area codes: <code>/v1/marketing/qr?target=svc:{"{id}"}</code>).
         </p>
         <h3>WhatsApp click-to-chat</h3>

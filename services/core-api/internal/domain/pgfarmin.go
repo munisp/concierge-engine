@@ -77,3 +77,20 @@ func (s *PgFarmInRecordStore) FarmInRecords(tenantID, requestID string) []*FarmI
 	}
 	return out
 }
+
+// FarmInRecordByBooking finds the CE record for a LiveryOS booking id —
+// how a reverse-seam event (incident on a farmed-in ride) finds its CE
+// business. Booking ids are LiveryOS-unique, so at most one row matches.
+func (s *PgFarmInRecordStore) FarmInRecordByBooking(bookingID string) (*FarmInRecord, bool) {
+	var r FarmInRecord
+	err := s.db.QueryRowContext(context.Background(),
+		`SELECT id, tenant_id, request_id, item_id, quote_id, booking_id,
+		        amount_minor, currency, created_at
+		 FROM farm_in_records WHERE booking_id = $1 LIMIT 1`, bookingID).
+		Scan(&r.ID, &r.TenantID, &r.RequestID, &r.ItemID, &r.QuoteID,
+			&r.BookingID, &r.AmountMinor, &r.Currency, &r.CreatedAt)
+	if err != nil {
+		return nil, false
+	}
+	return &r, true
+}

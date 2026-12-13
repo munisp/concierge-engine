@@ -37,6 +37,29 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return (await resp.json()) as T;
 }
 
+/** A raw request with the same sign-in token and business header as api.*,
+ *  for callers that need the Response itself (binary bodies, 202 checks). */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const resp = await fetch(path, {
+    ...init,
+    headers: { ...(await authHeaders()), "X-Tenant-ID": getTenantId(), ...(init.headers ?? {}) },
+  });
+  if (resp.status === 401) signInAgain();
+  return resp;
+}
+
+/** Opens a binary API response (zip, PNG, PDF) as a download or in a new tab. */
+export async function openApiFile(path: string, downloadName?: string): Promise<void> {
+  const resp = await apiFetch(path);
+  if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+  const url = URL.createObjectURL(await resp.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  if (downloadName) a.download = downloadName; else a.target = "_blank";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export const api = {
   get: <T>(path: string) => call<T>("GET", path),
   post: <T>(path: string, body?: unknown) => call<T>("POST", path, body ?? {}),

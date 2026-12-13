@@ -53,6 +53,10 @@ func main() {
 	if cfg.StoreKind == "pg" {
 		storageEngine = "postgres-bytea"
 	}
+	// The unwrapped store keeps DB(): the LiveryOS seam stores need the
+	// Postgres handle, and the blob-media wrapper below hides it (which
+	// silently put the seam in memory — every restart forgot farm-ins).
+	baseStore := st
 	if cfg.BlobAdapterURL != "" {
 		st = store.WithBlobMedia(st, blobstore.New(cfg.BlobAdapterURL))
 		storageEngine = "opendal"
@@ -283,7 +287,7 @@ func main() {
 	var projStore partnerbridge.ProjectionStore = partnerbridge.NewMapProjectionStore()
 	var seenStore partnerbridge.SeenStore = partnerbridge.NewMapSeenStore()
 	var farmRecordStore domain.FarmInRecordStore
-	if pgDB, ok := st.(interface{ DB() *sql.DB }); ok {
+	if pgDB, ok := baseStore.(interface{ DB() *sql.DB }); ok {
 		var err error
 		if projStore, err = partnerbridge.NewPostgresProjectionStore(pgDB.DB()); err != nil {
 			log.Fatalf("liveryos pg projection store: %v", err)
@@ -318,17 +322,41 @@ func main() {
 		// Phase BF reverse seam: incidents -> triaged CE cases, fleet
 		// applications -> partner vetting leads. Both idempotent on the
 		// LiveryOS event id (deterministic per case/application).
-		incidentHook := func(ctx context.Context, tenantID string, pl partnerbridge.IncidentPayload, eventID string) error {
+		// LiveryOS labels events with its own tenant ("lagos_vip"), never
+		// a CE business id: a farmed-in booking names its business through
+		// CE's farm-in record; anything else goes by CE_LIVERYOS_TENANT_MAP.
+		// Unresolvable events are refused (LiveryOS dead-letters them)
+		// rather than opened in a business that does not exist.
+		ceBusiness := func(label, bookingID string) (string, error) {
+			if bookingID != "" && svc.FarmIn != nil {
+				if id, ok := svc.FarmIn.TenantForBooking(bookingID); ok {
+					return id, nil
+				}
+			}
+			if id, ok := cfg.LiveryOSTenantMap[label]; ok {
+				return id, nil
+			}
+			return "", fmt.Errorf("no CE business for liveryos tenant %q (booking %q) — set CE_LIVERYOS_TENANT_MAP", label, bookingID)
+		}
+		incidentHook := func(ctx context.Context, label string, pl partnerbridge.IncidentPayload, eventID string) error {
+			tenantID, err := ceBusiness(label, pl.BookingID)
+			if err != nil {
+				return err
+			}
 			title := fmt.Sprintf("LiveryOS incident %s (%s)", pl.CaseID, pl.Status)
 			text := fmt.Sprintf("%s\n\nprovenance: liveryos_webhook incident.reported ride=%s booking=%s reporter=%s",
 				pl.Description, pl.Ride, pl.BookingID, pl.Reporter)
-			_, err := svc.Cases.Open(ctx, tenantID, "", title, text, "liveryos:"+eventID)
+			_, err = svc.Cases.Open(ctx, tenantID, "", title, text, "liveryos:"+eventID)
 			return err
 		}
-		leadHook := func(ctx context.Context, tenantID string, pl partnerbridge.PartnerLeadPayload, eventID string) error {
+		leadHook := func(ctx context.Context, label string, pl partnerbridge.PartnerLeadPayload, eventID string) error {
+			tenantID, err := ceBusiness(label, "")
+			if err != nil {
+				return err
+			}
 			notes := fmt.Sprintf("market=%s fleet_size=%d application=%s\n%s",
 				pl.Market, pl.FleetSize, pl.ApplicationID, pl.Notes)
-			_, err := svc.Leads.Capture(ctx, tenantID, domain.CaptureLeadInput{
+			_, err = svc.Leads.Capture(ctx, tenantID, domain.CaptureLeadInput{
 				Kind: "partner", Name: pl.ContactName, Phone: pl.Phone,
 				Email: pl.Email, Company: pl.FleetName,
 				Source: "liveryos", Notes: notes,

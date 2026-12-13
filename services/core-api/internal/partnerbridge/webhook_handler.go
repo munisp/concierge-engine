@@ -117,13 +117,19 @@ func NewWebhookHandler(receiver *Receiver, projector *Projector, opts ...Webhook
 			writeWebhookErr(w, http.StatusBadRequest, "rejected")
 			return
 		}
+		// Accept marked the event seen; any error answer below must undo
+		// that, or LiveryOS's retry is acked as a duplicate and lost.
+		fail := func(w http.ResponseWriter, id string, code int, msg string) {
+			receiver.Forget(id)
+			writeWebhookErr(w, code, msg)
+		}
 		// Freshness window (Phase AK): future-dated events are refused;
 		// malformed timestamps can never succeed on retry either.
 		occ, perr := time.Parse(time.RFC3339, ev.OccurredAt)
 		if perr != nil || occ.After(cfg.now().Add(maxFutureSkew)) {
 			stats.Rejected.Add(1)
 			log.Printf("partnerbridge: event %s rejected: occurred_at %q out of window", ev.EventID, ev.OccurredAt)
-			writeWebhookErr(w, http.StatusBadRequest, "rejected")
+			fail(w, ev.EventID, http.StatusBadRequest, "rejected")
 			return
 		}
 		// Phase BF: action events route to domain hooks, never to the
@@ -140,14 +146,14 @@ func NewWebhookHandler(receiver *Receiver, projector *Projector, opts ...Webhook
 				stats.ProjectionRefused.Add(1)
 				log.Printf("partnerbridge: event %s type=%s tenant=%s projection_refused: %v",
 					ev.EventID, ev.Type, ev.Tenant, herr)
-				writeWebhookErr(w, http.StatusUnprocessableEntity, "projection_refused")
+				fail(w, ev.EventID, http.StatusUnprocessableEntity, "projection_refused")
 			case errors.Is(herr, httpx.ErrValidation):
 				// Malformed payload: retrying the same bytes can never
 				// succeed — dead-letter via 400.
 				stats.Rejected.Add(1)
 				log.Printf("partnerbridge: event %s type=%s tenant=%s rejected: %v",
 					ev.EventID, ev.Type, ev.Tenant, herr)
-				writeWebhookErr(w, http.StatusBadRequest, "rejected")
+				fail(w, ev.EventID, http.StatusBadRequest, "rejected")
 			case errors.Is(herr, httpx.ErrConflict):
 				// Domain idempotency: the fact is already recorded —
 				// ack so the outbox stops retrying.
@@ -159,7 +165,7 @@ func NewWebhookHandler(receiver *Receiver, projector *Projector, opts ...Webhook
 				stats.Rejected.Add(1)
 				log.Printf("partnerbridge: event %s type=%s tenant=%s hook_error: %v",
 					ev.EventID, ev.Type, ev.Tenant, herr)
-				writeWebhookErr(w, http.StatusInternalServerError, "hook_error")
+				fail(w, ev.EventID, http.StatusInternalServerError, "hook_error")
 			}
 			return
 		}
@@ -169,13 +175,13 @@ func NewWebhookHandler(receiver *Receiver, projector *Projector, opts ...Webhook
 				stats.ProjectionRefused.Add(1)
 				log.Printf("partnerbridge: event %s type=%s tenant=%s projection_refused: %v",
 					ev.EventID, ev.Type, ev.Tenant, err)
-				writeWebhookErr(w, http.StatusUnprocessableEntity, "projection_refused")
+				fail(w, ev.EventID, http.StatusUnprocessableEntity, "projection_refused")
 				return
 			}
 			stats.Rejected.Add(1)
 			log.Printf("partnerbridge: event %s type=%s tenant=%s rejected: %v",
 				ev.EventID, ev.Type, ev.Tenant, err)
-			writeWebhookErr(w, http.StatusBadRequest, "rejected")
+			fail(w, ev.EventID, http.StatusBadRequest, "rejected")
 			return
 		}
 		stats.Processed.Add(1)

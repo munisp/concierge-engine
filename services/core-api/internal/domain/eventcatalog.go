@@ -37,6 +37,7 @@ var EventCatalog = []EventSpec{
 	{"quote.created", "quote", "Quote issued (instant or human)", []string{"total_minor", "currency", "origin", "tax_minor", "tax_engine"}},
 	{"quote.human_required", "service_request", "Request exceeds instant-quote rules — human quoting with SLA", []string{"sla_seconds"}},
 	{"booking.confirmed", "booking", "Quote converted to booking", []string{"quote_id", "total_minor"}},
+	{"booking.confirm_blocked", "payment", "Payment captured but the booking could not confirm (KYC gate, expired quote) — an operator must resolve it", []string{"quote_id", "reason"}},
 
 	{"payment.link_created", "payment", "Hosted payment link minted", []string{"quote_id", "amount_minor", "mode", "psp"}},
 	{"payment.captured", "payment", "PSP confirmed capture; ledger splits posted", []string{"amount_minor", "psp_ref"}},

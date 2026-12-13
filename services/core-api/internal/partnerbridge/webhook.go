@@ -64,10 +64,19 @@ type SeenStore interface {
 	SeenAndMark(eventID string) bool
 }
 
+// SeenForgetter is the optional store capability that un-marks an event
+// CE answered with an error, so LiveryOS's retry is processed again
+// instead of being acked as a duplicate (and silently lost).
+type SeenForgetter interface {
+	Forget(eventID string)
+}
+
 // MapSeenStore is an in-memory SeenStore for tests/dev.
 type MapSeenStore struct{ seen map[string]bool }
 
 func NewMapSeenStore() *MapSeenStore { return &MapSeenStore{seen: map[string]bool{}} }
+
+func (m *MapSeenStore) Forget(id string) { delete(m.seen, id) }
 
 func (m *MapSeenStore) SeenAndMark(id string) bool {
 	if m.seen[id] {
@@ -123,6 +132,14 @@ func (r *Receiver) Verify(signatureHeader string, body []byte) (*Event, error) {
 		return nil, fmt.Errorf("partnerbridge: event without tenant is unroutable")
 	}
 	return &ev, nil
+}
+
+// Forget un-marks an event that was accepted but not processed (CE
+// answered 4xx/5xx), so its redelivery is handled rather than acked.
+func (r *Receiver) Forget(eventID string) {
+	if f, ok := r.seen.(SeenForgetter); ok && eventID != "" {
+		f.Forget(eventID)
+	}
 }
 
 // Accept verifies + dedupes. Returns ErrDuplicate for replays — the

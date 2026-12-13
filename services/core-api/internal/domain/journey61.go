@@ -33,7 +33,7 @@ type LegInput struct {
 	Origin       string    `json:"origin,omitempty"`
 	Destination  string    `json:"destination,omitempty"`
 	SchedStart   time.Time `json:"sched_start"`
-	SchedEnd     time.Time `json:"sched_end,omitempty"`
+	SchedEnd     time.Time `json:"sched_end,omitzero"`
 	BookingID    string    `json:"booking_id,omitempty"`
 	LinkedLegID  string    `json:"linked_leg_id,omitempty"`
 }

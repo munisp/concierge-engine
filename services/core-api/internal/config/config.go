@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -57,6 +58,10 @@ type Config struct {
 	// Phase AD/AE: LiveryOS event subscription. Empty = seam unwired, the
 	// /webhooks/liveryos route is absent (fail closed by omission).
 	LiveryOSWebhookSecret string // CE_LIVERYOS_WEBHOOK_SECRET
+	// LiveryOS tenant label -> CE business id, for events not tied to a
+	// farmed-in booking (fleet leads, incidents on LiveryOS-own rides).
+	// CE_LIVERYOS_TENANT_MAP="lagos_vip:<uuid>,lisboa_prime:<uuid>".
+	LiveryOSTenantMap map[string]string
 	// Phase AG: farm-in partner edge (demand side). All three or none;
 	// empty URL = svc.FarmIn nil and the routes answer 503 honestly.
 	LiveryOSPartnerURL string // CE_LIVERYOS_PARTNER_URL (https only)
@@ -125,6 +130,7 @@ func Load() Config {
 		MusicURL:                   getenv("CE_MUSIC_ADAPTER_URL", ""),
 		MusicKey:                   getenv("CE_MUSIC_API_KEY", ""),
 		LiveryOSWebhookSecret:      getenv("CE_LIVERYOS_WEBHOOK_SECRET", ""),
+		LiveryOSTenantMap:          parseTenantMap(getenv("CE_LIVERYOS_TENANT_MAP", "")),
 		LiveryOSPartnerURL:         getenv("CE_LIVERYOS_PARTNER_URL", ""),
 		LiveryOSPartnerKey:         getenv("CE_LIVERYOS_PARTNER_KEY", ""),
 		LiveryOSMarket:             getenv("CE_LIVERYOS_MARKET", "PT"),
@@ -167,4 +173,16 @@ func getenvFloat(k string, def float64) float64 {
 		}
 	}
 	return def
+}
+
+// parseTenantMap reads "label:id,label:id"; malformed pairs are dropped.
+func parseTenantMap(v string) map[string]string {
+	out := map[string]string{}
+	for _, pair := range strings.Split(v, ",") {
+		label, id, ok := strings.Cut(strings.TrimSpace(pair), ":")
+		if ok && strings.TrimSpace(label) != "" && strings.TrimSpace(id) != "" {
+			out[strings.TrimSpace(label)] = strings.TrimSpace(id)
+		}
+	}
+	return out
 }

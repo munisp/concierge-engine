@@ -29,6 +29,13 @@ func NewPostgresSeenStore(db *sql.DB) (*PostgresSeenStore, error) {
 	return &PostgresSeenStore{db: db, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
+// Forget deletes the mark (best effort: on a db error the redelivery is
+// acked as a duplicate, the pre-existing behaviour).
+func (s *PostgresSeenStore) Forget(eventID string) {
+	_, _ = s.db.ExecContext(context.Background(),
+		`DELETE FROM liveryos_seen_events WHERE event_id = $1`, eventID)
+}
+
 // SeenAndMark inserts; a conflict means the id was already seen.
 func (s *PostgresSeenStore) SeenAndMark(eventID string) bool {
 	res, err := s.db.ExecContext(context.Background(),

@@ -157,9 +157,8 @@ export default function Sequences() {
 
   return (
     <div>
-      <h2>
-        Campaign Builder <span className="muted">— visual editor for drip sequences</span>
-      </h2>
+      <h1>Campaigns</h1>
+      <p className="lede">Build drip sequences on a visual canvas.</p>
       <p className="muted">
         Node counters are read live from the sends ledger — the same records the hourly sweep acts on.
         A gated step waits for a real open, click or reply; on timeout it halts visibly, never silently.

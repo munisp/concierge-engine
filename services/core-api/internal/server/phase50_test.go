@@ -36,6 +36,17 @@ func TestSecurityHeaders50(t *testing.T) {
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'self'") {
 		t.Fatalf("default responses must deny foreign framing, CSP %q", csp)
 	}
+	// Stock photos, videos and Google Fonts load; scripts stay on this origin.
+	csp := resp.Header.Get("Content-Security-Policy")
+	for _, want := range []string{"img-src 'self' data: https:", "media-src 'self' https:",
+		"https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com", "script-src 'self' 'sha256-"} {
+		if !strings.Contains(csp, want) {
+			t.Fatalf("CSP %q missing %q", csp, want)
+		}
+	}
+	if strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
+		t.Fatalf("CSP must not allow every inline script: %q", csp)
+	}
 
 	// The embed widget is designed to be iframed onto tenant sites — framing
 	// headers must NOT be sent there.

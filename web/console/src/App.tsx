@@ -1,4 +1,7 @@
-import { Link, Navigate, Route, Routes } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { api, getTenantId, setTenantId } from "./api";
+import { getSession, signOut } from "./auth";
 import Admin from "./pages/Admin";
 import Aging from "./pages/Aging";
 import Capture from "./pages/Capture";
@@ -25,64 +28,195 @@ import Onboarding from "./pages/Onboarding";
 import Track from "./pages/Track";
 import Kyc from "./pages/Kyc";
 
-export default function App() {
+type NavItem = { to: string; label: string; adminOnly?: boolean };
+const NAV: { group: string; items: NavItem[] }[] = [
+  { group: "Bookings", items: [
+    { to: "/capture", label: "New booking" },
+    { to: "/console", label: "Concierge desk" },
+    { to: "/dispatch", label: "Dispatch board" },
+    { to: "/cases", label: "Cases" },
+    { to: "/kyc", label: "KYC checks" },
+  ] },
+  { group: "Money & service", items: [
+    { to: "/receipts", label: "Receipts & SLA" },
+    { to: "/aging", label: "Aging" },
+    { to: "/geo", label: "Geo" },
+  ] },
+  { group: "Clients & growth", items: [
+    { to: "/clients", label: "Clients" },
+    { to: "/leads", label: "Leads" },
+    { to: "/sequences", label: "Campaigns" },
+    { to: "/referrals", label: "Referrals" },
+    { to: "/corporate", label: "Corporate" },
+    { to: "/growth", label: "Growth" },
+    { to: "/insights", label: "Insights" },
+  ] },
+  { group: "Supply", items: [
+    { to: "/partners", label: "Partners" },
+    { to: "/catalog", label: "Catalog" },
+  ] },
+  { group: "Business", items: [
+    { to: "/studio", label: "Site Studio" },
+    { to: "/integrations", label: "Integrations" },
+    { to: "/onboarding", label: "Setup" },
+    { to: "/settings", label: "Settings" },
+    { to: "/admin", label: "Admin" },
+  ] },
+];
+const LABELS: Record<string, string> = Object.fromEntries(NAV.flatMap((g) => g.items.map((i) => [i.to, i.label])));
+const GROUP_OF: Record<string, string> = Object.fromEntries(NAV.flatMap((g) => g.items.map((i) => [i.to, g.group])));
+
+function Mark() {
   return (
-    <div className="shell">
-      <nav className="nav">
-        <span className="brand">Concierge Engine</span>
-        <Link to="/capture">Book</Link>
-        <Link to="/catalog">Catalog</Link>
-        <Link to="/console">Concierge console</Link>
-        <Link to="/cases">Cases</Link>
-        <Link to="/kyc">KYC</Link>
-        <Link to="/dispatch">Dispatch board</Link>
-        <Link to="/partners">Partners</Link>
-        <Link to="/aging">Aging</Link>
-        <Link to="/geo">Geo</Link>
-        <Link to="/receipts">Receipts &amp; SLA</Link>
-        <Link to="/growth">Growth</Link>
-        <Link to="/sequences">Campaigns</Link>
-        <Link to="/leads">Leads</Link>
-        <Link to="/insights">Insights</Link>
-        <Link to="/studio">Site Studio</Link>
-        <Link to="/clients">Clients</Link>
-        <Link to="/referrals">Referrals</Link>
-        <Link to="/corporate">Corporate</Link>
-        <Link to="/integrations">Integrations</Link>
-        <Link to="/admin">Admin</Link>
-        <Link to="/onboarding">Setup</Link>
-        <Link to="/settings">Settings</Link>
+    <svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+      <rect width="64" height="64" rx="14" fill="#0e1116" />
+      <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#8a6d3b" strokeWidth="1.5" />
+      <path d="M16 44h32" stroke="#c9a96a" strokeWidth="3" strokeLinecap="round" />
+      <path d="M19 40a13 13 0 0 1 26 0z" fill="#c9a96a" />
+      <circle cx="32" cy="23.5" r="2.6" fill="#c9a96a" />
+    </svg>
+  );
+}
+
+function initials(name: string) {
+  return name.split(/[\s.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+}
+
+// Who is signed in, which business they work in, and sign-out. Platform
+// admins pick the business here (from /v1/platform/tenants).
+function SessionBar() {
+  const session = getSession();
+  const [tenants, setTenants] = useState<{ id: string; name: string }[]>([]);
+  const current = getTenantId();
+  useEffect(() => {
+    if (!session?.isPlatformAdmin) return;
+    api.get<{ id: string; name: string }[]>("/v1/platform/tenants").then(setTenants).catch(() => setTenants([]));
+  }, []);
+  if (!session) return null;
+  return (
+    <div className="session">
+      {session.isPlatformAdmin ? (
+        <label className="business-pick">
+          <span className="sr-only">Business</span>
+          <select
+            aria-label="Business"
+            value={current}
+            onChange={(e) => {
+              setTenantId(e.target.value);
+              window.location.reload();
+            }}
+          >
+            <option value="">Choose a business…</option>
+            {tenants.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <span className="business-name">{session.orgName || "Your business"}</span>
+      )}
+      <span className="who-am-i">
+        <span className="avatar" aria-hidden="true">{initials(session.name)}</span>
+        <span className="who-text">
+          <span className="who-name">{session.name}</span>
+          <span className="who-role">{session.role.replace("-", " ")}</span>
+        </span>
+      </span>
+      <button className="secondary small" onClick={signOut}>Sign out</button>
+    </div>
+  );
+}
+
+function Sidebar({ onNavigate }: { onNavigate: () => void }) {
+  const session = getSession();
+  return (
+    <aside className="sidebar">
+      <div className="side-brand">
+        <Mark />
+        <span>Concierge<small>Engine</small></span>
+      </div>
+      <nav className="side-nav" aria-label="Main">
+        {NAV.map((g) => (
+          <div className="side-group" key={g.group}>
+            <div className="side-group-label">{g.group}</div>
+            {g.items
+              .filter((i) => !i.adminOnly || !session || session.isPlatformAdmin)
+              .map((i) => (
+                <NavLink key={i.to} to={i.to} onClick={onNavigate} className={({ isActive }) => (isActive ? "active" : "")}>
+                  {i.label}
+                </NavLink>
+              ))}
+          </div>
+        ))}
       </nav>
-      <main>
-        <Routes>
-          <Route path="/" element={<Navigate to="/capture" replace />} />
-          <Route path="/capture" element={<Capture />} />
-          <Route path="/catalog" element={<Catalog />} />
-          <Route path="/console" element={<Console />} />
-          <Route path="/cases" element={<Cases />} />
-          <Route path="/kyc" element={<Kyc />} />
-          <Route path="/dispatch" element={<Dispatch />} />
-          <Route path="/partners" element={<Partners />} />
-          <Route path="/aging" element={<Aging />} />
-          <Route path="/geo" element={<Geo />} />
-          <Route path="/receipts" element={<Receipts />} />
-          <Route path="/growth" element={<Growth />} />
-          <Route path="/sequences" element={<Sequences />} />
-          <Route path="/leads" element={<Leads />} />
-          <Route path="/insights" element={<Insights />} />
-          <Route path="/studio" element={<Studio />} />
-          <Route path="/clients" element={<Clients />} />
-          <Route path="/referrals" element={<Referrals />} />
-          <Route path="/corporate" element={<Corporate />} />
-          <Route path="/integrations" element={<Integrations />} />
-          <Route path="/admin" element={<Admin />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/onboarding" element={<Onboarding />} />
-          <Route path="/chauffeur" element={<Chauffeur />} />
-          <Route path="/track" element={<Track />} />
-          <Route path="/partner" element={<PartnerPortal />} />
-        </Routes>
-      </main>
+    </aside>
+  );
+}
+
+function PublicPage({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="public-shell">
+      <header className="public-head"><Mark /><span>Concierge</span></header>
+      <main className="public-main">{children}</main>
+    </div>
+  );
+}
+
+export default function App() {
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [location.pathname]);
+
+  if (location.pathname === "/track" || location.pathname.startsWith("/track/")) return <PublicPage><Track /></PublicPage>;
+  if (location.pathname === "/chauffeur" || location.pathname.startsWith("/chauffeur/")) return <PublicPage><Chauffeur /></PublicPage>;
+  if (location.pathname === "/partner" || location.pathname.startsWith("/partner/")) return <PublicPage><PartnerPortal /></PublicPage>;
+
+  const label = LABELS[location.pathname] ?? "";
+  const group = GROUP_OF[location.pathname] ?? "";
+  return (
+    <div className={"shell" + (menuOpen ? " menu-open" : "")}>
+      <Sidebar onNavigate={() => setMenuOpen(false)} />
+      <div className="scrim" onClick={() => setMenuOpen(false)} />
+      <div className="workspace">
+        <header className="topbar">
+          <button className="menu-btn" aria-label="Open menu" onClick={() => setMenuOpen((o) => !o)}>
+            <span /><span /><span />
+          </button>
+          <div className="crumbs">
+            {group && <span className="crumb-group">{group}</span>}
+            {label && <span className="crumb-page">{label}</span>}
+          </div>
+          <SessionBar />
+        </header>
+        <main className="page">
+          <Routes>
+            <Route path="/" element={<Navigate to="/capture" replace />} />
+            <Route path="/capture" element={<Capture />} />
+            <Route path="/catalog" element={<Catalog />} />
+            <Route path="/console" element={<Console />} />
+            <Route path="/cases" element={<Cases />} />
+            <Route path="/kyc" element={<Kyc />} />
+            <Route path="/dispatch" element={<Dispatch />} />
+            <Route path="/partners" element={<Partners />} />
+            <Route path="/aging" element={<Aging />} />
+            <Route path="/geo" element={<Geo />} />
+            <Route path="/receipts" element={<Receipts />} />
+            <Route path="/growth" element={<Growth />} />
+            <Route path="/sequences" element={<Sequences />} />
+            <Route path="/leads" element={<Leads />} />
+            <Route path="/insights" element={<Insights />} />
+            <Route path="/studio" element={<Studio />} />
+            <Route path="/clients" element={<Clients />} />
+            <Route path="/referrals" element={<Referrals />} />
+            <Route path="/corporate" element={<Corporate />} />
+            <Route path="/integrations" element={<Integrations />} />
+            <Route path="/admin" element={<Admin />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/onboarding" element={<Onboarding />} />
+            <Route path="*" element={<Navigate to="/capture" replace />} />
+          </Routes>
+        </main>
+      </div>
     </div>
   );
 }

@@ -448,8 +448,8 @@ export default function Growth() {
             Day {cohort.days_elapsed} of {cohort.goal_days} · pacing expects{" "}
             {cohort.pacing_expected} · projection <strong>{cohort.projection}</strong>{" "}
             {cohort.on_track
-              ? <span className="badge">ON TRACK</span>
-              : <span className="badge" style={{ background: "#c0392b" }}>BEHIND</span>}
+              ? <span className="badge badge-good">On track</span>
+              : <span className="badge badge-bad">Behind</span>}
           </p>
           <div style={{ background: "#e5e5e5", borderRadius: 6, height: 14, overflow: "hidden" }}>
             <div style={{

@@ -164,10 +164,27 @@ fn checked_transfer_id(id_hex: &str) -> Result<u128, LedgerError> {
 
 pub struct TigerBeetleLedger {
     client: tb::Client,
+    /// Mixed into every account and transfer id so several apps (or
+    /// environments) can share one TigerBeetle cluster without id clashes.
+    /// Empty = ids exactly as before.
+    namespace: String,
+}
+
+/// Prefix `s` with the namespace, or return it unchanged when there is none.
+pub fn namespaced(namespace: &str, s: &str) -> String {
+    if namespace.is_empty() {
+        s.to_string()
+    } else {
+        format!("{namespace}:{s}")
+    }
 }
 
 impl TigerBeetleLedger {
-    pub async fn connect(cluster: u128, addresses: &str) -> Result<Self, LedgerError> {
+    pub async fn connect(
+        cluster: u128,
+        addresses: &str,
+        namespace: &str,
+    ) -> Result<Self, LedgerError> {
         let client = tb::Client::new(cluster, addresses.as_bytes())
             .map_err(|e| LedgerError::Backend(format!("client init: {e}")))?;
         // Prove connectivity AT connect time — a lazy client that only
@@ -176,7 +193,10 @@ impl TigerBeetleLedger {
         // never hang the process (tests and CI run without a cluster).
         let handshake = client.lookup_accounts(vec![1u128]);
         match tokio::time::timeout(std::time::Duration::from_secs(3), handshake).await {
-            Ok(Ok(_)) => Ok(Self { client }),
+            Ok(Ok(_)) => Ok(Self {
+                client,
+                namespace: namespace.to_string(),
+            }),
             Ok(Err(e)) => Err(LedgerError::Backend(format!("handshake: {e}"))),
             Err(_) => Err(LedgerError::Backend(
                 "handshake timed out after 3s — replica unreachable".into(),
@@ -221,10 +241,11 @@ impl Ledger for TigerBeetleLedger {
             ));
         }
         let ledger = ledger_id(&p.currency)?;
-        let transfer_id = deterministic_id(&p.idempotency_key);
+        let transfer_id = deterministic_id(&namespaced(&self.namespace, &p.idempotency_key));
         let id = checked_transfer_id(&transfer_id)?;
-        let debit = account_id_u128(&p.tenant_id, p.debit_code, &p.currency);
-        let credit = account_id_u128(&p.tenant_id, p.credit_code, &p.currency);
+        let tenant = namespaced(&self.namespace, &p.tenant_id);
+        let debit = account_id_u128(&tenant, p.debit_code, &p.currency);
+        let credit = account_id_u128(&tenant, p.credit_code, &p.currency);
         self.ensure_account(debit, p.debit_code, ledger).await?;
         self.ensure_account(credit, p.credit_code, ledger).await?;
         let transfer = tb::Transfer::new(id)
@@ -264,7 +285,7 @@ impl Ledger for TigerBeetleLedger {
         code: LedgerCode,
         currency: &str,
     ) -> Result<i64, LedgerError> {
-        let account_id = account_id_u128(tenant_id, code, currency);
+        let account_id = account_id_u128(&namespaced(&self.namespace, tenant_id), code, currency);
         let accounts = self
             .client
             .lookup_accounts(vec![account_id])
@@ -347,7 +368,7 @@ mod tests {
         // Integration-gated: needs a TigerBeetle replica at 127.0.0.1:3000
         // (compose service). Without one, the test skips — CI unit runs
         // must not pretend a cluster exists.
-        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000", "").await else {
             eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
             return;
         };
@@ -360,7 +381,7 @@ mod tests {
 
     #[tokio::test]
     async fn tigerbeetle_balance_is_deterministic() {
-        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000", "").await else {
             eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
             return;
         };
@@ -373,6 +394,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(a, b, "balance query must be deterministic");
+    }
+
+    #[test]
+    fn namespace_separates_ids_and_empty_keeps_them() {
+        assert_eq!(namespaced("", "taylor"), "taylor");
+        assert_eq!(namespaced("ce-dev", "taylor"), "ce-dev:taylor");
+        let plain = account_id_u128("taylor", LedgerCode::TenantRevenue, "EUR");
+        let spaced = account_id_u128(
+            &namespaced("ce-dev", "taylor"),
+            LedgerCode::TenantRevenue,
+            "EUR",
+        );
+        assert_ne!(
+            plain, spaced,
+            "namespaced accounts must not collide with plain ones"
+        );
+        assert_ne!(
+            deterministic_id("booking-42:capture"),
+            deterministic_id(&namespaced("ce-dev", "booking-42:capture"))
+        );
     }
 
     #[test]
@@ -397,7 +438,7 @@ mod tests {
         // Integration-gated: proves the money contract against a real
         // replica — first post lands, retry with the SAME idempotency key
         // returns duplicate instead of double-posting.
-        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000", "").await else {
             eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
             return;
         };
@@ -436,7 +477,7 @@ mod tests {
 
     #[tokio::test]
     async fn tigerbeetle_post_refuses_unknown_currency() {
-        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000").await else {
+        let Ok(tb) = TigerBeetleLedger::connect(0, "127.0.0.1:3000", "").await else {
             eprintln!("skipping: no TigerBeetle replica at 127.0.0.1:3000");
             return;
         };

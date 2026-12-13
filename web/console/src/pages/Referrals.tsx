@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import Stats from "../components/Stats";
 import { api } from "../api";
 
 // Referral network (Phase 3): cross-tenant demand handoffs with commission
@@ -86,15 +87,17 @@ export default function Referrals() {
       <h1>Referral network</h1>
       {error && <p className="error">{error}</p>}
       {metrics && (
-        <p className="kpis">
-          Offered {metrics.offered} · Accepted {metrics.accepted} · Settled {metrics.settled} ·
-          Accept rate {(metrics.accept_rate * 100).toFixed(0)}% ·
-          Earned €{(metrics.commission_earned_minor / 100).toFixed(2)} ·
-          Paid €{(metrics.commission_paid_minor / 100).toFixed(2)}
-        </p>
+        <Stats items={[
+          { label: "Offered", value: metrics.offered },
+          { label: "Accepted", value: metrics.accepted },
+          { label: "Settled", value: metrics.settled },
+          { label: "Accept rate", value: `${(metrics.accept_rate * 100).toFixed(0)}%` },
+          { label: "Commission earned", value: `€${(metrics.commission_earned_minor / 100).toFixed(2)}` },
+          { label: "Commission paid", value: `€${(metrics.commission_paid_minor / 100).toFixed(2)}` },
+        ]} />
       )}
 
-      <section>
+      <section className="card">
         <h2>Offer a referral</h2>
         <div className="form-row">
           <input placeholder="receiving tenant id" value={receiver} onChange={(e) => setReceiver(e.target.value)} />

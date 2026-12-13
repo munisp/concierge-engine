@@ -93,6 +93,9 @@ func (svc *ApiKeyService) AuthenticateTenant(ctx context.Context, header string)
 		return "", nil, "", httpx.ErrForbidden
 	}
 	secret := strings.TrimPrefix(header, "Bearer ")
+	if len(secret) < 12 { // shorter than the lookup prefix: never a real key
+		return "", nil, "", httpx.ErrForbidden
+	}
 	k, err := svc.s.Store.ApiKeys().GetByPrefix(ctx, secret[:12])
 	if err != nil {
 		return "", nil, "", httpx.ErrForbidden

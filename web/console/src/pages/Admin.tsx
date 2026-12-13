@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, getTenantId, setTenantId } from "../api";
 import type { Tenant } from "../types";
+import { getSession } from "../auth";
 
 // Tenant admin v0 (M8): brand, pricing rules, SLAs, autonomy dial.
 // The autonomy dial rises only on eval evidence (AI spec 7) — enforced by the API.
@@ -36,13 +37,13 @@ export default function Admin() {
   return (
     <div>
       <h1>Tenant admin</h1>
-      <div className="card">
+      {(!getSession() || getSession()!.isPlatformAdmin) && <div className="card">
         <label>Tenant ID</label>
         <input value={tenantId} onChange={(e) => setTenantIdState(e.target.value)}
           placeholder="paste tenant UUID" />
         <p />
         <button onClick={saveTenantId}>Use this tenant</button>
-      </div>
+      </div>}
 
       {tenant && (
         <>

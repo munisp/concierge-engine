@@ -1,4 +1,5 @@
 // API-first: everything the UI does is an API call (Master Spec section 1).
+import { authHeaders, getSession, signInAgain } from "./auth";
 
 const TENANT_KEY = "ce_tenant_id";
 
@@ -6,7 +7,12 @@ export function getTenantId(): string {
   return localStorage.getItem(TENANT_KEY) ?? "";
 }
 
-export function setTenantId(id: string): void {
+/** Choose the business the console works in. A signed-in business user is
+ *  fixed to their own (force is used once, at sign-in); only the
+ *  platform-admin role may switch. */
+export function setTenantId(id: string, force = false): void {
+  const session = getSession();
+  if (!force && session && !session.isPlatformAdmin) return;
   localStorage.setItem(TENANT_KEY, id);
 }
 
@@ -14,11 +20,15 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const resp = await fetch(path, {
     method,
     headers: {
+      ...(await authHeaders()),
       "Content-Type": "application/json",
+      // Used only for in-cluster calls and the platform-admin role; a signed-in
+      // business user's business always comes from their token.
       "X-Tenant-ID": getTenantId(),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (resp.status === 401) signInAgain();
   if (!resp.ok) {
     const text = await resp.text();
     throw new Error(`${resp.status}: ${text.slice(0, 300)}`);
@@ -35,11 +45,67 @@ export const api = {
   del: (path: string) => call<void>("DELETE", path),
 };
 
-export function dispatchStream(tenantId: string): EventSource {
-  // SSE hub — dispatch board live feed (events: assignment, trip_status, geostamp).
-  // EventSource cannot set headers: the tenant rides in the query and the
-  // authenticated gateway turns it into X-Tenant-ID for this path only.
-  const url = `/v1/dispatch/stream?tenant=${encodeURIComponent(tenantId)}`;
-  const es = new EventSource(url);
-  return es;
+/** What dispatchStream returns: the part of EventSource the console uses. */
+export type DispatchStream = {
+  addEventListener(type: string, fn: (e: MessageEvent) => void): void;
+  close(): void;
+};
+
+/** Dispatch board live feed (server-sent events: assignment, trip_status,
+ *  geostamp). Read with fetch rather than EventSource so the sign-in token
+ *  goes in a header, not the URL. Reconnects after 3 s like EventSource. */
+export function dispatchStream(tenantId: string): DispatchStream {
+  const listeners = new Map<string, Set<(e: MessageEvent) => void>>();
+  const stop = new AbortController();
+
+  const emit = (block: string) => {
+    let type = "message";
+    const data: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) type = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    }
+    if (data.length === 0) return;
+    const ev = new MessageEvent(type, { data: data.join("\n") });
+    listeners.get(type)?.forEach((fn) => fn(ev));
+  };
+
+  (async () => {
+    while (!stop.signal.aborted) {
+      try {
+        const resp = await fetch("/v1/dispatch/stream", {
+          headers: { ...(await authHeaders()), "X-Tenant-ID": tenantId, Accept: "text/event-stream" },
+          signal: stop.signal,
+        });
+        if (resp.status === 401) signInAgain();
+        if (resp.ok && resp.body) {
+          const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
+          let buf = "";
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += value.replace(/\r\n/g, "\n");
+            let cut: number;
+            while ((cut = buf.indexOf("\n\n")) >= 0) {
+              emit(buf.slice(0, cut));
+              buf = buf.slice(cut + 2);
+            }
+          }
+        }
+      } catch {
+        if (stop.signal.aborted) return;
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  })();
+
+  return {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type)!.add(fn);
+    },
+    close() {
+      stop.abort();
+    },
+  };
 }

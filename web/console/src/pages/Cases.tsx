@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import Stats from "../components/Stats";
 
 // Cases (Phase 4): next-generation case management on top of the CRM —
 // owner, priority, SLA clock, tasks, timeline, and AI assist with engine
@@ -208,25 +209,26 @@ export default function Cases() {
       <h1>Cases</h1>
       {error && <p className="error">{error}</p>}
       {metrics && (
-        <p className="kpis">
-          Open {metrics.open + metrics.triaged + metrics.in_progress + metrics.waiting} ·
-          Resolved {metrics.resolved} · Closed {metrics.closed} ·
-          SLA breached {metrics.sla_breached} ·
-          Avg resolution {metrics.avg_resolution_hours.toFixed(1)}h ·
-          AI triage {(metrics.ai_triage_share * 100).toFixed(0)}% ·
-          Channel intake {metrics.channel_intake}
-        </p>
+        <Stats items={[
+          { label: "Open", value: metrics.open + metrics.triaged + metrics.in_progress + metrics.waiting },
+          { label: "SLA breached", value: metrics.sla_breached, tone: metrics.sla_breached > 0 ? "bad" : undefined },
+          { label: "Resolved", value: metrics.resolved },
+          { label: "Closed", value: metrics.closed },
+          { label: "Avg resolution", value: `${metrics.avg_resolution_hours.toFixed(1)}h` },
+          { label: "AI triaged", value: `${(metrics.ai_triage_share * 100).toFixed(0)}%` },
+          { label: "From channels", value: metrics.channel_intake },
+        ]} />
       )}
       {metrics && (
-        <p className="kpis">
-          Priority{" "}
-          {["P1", "P2", "P3", "P4"].map((p) => `${p}:${metrics.by_priority[p] ?? 0}`).join(" ")} ·
-          Kind{" "}
-          {Object.entries(metrics.by_kind).map(([k, n]) => `${k}:${n}`).join(" ")}
+        <p className="breakdown">
+          <span className="muted">Priority</span>
+          {["P1", "P2", "P3", "P4"].map((p) => <span key={p} className="badge">{p} · {metrics.by_priority[p] ?? 0}</span>)}
+          <span className="muted">Kind</span>
+          {Object.entries(metrics.by_kind).map(([k, n]) => <span key={k} className="badge">{k} · {n}</span>)}
         </p>
       )}
 
-      <section>
+      <section className="card">
         <h2>Open a case</h2>
         <div className="form-row">
           <input placeholder="title" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -253,12 +255,12 @@ export default function Cases() {
           <tbody>
             {cases.map((c) => (
               <tr key={c.id} onClick={() => void open(c)} className="clickable">
-                <td>{c.escalated ? "SLA! " : ""}{c.title}</td>
+                <td>{c.escalated && <span className="badge badge-bad" title="Escalated: SLA at risk">Escalated</span>} {c.title}</td>
                 <td>{c.kind}</td>
-                <td>{c.priority}</td>
-                <td>{c.state}</td>
-                <td className={overdue(c) ? "error" : ""}>
-                  {overdue(c) ? "OVERDUE" : new Date(c.sla_due_at).toLocaleString()}
+                <td><span className={"badge prio-" + c.priority}>{c.priority}</span></td>
+                <td><span className={"badge state-" + c.state}>{c.state.replace(/_/g, " ").toLowerCase()}</span></td>
+                <td>
+                  {overdue(c) ? <span className="badge badge-bad">Overdue</span> : new Date(c.sla_due_at).toLocaleString()}
                 </td>
                 <td><code>{c.triage_engine}</code></td>
               </tr>

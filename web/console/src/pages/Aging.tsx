@@ -66,7 +66,7 @@ export default function Aging() {
   if (error && !report) {
     return (
       <section>
-        <h2>Receivables aging</h2>
+        <h1>Receivables aging</h1>
         <p className="error">{error}</p>
       </section>
     );
@@ -88,8 +88,8 @@ export default function Aging() {
 
   return (
     <section>
-      <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-        <h2>Receivables aging</h2>
+      <div className="page-head">
+        <h1>Receivables aging</h1>
         <span className="row" style={{ gap: 8, alignItems: "center" }}>
           {receipt && (
             <span className="muted">

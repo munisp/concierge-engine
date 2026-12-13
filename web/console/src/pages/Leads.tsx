@@ -230,7 +230,7 @@ export default function Leads() {
 
   return (
     <section>
-      <h2>Leads</h2>
+      <h1>Leads</h1>
       {error && <p className="error">{error}</p>}
 
       {pipeline && (

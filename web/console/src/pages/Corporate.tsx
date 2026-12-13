@@ -80,7 +80,7 @@ export default function Corporate() {
 
   return (
     <section>
-      <h2>Corporate accounts</h2>
+      <h1>Corporate accounts</h1>
       {error && <p className="error">{error}</p>}
       <div className="card">
         <h3>New account</h3>

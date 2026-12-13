@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
+import Stats from "../components/Stats";
 import { api } from "../api";
 
 // Partner network (Phase 2): directory, vetting, fill-rate KPI.
@@ -120,14 +121,14 @@ export default function Partners() {
 
   return (
     <section>
-      <h2>Partner network</h2>
+      <h1>Partner network</h1>
       {metrics && (
-        <div className="card row" style={{ gap: 24 }}>
-          <span>Fill rate: <strong>{(metrics.fill_rate * 100).toFixed(0)}%</strong></span>
-          <span>Partner assignments: {metrics.partner_assignments}/{metrics.total_assignments}</span>
-          <span>Vetted: {metrics.vetted_partners}</span>
-          <span>Avg quality: {metrics.avg_quality_score.toFixed(2)}</span>
-        </div>
+        <Stats items={[
+          { label: "Fill rate", value: `${(metrics.fill_rate * 100).toFixed(0)}%` },
+          { label: "Partner assignments", value: `${metrics.partner_assignments}/${metrics.total_assignments}` },
+          { label: "Vetted partners", value: metrics.vetted_partners },
+          { label: "Avg quality", value: metrics.avg_quality_score.toFixed(2) },
+        ]} />
       )}
       {error && <p className="error">{error}</p>}
       <div className="card">

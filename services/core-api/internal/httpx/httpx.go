@@ -4,8 +4,12 @@ package httpx
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"reflect"
+	"strings"
 )
 
 type ErrorEnvelope struct {
@@ -20,6 +24,9 @@ var (
 	ErrConflict   = errors.New("conflict")
 	ErrValidation = errors.New("validation")
 	ErrForbidden  = errors.New("forbidden")
+	// ErrBadRequest: the request body could not be read as the JSON the
+	// endpoint expects (malformed, empty, wrong type, unknown field).
+	ErrBadRequest = errors.New("bad request")
 )
 
 func WriteJSON(w http.ResponseWriter, status int, v any) {
@@ -45,9 +52,16 @@ func WriteError(w http.ResponseWriter, err error) {
 		status, code = http.StatusUnprocessableEntity, "validation"
 	case errors.Is(err, ErrForbidden):
 		status, code = http.StatusForbidden, "forbidden"
+	case errors.Is(err, ErrBadRequest):
+		status, code = http.StatusBadRequest, "bad_request"
 	}
 	env.Error.Code = code
 	env.Error.Message = err.Error()
+	if status == http.StatusInternalServerError {
+		// Never hand database or driver text to the caller; it stays in the log.
+		log.Printf("internal error: %v", err)
+		env.Error.Message = "internal error"
+	}
 	WriteJSON(w, status, env)
 }
 
@@ -55,7 +69,31 @@ func Decode(r *http.Request, v any) error {
 	defer r.Body.Close()
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	return dec.Decode(v)
+	return decodeError(dec.Decode(v))
+}
+
+// decodeError turns a JSON decoding failure into ErrBadRequest with a message
+// a caller can act on, so a bad body is a 400 and never a 500.
+func decodeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var syn *json.SyntaxError
+	var typ *json.UnmarshalTypeError
+	switch {
+	case errors.Is(err, io.EOF):
+		return fmt.Errorf("%w: request body is empty", ErrBadRequest)
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.As(err, &syn):
+		return fmt.Errorf("%w: request body is not valid JSON", ErrBadRequest)
+	case errors.As(err, &typ):
+		if typ.Field != "" {
+			return fmt.Errorf("%w: field %q must be a %s", ErrBadRequest, typ.Field, typ.Type.String())
+		}
+		return fmt.Errorf("%w: request body has the wrong shape", ErrBadRequest)
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		return fmt.Errorf("%w: %s", ErrBadRequest, strings.TrimPrefix(err.Error(), "json: "))
+	}
+	return fmt.Errorf("%w: request body could not be read", ErrBadRequest)
 }
 
 // emptyLists returns v with every nil slice (other than []byte, which JSON

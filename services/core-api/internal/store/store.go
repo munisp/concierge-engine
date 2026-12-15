@@ -86,6 +86,9 @@ type BookingStore interface {
 	SetSource(ctx context.Context, tenantID, id, kind, partnerID string) error
 	// ForClient: bookings on the client's requests, newest first (Phase 15).
 	ForClient(ctx context.Context, tenantID, clientID string, limit int) ([]model.Booking, error)
+	// ForRequest: the request's CONFIRMED booking, or ErrNotFound. Create
+	// refuses a second CONFIRMED booking for one request (ErrConflict).
+	ForRequest(ctx context.Context, tenantID, requestID string) (*model.Booking, error)
 }
 
 type DispatchStore interface {
@@ -348,7 +351,18 @@ type FolioStore interface {
 	Get(ctx context.Context, tenantID, id string) (*model.Folio, error)
 	// Update writes state transitions (issue/settle), the frozen total,
 	// the Phase 67 reminders ledger, and the Phase 70 payments ledger.
+	// It overwrites the whole row: domain code changes folios through
+	// Mutate / Append* instead, so two writers never undo each other.
 	Update(ctx context.Context, f *model.Folio) error
+	// Mutate loads the folio under a row lock, lets fn change it (fn may
+	// post to the ledger), then saves it — all as one step. Concurrent
+	// callers on the same folio run one after the other, each seeing the
+	// previous one's result. An error from fn saves nothing.
+	Mutate(ctx context.Context, tenantID, id string, fn func(f *model.Folio) error) (*model.Folio, error)
+	// AppendReminder / AppendDelivery add one entry to the folio's
+	// reminder / delivery log without rewriting the rest of the row.
+	AppendReminder(ctx context.Context, tenantID, id string, r model.FolioReminder) error
+	AppendDelivery(ctx context.Context, tenantID, id string, d model.FolioDelivery) error
 }
 
 type CorporateStore interface {

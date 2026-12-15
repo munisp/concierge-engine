@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import LiveMap, { type LatLng } from "../components/LiveMap";
 
 // Client journey tracking (Phase 25): the passenger's live view of their own
 // trip. The token IS the credential (HMAC-signed, carries tenant+assignment)
@@ -26,6 +27,11 @@ type TrackView = {
   // Phase 62: the rider's mark on this chauffeur (favorite / blocked).
   crew_member_id?: string;
   chauffeur_link?: string;
+  // Live map: where the car is going, how far it still is (straight line),
+  // and the drive time only when a routing engine measured it.
+  pickup_point?: LatLng;
+  distance_km?: number;
+  eta_minutes?: number;
 };
 
 const STEPS = [
@@ -112,10 +118,21 @@ export default function Track() {
   const token = params.get("token") ?? "";
   const [view, setView] = useState<TrackView | null>(null);
   const [error, setError] = useState("");
+  // The car's path while this page is open: each new position the poll
+  // brings is added (the last 60 kept).
+  const [trail, setTrail] = useState<LatLng[]>([]);
 
   const load = useCallback(async () => {
     try {
-      setView(await tokenCall<TrackView>("GET", `/v1/track/${token}`));
+      const v = await tokenCall<TrackView>("GET", `/v1/track/${token}`);
+      setView(v);
+      if (v.position) {
+        const p = { lat: v.position.lat, lng: v.position.lng };
+        setTrail((t) => {
+          const last = t[t.length - 1];
+          return last && last.lat === p.lat && last.lng === p.lng ? t : [...t, p].slice(-60);
+        });
+      }
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "failed to load journey");
@@ -174,21 +191,25 @@ export default function Track() {
           </div>
 
           <div className="card">
-            <h2>Live position</h2>            {view.position ? (
-              <>
-                <p>
-                  {view.position.lat.toFixed(5)}, {view.position.lng.toFixed(5)}{" "}
-                  <span className="muted">({view.position.kind.replaceAll("_", " ").toLowerCase()}, {age(view.position.at)})</span>
-                </p>
-                <p>
-                  <a
-                    href={`https://www.openstreetmap.org/?mlat=${view.position.lat}&mlon=${view.position.lng}#map=16/${view.position.lat}/${view.position.lng}`}
-                    target="_blank" rel="noreferrer"
-                  >
-                    Open in map
-                  </a>
-                </p>
-              </>
+            <h2>{view.status === "ASSIGNED" || view.status === "EN_ROUTE_TO_PICKUP" ? "Your car is on its way" : "Live map"}</h2>
+            {view.position && (view.distance_km !== undefined || view.eta_minutes !== undefined) && (
+              <p className="track-eta">
+                {view.eta_minutes !== undefined
+                  ? <><strong>{Math.max(1, Math.round(view.eta_minutes))} min</strong> away</>
+                  : <><strong>{view.distance_km!.toLocaleString(undefined, { maximumFractionDigits: 1 })} km</strong> from you</>}
+              </p>
+            )}
+            {(view.position || view.pickup_point) && (
+              <LiveMap
+                car={view.position ? { lat: view.position.lat, lng: view.position.lng } : undefined}
+                trail={trail}
+                pickup={view.pickup_point}
+              />
+            )}
+            {view.position ? (
+              <p className="muted">
+                Updated {age(view.position.at)}. This map follows the car by itself.
+              </p>
             ) : (
               <p className="muted">
                 Position pending — your chauffeur hasn't shared a location yet.

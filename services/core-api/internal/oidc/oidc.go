@@ -31,12 +31,12 @@ var (
 
 // Config holds the runtime Keycloak settings.
 type Config struct {
-	IssuerURL      string        // e.g. https://keycloak.example.com/realms/concierge
-	Audience       string        // e.g. core-api
-	JWKSURL        string        // derived: IssuerURL + "/protocol/openid-connect/certs"
-	CacheTTL       time.Duration // default 15m
-	RefreshBefore  time.Duration // refresh JWKS this long before expiry (default 2m)
-	HTTPClient     *http.Client
+	IssuerURL     string        // e.g. https://keycloak.example.com/realms/concierge
+	Audience      string        // e.g. core-api
+	JWKSURL       string        // derived: IssuerURL + "/protocol/openid-connect/certs"
+	CacheTTL      time.Duration // default 15m
+	RefreshBefore time.Duration // refresh JWKS this long before expiry (default 2m)
+	HTTPClient    *http.Client
 }
 
 func (c *Config) withDefaults() Config {
@@ -82,6 +82,9 @@ type Claims struct {
 	OrgName  string // from org_name claim
 	Roles    []string
 	Email    string
+	// PartnerID (partner_id claim): set only for partner-desk users — a hotel
+	// or referral partner's staff. Their token reaches /v1/partner/* only.
+	PartnerID string
 }
 
 // PrimaryRole returns the first role, or "" if none.
@@ -151,14 +154,15 @@ func (v *Verifier) verify(ctx context.Context, token string) (*Claims, error) {
 		return nil, ErrInvalidToken
 	}
 	var payload struct {
-		Iss        string   `json:"iss"`
-		Aud        any      `json:"aud"`
-		Exp        float64  `json:"exp"`
-		Iat        float64  `json:"iat"`
-		Sub        string   `json:"sub"`
-		Email      string   `json:"email"`
-		OrgID      string   `json:"org_id"`
-		OrgName    string   `json:"org_name"`
+		Iss         string  `json:"iss"`
+		Aud         any     `json:"aud"`
+		Exp         float64 `json:"exp"`
+		Iat         float64 `json:"iat"`
+		Sub         string  `json:"sub"`
+		Email       string  `json:"email"`
+		OrgID       string  `json:"org_id"`
+		OrgName     string  `json:"org_name"`
+		PartnerID   string  `json:"partner_id"`
 		RealmAccess struct {
 			Roles []string `json:"roles"`
 		} `json:"realm_access"` // Keycloak wraps roles
@@ -205,11 +209,12 @@ func (v *Verifier) verify(ctx context.Context, token string) (*Claims, error) {
 	roles := extractRoles(payload.Role, payload.RealmAccess.Roles)
 
 	return &Claims{
-		Subject:  payload.Sub,
-		TenantID: payload.OrgID,
-		OrgName:  payload.OrgName,
-		Roles:    roles,
-		Email:    payload.Email,
+		Subject:   payload.Sub,
+		TenantID:  payload.OrgID,
+		OrgName:   payload.OrgName,
+		Roles:     roles,
+		Email:     payload.Email,
+		PartnerID: payload.PartnerID,
 	}, nil
 }
 
@@ -219,7 +224,7 @@ func (v *Verifier) verify(ctx context.Context, token string) (*Claims, error) {
 // first role is always an application role. Give each user one of these.
 var appRoles = map[string]bool{
 	"platform-admin": true, "tenant-owner": true, "concierge": true,
-	"dispatcher": true, "chauffeur": true, "viewer": true,
+	"dispatcher": true, "chauffeur": true, "viewer": true, "partner": true,
 }
 
 func extractRoles(role string, realmRoles []string) []string {

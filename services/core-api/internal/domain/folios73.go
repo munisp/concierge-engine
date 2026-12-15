@@ -39,10 +39,6 @@ func (svc *FolioService) RecordCredit(ctx context.Context, tenantID, folioID str
 	if amountMinor <= 0 {
 		return nil, httpx.ErrValidation
 	}
-	f, err := svc.s.Store.Folios().Get(ctx, tenantID, folioID)
-	if err != nil {
-		return nil, err
-	}
 	tenant, err := svc.s.Store.Tenants().Get(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -52,41 +48,46 @@ func (svc *FolioService) RecordCredit(ctx context.Context, tenantID, folioID str
 		Reason:    strings.TrimSpace(reason),
 		CreatedAt: svc.s.Now(), RecordedBy: "operator",
 	}
-	switch f.State {
-	case model.FolioIssued:
-		if amountMinor > f.OutstandingMinor() {
-			return nil, httpx.ErrConflict // cannot credit money already paid — over-credit
-		}
-		credit.Kind = model.FolioCreditNote
-	case model.FolioSettled:
-		if f.CreditedMinor()+amountMinor > f.PaidMinor() {
-			return nil, httpx.ErrConflict // refunds can never exceed what was collected
-		}
-		credit.Kind = model.FolioCreditRefund
-		// Money truth flows back: the same net/fee split that was posted
-		// on collection is reversed proportionally, keyed per credit so a
-		// retried request posts once.
-		fee := PlatformFeeMinor(tenant.PricingRules, amountMinor)
-		net := amountMinor - fee
-		if err := svc.s.Payments.post(ctx, tenantID, "",
-			"TENANT_REVENUE", "PARTNER_CLEARING", net, f.Currency, "folio:refundnet:"+f.ID+":"+credit.ID); err != nil {
-			return nil, err
-		}
-		if err := svc.s.Payments.post(ctx, tenantID, "",
-			"PLATFORM_FEES", "PARTNER_CLEARING", fee, f.Currency, "folio:refundfee:"+f.ID+":"+credit.ID); err != nil {
-			return nil, err
-		}
-	default: // OPEN — still accruing, nothing frozen to correct
-		return nil, httpx.ErrConflict
-	}
-	f.Credits = append(f.Credits, credit)
 	settled := false
-	if f.State == model.FolioIssued && f.OutstandingMinor() == 0 {
-		f.State = model.FolioSettled
-		f.SettledAt = svc.s.Now()
-		settled = true
-	}
-	if err := svc.s.Store.Folios().Update(ctx, f); err != nil {
+	// Under the folio's row lock, like payments: two credits (or a credit
+	// and a payment) cannot both pass the limit check.
+	f, err := svc.s.Store.Folios().Mutate(ctx, tenantID, folioID, func(f *model.Folio) error {
+		switch f.State {
+		case model.FolioIssued:
+			if amountMinor > f.OutstandingMinor() {
+				return httpx.ErrConflict // cannot credit money already paid — over-credit
+			}
+			credit.Kind = model.FolioCreditNote
+		case model.FolioSettled:
+			if f.CreditedMinor()+amountMinor > f.PaidMinor() {
+				return httpx.ErrConflict // refunds can never exceed what was collected
+			}
+			credit.Kind = model.FolioCreditRefund
+			// Money truth flows back: the same net/fee split that was posted
+			// on collection is reversed proportionally, keyed per credit so a
+			// retried request posts once.
+			fee := PlatformFeeMinor(tenant.PricingRules, amountMinor)
+			net := amountMinor - fee
+			if err := svc.s.Payments.post(ctx, tenantID, "",
+				"TENANT_REVENUE", "PARTNER_CLEARING", net, f.Currency, "folio:refundnet:"+f.ID+":"+credit.ID); err != nil {
+				return err
+			}
+			if err := svc.s.Payments.post(ctx, tenantID, "",
+				"PLATFORM_FEES", "PARTNER_CLEARING", fee, f.Currency, "folio:refundfee:"+f.ID+":"+credit.ID); err != nil {
+				return err
+			}
+		default: // OPEN — still accruing, nothing frozen to correct
+			return httpx.ErrConflict
+		}
+		f.Credits = append(f.Credits, credit)
+		if f.State == model.FolioIssued && f.OutstandingMinor() == 0 {
+			f.State = model.FolioSettled
+			f.SettledAt = svc.s.Now()
+			settled = true
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	svc.s.Events.Emit(ctx, tenantID, "partner", f.PartnerID, "channel.folio_credit_recorded",

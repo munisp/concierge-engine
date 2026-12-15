@@ -335,6 +335,10 @@ func (svc *DispatchService) GeoStamp(ctx context.Context, g *model.GeoStamp) (*m
 	if g.AssignmentID == "" || g.Kind == "" {
 		return nil, httpx.ErrValidation
 	}
+	// A position the guest's live map would draw off the planet is refused.
+	if g.Lat < -90 || g.Lat > 90 || g.Lng < -180 || g.Lng > 180 {
+		return nil, httpx.ErrValidation
+	}
 	if g.ID == "" {
 		g.ID = NewID()
 	}

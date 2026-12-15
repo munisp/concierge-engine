@@ -204,7 +204,8 @@ func (svc *FolioService) SendStatement(ctx context.Context, tenantID, folioID st
 		d.Status = "skipped:no-contact"
 	}
 	f.Deliveries = append(f.Deliveries, d)
-	if err := svc.s.Store.Folios().Update(ctx, f); err != nil {
+	// Append only (see sendReminder).
+	if err := svc.s.Store.Folios().AppendDelivery(ctx, tenantID, f.ID, d); err != nil {
 		svc.s.Audit.Log(ctx, tenantID, "system", "channel.folio_statement_failed", "partner", f.PartnerID,
 			map[string]any{"folio_id": f.ID, "error": err.Error()})
 		return nil, err

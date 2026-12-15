@@ -173,6 +173,7 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerPhase62(mux)
 	h.registerDispatchDesk(mux)
 	h.registerPhase63(mux)
+	h.registerPartnerDesk(mux)
 	h.registerPhase64(mux)
 	h.registerPhase65(mux)
 	h.registerPhase66(mux)

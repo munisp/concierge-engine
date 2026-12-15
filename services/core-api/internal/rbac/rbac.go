@@ -8,6 +8,7 @@
 //	dispatcher    → read + write
 //	concierge     → read + write
 //	tenant-owner  → read + write + webhooks:manage (full)
+//	partner       → partner desk only (/v1/partner/*, token carries partner_id)
 //
 // The mapping is injected into tenantctx as scopes so the existing
 // scopeOK check (read vs write vs webhooks:manage) governs access.
@@ -32,7 +33,13 @@ var roleToScopes = map[string][]string{
 	// Operator staff: full access, may act for any business (chosen per
 	// request) and may use /v1/platform/*.
 	PlatformAdmin: {"read", "write", "webhooks:manage"},
+	// Partner desk (hotel / referral partner staff): the partner surface
+	// only (/v1/partner/*), for the partner named in the token.
+	Partner: {"partner"},
 }
+
+// Partner is the partner-desk role: a hotel or referral partner's staff.
+const Partner = "partner"
 
 // PlatformAdmin is the operator role (not tied to one business).
 const PlatformAdmin = "platform-admin"
@@ -49,7 +56,7 @@ func HasRole(roles []string, need string) bool {
 
 // AllRoles returns the known realm roles (for validation / docs).
 func AllRoles() []string {
-	return []string{"viewer", "chauffeur", "dispatcher", "concierge", "tenant-owner", PlatformAdmin}
+	return []string{"viewer", "chauffeur", "dispatcher", "concierge", "tenant-owner", PlatformAdmin, Partner}
 }
 
 // RoleFromContext returns the first role stored by the OIDC middleware.

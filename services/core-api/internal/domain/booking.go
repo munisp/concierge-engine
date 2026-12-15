@@ -4,6 +4,7 @@ package domain
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 
@@ -236,6 +237,15 @@ func (svc *BookingService) Confirm(ctx context.Context, tenantID, quoteID string
 	if err != nil {
 		return nil, err
 	}
+	// One booking per request (0054). Confirming the same quote again is a
+	// replay and gets the booking already made; confirming another quote
+	// for an already-booked request is refused.
+	if prev, err := svc.s.Store.Bookings().ForRequest(ctx, tenantID, q.RequestID); err == nil {
+		if prev.QuoteID == q.ID {
+			return prev, nil
+		}
+		return nil, fmt.Errorf("%w: already_booked: this request is already booked", httpx.ErrConflict)
+	}
 	if svc.s.Now().After(q.ExpiresAt) {
 		return nil, httpx.ErrConflict // expired quote
 	}
@@ -271,6 +281,14 @@ func (svc *BookingService) Confirm(ctx context.Context, tenantID, quoteID string
 		b.SourceKind = model.SourceDirect
 	}
 	if err := svc.s.Store.Bookings().Create(ctx, b); err != nil {
+		if errors.Is(err, httpx.ErrConflict) {
+			// Lost a race with a simultaneous confirm: the winner's booking
+			// stands, and none of the side effects below run a second time.
+			if prev, perr := svc.s.Store.Bookings().ForRequest(ctx, tenantID, q.RequestID); perr == nil && prev.QuoteID == q.ID {
+				return prev, nil
+			}
+			return nil, fmt.Errorf("%w: already_booked: this request is already booked", httpx.ErrConflict)
+		}
 		return nil, err
 	}
 	// Phase 63: the sourcing channel earns its commission at confirm —

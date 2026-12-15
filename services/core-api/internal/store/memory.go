@@ -495,6 +495,13 @@ type memBookings struct{ m *memory }
 func (s *memBookings) Create(_ context.Context, b *model.Booking) error {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
+	if b.State == "CONFIRMED" {
+		for _, x := range s.m.bookings {
+			if x.TenantID == b.TenantID && x.RequestID == b.RequestID && x.State == "CONFIRMED" {
+				return httpx.ErrConflict // one confirmed booking per request (0054)
+			}
+		}
+	}
 	cp := *b
 	s.m.bookings[b.ID] = &cp
 	return nil
@@ -887,4 +894,21 @@ func (s *memDevices) DeleteToken(_ context.Context, tenantID, id string) error {
 	defer s.m.mu.Unlock()
 	delete(s.m.deviceTokens, tenantID+"/"+id)
 	return nil
+}
+
+func (s *memBookings) ForRequest(_ context.Context, tenantID, requestID string) (*model.Booking, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	var best *model.Booking
+	for _, b := range s.m.bookings {
+		if b.TenantID == tenantID && b.RequestID == requestID && b.State == "CONFIRMED" &&
+			(best == nil || b.CreatedAt.Before(best.CreatedAt)) {
+			best = b
+		}
+	}
+	if best == nil {
+		return nil, httpx.ErrNotFound
+	}
+	cp := *best
+	return &cp, nil
 }

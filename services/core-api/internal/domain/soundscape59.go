@@ -244,7 +244,7 @@ func (svc *MusicService) render(ctx context.Context, sc *model.Soundscape, spec 
 		ct = "audio/mpeg"
 	}
 	md := &model.Media{
-		ID: NewID(), TenantID: sc.TenantID, Kind: "soundscape",
+		ID: NewID(), TenantID: sc.TenantID, Kind: model.MediaKindSoundscape,
 		ContentType: ct, Data: res.Audio, SizeBytes: len(res.Audio),
 		CreatedAt: svc.s.Now(),
 	}

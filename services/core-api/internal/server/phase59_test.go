@@ -119,6 +119,28 @@ func TestSoundscapeEndpoints59(t *testing.T) {
 	// Cross-token rejection: a trip token never reads the rider's soundscape.
 	tripToken := env.svc.Trips.TokenFor(env.tenantID, assignmentID)
 	env.doBearer("GET", "/v1/track/"+tripToken+"/soundscape", "", nil, http.StatusForbidden, nil)
+
+	// The rendered audio is the rider's (2026-12-15): it never shows in the business's media library and the
+	// public website media route refuses it; only the track link above serves it.
+	var library []model.Media
+	env.do("GET", "/v1/media", env.tenantID, nil, http.StatusOK, &library)
+	for _, m := range library {
+		if m.Kind == model.MediaKindSoundscape {
+			t.Fatalf("soundscape audio listed in the media library: %+v", m)
+		}
+	}
+	audio, err := env.svc.Music.Audio(t.Context(), env.tenantID, bookingID)
+	if err != nil || audio.Kind != model.MediaKindSoundscape {
+		t.Fatalf("rendered soundscape media: %+v %v", audio, err)
+	}
+	resp2, err := http.Get(env.server.URL + "/site/taylor/media/" + audio.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Fatalf("public site served a rider's soundscape: %d", resp2.StatusCode)
+	}
 }
 
 // fakeProvider59 renders deterministic bytes through the real render path.

@@ -300,6 +300,9 @@ func (h *handlers) siteMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	md, err := h.svc.Store.Media().Get(r.Context(), t.ID, r.PathValue("mediaID"))
+	if err == nil && md.Kind == model.MediaKindSoundscape {
+		err = httpx.ErrNotFound // a rider's music is theirs: only their track link serves it
+	}
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

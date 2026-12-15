@@ -30,8 +30,8 @@ message Conversation {
   string tenant_id = 2;
   string client_id = 3;
   Channel channel = 4;
-  string state = 5;               // booking/v1 RequestState name
-  string autonomy_dial = 6;       // 0=draft-only .. 3=full auto (tenant config)
+  string state = 5; // booking/v1 RequestState name
+  string autonomy_dial = 6; // 0=draft-only .. 3=full auto (tenant config)
   string external_thread_ref = 7; // BSP thread id etc.
 }
 
@@ -40,9 +40,9 @@ message Message {
   string conversation_id = 2;
   string tenant_id = 3;
   AuthorKind author = 4;
-  string body = 5;                // PII-redacted before any LLM inference
-  string raw_ref = 6;             // pointer to encrypted raw store
+  string body = 5; // PII-redacted before any LLM inference
+  string raw_ref = 6; // pointer to encrypted raw store
   int64 sent_at = 7;
-  string policy_verdict_id = 8;   // for outbound messages
+  string policy_verdict_id = 8; // for outbound messages
   map<string, string> attachments = 9;
 }

@@ -115,6 +115,9 @@ jobs:
           input: contracts/proto
           lint: true
           breaking: false
+          # The token is read-only (see permissions above); the action's PR
+          # summary comment needs write access and failed the job on PRs.
+          pr_comment: false
 
   # Phase 50: security gate — every push is scanned for leaked secrets,
   # known-vulnerable dependencies in all four stacks, and workflow

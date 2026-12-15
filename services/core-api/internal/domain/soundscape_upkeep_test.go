@@ -184,3 +184,52 @@ func waitRendered(t *testing.T, s *Services, tenantID, bookingID string) {
 	}
 	t.Fatalf("booking %s never rendered", bookingID)
 }
+
+// A ride whose render failed because the music service was busy or down gets its AI track later, while the ride is
+// still ahead; a ride about to start, or retried a moment ago, is left alone.
+func TestSoundscapeUpkeepRecoversMissedRenders(t *testing.T) {
+	clk := newTestClock(time.Now())
+	start := clk.Now()
+	s := testServices(t, Deps{Now: clk.Now})
+	ctx := context.Background()
+	tenantID := seedTenant(t, s)
+	res, err := s.Clients.Resolve(ctx, tenantID, "+2348066666605", "", "Busy Night")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Music.SetProvider(failProvider{})
+	later := bookAt(t, s, tenantID, res.Client.ID, "missed-later", start.Add(48*time.Hour).Unix(), 1)
+	soon := bookAt(t, s, tenantID, res.Client.ID, "missed-soon", start.Add(20*time.Minute).Unix(), 1)
+	for _, bid := range []string{later, soon} {
+		waitStatus(t, s, tenantID, bid, model.SoundscapeDegraded)
+	}
+	s.Music.SetProvider(fakeProvider{name: "faketone"})
+
+	clk.Set(start.Add(time.Minute)) // too soon after the failure
+	if got, _ := s.Music.Upkeep(ctx, tenantID); got.Recovered != 0 {
+		t.Fatalf("retried within %v: %+v", SoundscapeRetryEvery, got)
+	}
+	clk.Set(start.Add(SoundscapeRetryEvery + time.Minute)) // the 20-minute ride now starts in ~9 min: too late
+	got, err := s.Music.Upkeep(ctx, tenantID)
+	if err != nil || got.Recovered != 1 {
+		t.Fatalf("want the 48h ride recovered only, got %+v %v", got, err)
+	}
+	v, _ := s.Music.View(ctx, tenantID, later)
+	if v.Status != model.SoundscapeRendered || !v.AiComposed || !v.HasAudio || v.FallbackID != "" {
+		t.Fatalf("recovered ride: %+v", v)
+	}
+	if v, _ := s.Music.View(ctx, tenantID, soon); v.Status != model.SoundscapeDegraded {
+		t.Fatalf("ride starting soon should keep its stock playlist: %+v", v)
+	}
+}
+
+func waitStatus(t *testing.T, s *Services, tenantID, bookingID, status string) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if v, err := s.Music.View(context.Background(), tenantID, bookingID); err == nil && v.Status == status {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("booking %s never reached %s", bookingID, status)
+}

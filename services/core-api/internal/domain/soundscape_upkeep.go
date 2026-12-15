@@ -9,6 +9,10 @@ package domain
 //   - Old audio. A track is for one ride: SoundscapeKeepAfterPickup after the pick-up (SoundscapeKeepUndated after
 //     it was made when there is no pick-up time) the audio is deleted and the row becomes EXPIRED, keeping its
 //     provenance. ~2.2 MB a ride would otherwise fill the media volume (10 GiB ≈ 4,500 rides).
+//   - Missed renders. A ride DEGRADED because the music service was busy (503, queue full) or down is re-rendered
+//     in place while its pick-up is still SoundscapeRetryLead away, at most once every SoundscapeRetryEvery and
+//     soundscapeDegradedRetriesPerSweep a sweep (soonest pick-up first), so a burst of bookings or a short outage
+//     no longer leaves those rides on the stock playlist for good. Added after a test burst left 123 rides so.
 
 import (
 	"context"
@@ -26,11 +30,16 @@ const (
 	soundscapeRetryMark       = "retry"
 	soundscapeRetriesPerSweep = 3 // each retry can take up to the provider timeout; the rest wait for the next sweep
 	soundscapeExpireBatch     = 500
+	SoundscapeRetryEvery      = 10 * time.Minute
+	SoundscapeRetryLead       = 15 * time.Minute
+	// Leaves room in the music service's queue (one render at a time, 3 waiting) for live bookings.
+	soundscapeDegradedRetriesPerSweep = 2
 )
 
 // UpkeepResult counts what one sweep did.
 type UpkeepResult struct {
 	Retried, Interrupted, Expired int
+	Recovered                     int // missed renders that now have their AI track
 }
 
 // Upkeep runs both jobs for one tenant.
@@ -70,6 +79,30 @@ func (svc *MusicService) Upkeep(ctx context.Context, tenantID string) (UpkeepRes
 		res.Retried++
 		if _, err := svc.render(ctx, sc, spec); err != nil {
 			return res, err
+		}
+	}
+
+	missed, err := svc.s.Store.Soundscapes().RetryableDegraded(ctx, tenantID, now.Add(SoundscapeRetryLead),
+		now.Add(-SoundscapeRetryEvery), soundscapeDegradedRetriesPerSweep)
+	if err != nil {
+		return res, err
+	}
+	for i := range missed {
+		sc := &missed[i]
+		spec, _, err := svc.CompositionFor(ctx, tenantID, sc.BookingID)
+		if err != nil {
+			continue // booking unreadable: leave it on the stock playlist
+		}
+		sc.Status, sc.FallbackID, sc.UpdatedAt = model.SoundscapeRendering, "", now
+		if err := svc.s.Store.Soundscapes().Update(ctx, sc); err != nil {
+			return res, err
+		}
+		out, err := svc.render(ctx, sc, spec)
+		if err != nil {
+			return res, err
+		}
+		if out.Status == model.SoundscapeRendered {
+			res.Recovered++
 		}
 	}
 

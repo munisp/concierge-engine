@@ -222,9 +222,9 @@ func main() {
 						switch {
 						case err != nil:
 							log.Printf("soundscape upkeep: tenant %s — %v", t.Slug, err)
-						case res.Retried+res.Interrupted+res.Expired > 0:
-							log.Printf("soundscape upkeep: tenant %s — %d retried, %d interrupted, %d audio removed after the ride",
-								t.Slug, res.Retried, res.Interrupted, res.Expired)
+						case res.Retried+res.Interrupted+res.Expired+res.Recovered > 0:
+							log.Printf("soundscape upkeep: tenant %s — %d retried, %d interrupted, %d missed renders recovered, %d audio removed after the ride",
+								t.Slug, res.Retried, res.Interrupted, res.Recovered, res.Expired)
 						}
 					}
 				})

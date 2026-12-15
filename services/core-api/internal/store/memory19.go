@@ -7,6 +7,7 @@ package store
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
@@ -129,6 +130,40 @@ func (s *memSoundscapes) DueForAudioRemoval(_ context.Context, tenantID string, 
 	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.Before(out[j].UpdatedAt) })
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *memSoundscapes) RetryableDegraded(_ context.Context, tenantID string, pickupAfter, idleBefore time.Time, limit int) ([]model.Soundscape, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	type row struct {
+		sc     model.Soundscape
+		pickup int64
+	}
+	var rows []row
+	for _, sc := range s.m.soundscapes {
+		if sc.TenantID != tenantID || sc.Status != model.SoundscapeDegraded ||
+			!strings.HasPrefix(sc.Detail, "provider-error") || !sc.UpdatedAt.Before(idleBefore) {
+			continue
+		}
+		b, ok := s.m.bookings[sc.BookingID]
+		if !ok || b.TenantID != tenantID {
+			continue
+		}
+		r, ok := s.m.requests[b.RequestID]
+		if !ok || len(r.Items) == 0 || r.Items[0].PickupAt <= pickupAfter.Unix() {
+			continue
+		}
+		rows = append(rows, row{*sc, r.Items[0].PickupAt})
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].pickup < rows[j].pickup })
+	var out []model.Soundscape
+	for _, r := range rows {
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+		out = append(out, r.sc)
 	}
 	return out, nil
 }

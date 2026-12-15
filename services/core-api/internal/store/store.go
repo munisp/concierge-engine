@@ -523,6 +523,10 @@ type SoundscapeStore interface {
 	// pick-up time, made at or before undatedBefore. Oldest first. Decided in the query, so tracks for rides far in
 	// the future never crowd due ones out of a fixed-size scan.
 	DueForAudioRemoval(ctx context.Context, tenantID string, pickupBefore, undatedBefore time.Time, limit int) ([]model.Soundscape, error)
+	// RetryableDegraded: DEGRADED because the music service failed ("provider-error..."), for rides whose pick-up is
+	// after pickupAfter, last touched before idleBefore. Soonest pick-up first. A busy or briefly-down music service
+	// otherwise left those rides on the stock playlist for good.
+	RetryableDegraded(ctx context.Context, tenantID string, pickupAfter, idleBefore time.Time, limit int) ([]model.Soundscape, error)
 }
 
 // ------------------------------------------------------------- Phase 3 stores

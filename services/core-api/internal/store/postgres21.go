@@ -225,3 +225,42 @@ func (s pgSoundscapes) DueForAudioRemoval(ctx context.Context, tenantID string, 
 	}
 	return out, tx.Commit()
 }
+
+func (s pgSoundscapes) RetryableDegraded(ctx context.Context, tenantID string, pickupAfter, idleBefore time.Time, limit int) ([]model.Soundscape, error) {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if limit <= 0 {
+		limit = 10
+	}
+	rows, err := tx.QueryContext(ctx,
+		`SELECT `+soundscapeCols+` FROM soundscapes s2 JOIN (
+		   SELECT s.id, it.pickup FROM soundscapes s
+		   JOIN bookings b ON b.id = s.booking_id
+		   JOIN LATERAL (
+		     SELECT coalesce(nullif(i.payload->>'pickup_at','')::numeric, 0)::bigint AS pickup
+		       FROM service_items i WHERE i.request_id = b.request_id LIMIT 1) it ON true
+		   WHERE s.tenant_id = $1 AND s.status = 'DEGRADED' AND s.detail LIKE 'provider-error%'
+		     AND s.updated_at < $3 AND it.pickup > extract(epoch from $2::timestamptz)
+		   ORDER BY it.pickup LIMIT $4) due ON due.id = s2.id
+		 ORDER BY due.pickup`,
+		tenantID, pickupAfter, idleBefore, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Soundscape
+	for rows.Next() {
+		sc, err := scanSoundscape(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}

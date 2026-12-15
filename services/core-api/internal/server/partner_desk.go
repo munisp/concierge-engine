@@ -362,14 +362,31 @@ func (h *handlers) partnerDeskRides(w http.ResponseWriter, r *http.Request) {
 	for _, s := range services {
 		names[s.ID] = siteServiceName(s.Name)
 	}
-	bookings, _ := h.svc.Store.Bookings().List(ctx, t.ID)
+	// One query per table for the whole page (was a tenant-wide scan of
+	// bookings and assignments plus a quote lookup per ride).
+	reqIDs := make([]string, len(list))
+	for i, sr := range list {
+		reqIDs[i] = sr.ID
+	}
+	bookings, _ := h.svc.Store.Bookings().ForRequests(ctx, t.ID, reqIDs)
 	byRequest := map[string]model.Booking{}
+	bookingIDs := []string{}
 	for _, b := range bookings {
 		if b.SourcePartnerID == p.ID {
 			byRequest[b.RequestID] = b
+			bookingIDs = append(bookingIDs, b.ID)
 		}
 	}
-	assignments, _ := h.svc.Store.Dispatch().ListAssignments(ctx, t.ID)
+	quotes, _ := h.svc.Store.Quotes().ForRequests(ctx, t.ID, reqIDs)
+	quoteByID := map[string]model.Quote{}
+	latestQuote := map[string]model.Quote{}
+	for _, q := range quotes {
+		quoteByID[q.ID] = q
+		if prev, ok := latestQuote[q.RequestID]; !ok || q.Version > prev.Version {
+			latestQuote[q.RequestID] = q
+		}
+	}
+	assignments, _ := h.svc.Store.Dispatch().AssignmentsForBookings(ctx, t.ID, bookingIDs)
 	byBooking := map[string]model.Assignment{}
 	for _, a := range assignments {
 		if prev, ok := byBooking[a.BookingID]; !ok || a.CreatedAt.After(prev.CreatedAt) {
@@ -378,7 +395,25 @@ func (h *handlers) partnerDeskRides(w http.ResponseWriter, r *http.Request) {
 	}
 	crew, _ := h.svc.Store.Dispatch().ListCrew(ctx, t.ID)
 	fleet, _ := h.svc.Store.Dispatch().ListFleet(ctx, t.ID)
+	crewName := make(map[string]string, len(crew))
+	for _, c := range crew {
+		crewName[c.ID] = c.FullName
+	}
+	fleetLabel := make(map[string]string, len(fleet))
+	for _, f := range fleet {
+		fleetLabel[f.ID] = f.Label
+	}
 	guests := map[string]string{}
+	var farm map[string]*domain.FarmInDetail
+	if h.svc.FarmIn != nil {
+		keys := map[string][2]string{}
+		for _, sr := range list {
+			if _, ok := byRequest[sr.ID]; ok && len(sr.Items) > 0 {
+				keys[sr.ID+"/"+sr.Items[0].ID] = [2]string{sr.ID, sr.Items[0].ID}
+			}
+		}
+		farm = h.svc.FarmIn.DetailsForItems(t.ID, keys)
+	}
 	out := make([]partnerDeskRide, 0, len(list))
 	for _, sr := range list {
 		// The source listing carries request headers only; the trip lives on the items.
@@ -407,12 +442,12 @@ func (h *handlers) partnerDeskRides(w http.ResponseWriter, r *http.Request) {
 			ride.Status = strings.ToLower(strings.ReplaceAll(string(sr.State), "_", " "))
 		}
 		if b, ok := byRequest[sr.ID]; ok {
-			if q, err := h.svc.Store.Quotes().Get(ctx, t.ID, b.QuoteID); err == nil {
+			if q, ok := quoteByID[b.QuoteID]; ok {
 				ride.TotalMinor, ride.Currency = q.TotalMinor, q.Currency
 			}
 			// Handed to a chauffeur company on LiveryOS: its progress, and the car once assigned.
-			if h.svc.FarmIn != nil && len(sr.Items) > 0 {
-				if d, ok := h.svc.FarmIn.DetailForItem(t.ID, sr.ID, sr.Items[0].ID); ok {
+			if len(sr.Items) > 0 {
+				if d, ok := farm[sr.ID+"/"+sr.Items[0].ID]; ok {
 					if s := deskFarmInStatus[d.Status]; s != "" {
 						ride.Status = s
 					}
@@ -423,19 +458,15 @@ func (h *handlers) partnerDeskRides(w http.ResponseWriter, r *http.Request) {
 				if s := deskAssignmentStatus[a.Status]; s != "" {
 					ride.Status = s
 				}
-				for _, c := range crew {
-					if c.ID == a.CrewMemberID {
-						ride.Driver = c.FullName
-					}
+				if n, ok := crewName[a.CrewMemberID]; ok {
+					ride.Driver = n
 				}
-				for _, f := range fleet {
-					if f.ID == a.FleetResourceID {
-						ride.Vehicle = f.Label
-					}
+				if l, ok := fleetLabel[a.FleetResourceID]; ok {
+					ride.Vehicle = l
 				}
 				ride.TrackURL = "/track?token=" + h.svc.Trips.ClientTokenFor(t.ID, a.ID)
 			}
-		} else if q, err := h.svc.Store.Quotes().LatestForRequest(ctx, t.ID, sr.ID); err == nil && q != nil {
+		} else if q, ok := latestQuote[sr.ID]; ok {
 			ride.TotalMinor, ride.Currency = q.TotalMinor, q.Currency
 		}
 		out = append(out, ride)

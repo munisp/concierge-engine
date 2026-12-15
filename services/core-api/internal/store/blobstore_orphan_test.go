@@ -14,7 +14,9 @@ import (
 
 type refusingMedia struct{ MediaStore }
 
-func (refusingMedia) Put(context.Context, *model.Media) error { return errors.New("check constraint violated") }
+func (refusingMedia) Put(context.Context, *model.Media) error {
+	return errors.New("check constraint violated")
+}
 
 type refusingStore struct{ Store }
 

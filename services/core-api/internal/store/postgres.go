@@ -680,7 +680,7 @@ func (s pgQuotes) Create(ctx context.Context, q *model.Quote) error {
 	return tx.Commit()
 }
 
-func (s pgQuotes) scan(row *sql.Row) (*model.Quote, error) {
+func (s pgQuotes) scan(row interface{ Scan(...any) error }) (*model.Quote, error) {
 	var q model.Quote
 	var lines []byte
 	var expiresAt sql.NullTime

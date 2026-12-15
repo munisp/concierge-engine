@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, dispatchStream, getTenantId } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
@@ -55,9 +55,34 @@ function money(minor: number, currency?: string) {
   } catch { return `${(minor / 100).toFixed(2)} ${currency ?? ""}`; }
 }
 
+const BOOKINGS_PAGE = 200;
+const BOOKINGS_MAX_PER_CALL = 1000; // the API's own cap on limit
+
+/** The newest `want` bookings, in calls of at most BOOKINGS_MAX_PER_CALL, plus the total. */
+async function loadBookings(want: number): Promise<{ rows: DeskBooking[]; total: number }> {
+  const rows: DeskBooking[] = [];
+  let total = 0;
+  for (let offset = 0; offset < want; offset += BOOKINGS_MAX_PER_CALL) {
+    const limit = Math.min(BOOKINGS_MAX_PER_CALL, want - offset);
+    const resp = await apiFetch(`/v1/bookings?limit=${limit}&offset=${offset}`);
+    if (!resp.ok) throw new Error(`bookings: ${resp.status} ${await resp.text()}`);
+    const page = (await resp.json()) as DeskBooking[];
+    total = Number(resp.headers.get("X-Total-Count") ?? rows.length + page.length);
+    rows.push(...page);
+    if (page.length < limit) break;
+  }
+  return { rows, total };
+}
+
 export default function Dispatch() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [bookings, setBookings] = useState<DeskBooking[]>([]);
+  // The bookings list is paged newest first (GET /v1/bookings, X-Total-Count): the board
+  // shows the newest `shown` and offers older ones on request.
+  const [shown, setShown] = useState(BOOKINGS_PAGE);
+  const [totalBookings, setTotalBookings] = useState(0);
+  const shownRef = useRef(shown); // timers and the live stream call an older refresh(); they read the window here
+  shownRef.current = shown;
   const [pickCar, setPickCar] = useState<Record<string, string>>({});
   const [pickCrew, setPickCrew] = useState<Record<string, string>>({});
   const [pickPartner, setPickPartner] = useState<Record<string, string>>({});
@@ -93,7 +118,9 @@ export default function Dispatch() {
   async function refresh() {
     try {
       setAssignments(await api.get<Assignment[]>("/v1/dispatch/assignments"));
-      setBookings(await api.get<DeskBooking[]>("/v1/bookings"));
+      const page = await loadBookings(shownRef.current);
+      setBookings(page.rows);
+      setTotalBookings(page.total);
       setPartners(await api.get<{ id: string; name: string; status: string }[]>("/v1/partners").catch(() => []));
       setFleet(await api.get<FleetResource[]>("/v1/dispatch/fleet"));
       setCrew(await api.get<CrewMember[]>("/v1/dispatch/crew"));
@@ -129,6 +156,13 @@ export default function Dispatch() {
     }
   }
 
+  // Showing older bookings re-reads the board with the bigger window.
+  const firstShown = useRef(true);
+  useEffect(() => {
+    if (firstShown.current) { firstShown.current = false; return; }
+    refresh();
+  }, [shown]);
+
   useEffect(() => {
     refresh();
     if (!getTenantId()) return;
@@ -137,6 +171,7 @@ export default function Dispatch() {
       setEvents((prev) => [`${e.type}: ${e.data}`, ...prev].slice(0, 50));
       refresh();
     };
+    es.addEventListener("booking", onEvent); // a newly confirmed booking to dispatch
     es.addEventListener("assignment", onEvent);
     es.addEventListener("trip_status", onEvent);
     es.addEventListener("geostamp", onEvent);
@@ -277,6 +312,12 @@ export default function Dispatch() {
               ))}
             </tbody>
           </table>
+        )}
+        {totalBookings > bookings.length && (
+          <p className="muted">
+            Showing the newest {bookings.length} of {totalBookings} bookings.{" "}
+            <button type="button" onClick={() => setShown((n) => n + BOOKINGS_PAGE)}>Show older bookings</button>
+          </p>
         )}
       </div>
       {handedOff.length > 0 && (

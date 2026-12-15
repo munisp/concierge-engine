@@ -25,7 +25,7 @@ const (
 	SoundscapeKeepUndated     = 30 * 24 * time.Hour
 	soundscapeRetryMark       = "retry"
 	soundscapeRetriesPerSweep = 3 // each retry can take up to the provider timeout; the rest wait for the next sweep
-	soundscapeExpireScan      = 1000
+	soundscapeExpireBatch     = 500
 )
 
 // UpkeepResult counts what one sweep did.
@@ -73,16 +73,16 @@ func (svc *MusicService) Upkeep(ctx context.Context, tenantID string) (UpkeepRes
 		}
 	}
 
-	// Rendered rows made at least SoundscapeKeepAfterPickup ago are the only ones that can be due.
-	rendered, err := svc.s.Store.Soundscapes().ByStatus(ctx, tenantID, model.SoundscapeRendered, now.Add(-SoundscapeKeepAfterPickup), soundscapeExpireScan)
+	// Which tracks are due is decided in the query (pick-up + 72h, or made + 30d when the ride has no pick-up
+	// time), so rides booked far ahead never crowd due tracks out of the batch. Anything past the batch size
+	// is picked up on the next minute's sweep.
+	due, err := svc.s.Store.Soundscapes().DueForAudioRemoval(ctx, tenantID,
+		now.Add(-SoundscapeKeepAfterPickup), now.Add(-SoundscapeKeepUndated), soundscapeExpireBatch)
 	if err != nil {
 		return res, err
 	}
-	for i := range rendered {
-		sc := &rendered[i]
-		if now.Before(svc.audioExpiry(ctx, tenantID, sc)) {
-			continue
-		}
+	for i := range due {
+		sc := &due[i]
 		if sc.MediaID != "" {
 			if err := svc.s.Store.Media().Delete(ctx, tenantID, sc.MediaID); err != nil && !errors.Is(err, httpx.ErrNotFound) {
 				return res, err
@@ -101,19 +101,4 @@ func (svc *MusicService) degrade(sc *model.Soundscape, why string) {
 	sc.Status, sc.Detail, sc.AiComposed = model.SoundscapeDegraded, why, false
 	sc.FallbackID = curatedFallback(sc.Genre)
 	sc.UpdatedAt = svc.s.Now()
-}
-
-// audioExpiry: SoundscapeKeepAfterPickup after the ride's pick-up, or SoundscapeKeepUndated after the track was made
-// when the ride has no pick-up time (or the booking can no longer be read).
-func (svc *MusicService) audioExpiry(ctx context.Context, tenantID string, sc *model.Soundscape) time.Time {
-	undated := sc.CreatedAt.Add(SoundscapeKeepUndated)
-	b, err := svc.s.Store.Bookings().Get(ctx, tenantID, sc.BookingID)
-	if err != nil {
-		return undated
-	}
-	req, err := svc.s.Store.Requests().Get(ctx, tenantID, b.RequestID)
-	if err != nil || len(req.Items) == 0 || req.Items[0].PickupAt <= 0 {
-		return undated
-	}
-	return time.Unix(req.Items[0].PickupAt, 0).Add(SoundscapeKeepAfterPickup)
 }

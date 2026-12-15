@@ -103,3 +103,32 @@ func (s *memSoundscapes) ByStatus(_ context.Context, tenantID, status string, up
 	}
 	return out, nil
 }
+
+func (s *memSoundscapes) DueForAudioRemoval(_ context.Context, tenantID string, pickupBefore, undatedBefore time.Time, limit int) ([]model.Soundscape, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	var out []model.Soundscape
+	for _, sc := range s.m.soundscapes {
+		if sc.TenantID != tenantID || sc.Status != model.SoundscapeRendered {
+			continue
+		}
+		var pickup int64
+		if b, ok := s.m.bookings[sc.BookingID]; ok && b.TenantID == tenantID {
+			if r, ok := s.m.requests[b.RequestID]; ok && len(r.Items) > 0 {
+				pickup = r.Items[0].PickupAt
+			}
+		}
+		due := !sc.CreatedAt.After(undatedBefore)
+		if pickup > 0 {
+			due = !time.Unix(pickup, 0).After(pickupBefore)
+		}
+		if due {
+			out = append(out, *sc)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.Before(out[j].UpdatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}

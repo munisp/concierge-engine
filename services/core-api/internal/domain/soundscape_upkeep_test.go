@@ -136,3 +136,51 @@ func TestSoundscapeUpkeepRemovesAudioAfterRide(t *testing.T) {
 		t.Fatalf("re-render after expiry: %+v %v", again, err)
 	}
 }
+
+// Tracks for rides far in the future must not crowd a due track out of the sweep: which tracks are due is decided
+// by the store query, not by reading a fixed number of the oldest tracks and checking each one.
+func TestSoundscapeUpkeepFindsDueTrackBehindManyFutureRides(t *testing.T) {
+	clk := newTestClock(time.Now())
+	start := clk.Now()
+	s := testServices(t, Deps{Now: clk.Now})
+	ctx := context.Background()
+	tenantID := seedTenant(t, s)
+	res, err := s.Clients.Resolve(ctx, tenantID, "+2348066666603", "", "Many Rides")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Music.SetProvider(fakeProvider{name: "faketone"})
+	far := start.Add(400 * 24 * time.Hour).Unix()
+	for i := 0; i < soundscapeExpireBatch+20; i++ {
+		clk.Set(start.Add(time.Duration(i) * time.Second)) // older than the due track
+		bid := bookAt(t, s, tenantID, res.Client.ID, fmt.Sprintf("future-%d", i), far, 1)
+		waitRendered(t, s, tenantID, bid)
+	}
+	clk.Set(start.Add(time.Hour))
+	pickup := start.Add(2 * time.Hour)
+	due := bookAt(t, s, tenantID, res.Client.ID, "due", pickup.Unix(), 1)
+	waitRendered(t, s, tenantID, due)
+
+	clk.Set(pickup.Add(SoundscapeKeepAfterPickup + time.Minute))
+	got, err := s.Music.Upkeep(ctx, tenantID)
+	if err != nil || got.Expired != 1 {
+		t.Fatalf("want exactly the one due track removed, got %+v %v", got, err)
+	}
+	if v, _ := s.Music.View(ctx, tenantID, due); v.Status != model.SoundscapeExpired {
+		t.Fatalf("due track: %+v", v)
+	}
+}
+
+// waitRendered: confirming a booking starts its render in the background; Generate returns that in-flight row.
+func waitRendered(t *testing.T, s *Services, tenantID, bookingID string) {
+	t.Helper()
+	ctx := context.Background()
+	for i := 0; i < 200; i++ {
+		sc, err := s.Music.Generate(ctx, tenantID, bookingID)
+		if err == nil && sc.Status == model.SoundscapeRendered {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("booking %s never rendered", bookingID)
+}

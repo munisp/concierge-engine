@@ -305,6 +305,10 @@ func (svc *BookingService) Confirm(ctx context.Context, tenantID, quoteID string
 	}
 	svc.s.Events.Emit(ctx, tenantID, "booking", b.ID, "booking.confirmed",
 		map[string]any{"quote_id": q.ID, "total_minor": q.TotalMinor})
+	// The dispatch board's live stream: a new booking to dispatch appears without a reload (2026-12-15).
+	if svc.s.Dispatch != nil {
+		svc.s.Dispatch.broadcast(tenantID, "booking", map[string]string{"booking_id": b.ID})
+	}
 	// Phase 59: pre-render the rider's signature soundscape off the request
 	// path — a provider render takes 30-90s, the confirm response never
 	// waits. Honest degrade inside (no provider → curated fallback row).

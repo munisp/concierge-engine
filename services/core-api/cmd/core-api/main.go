@@ -140,6 +140,11 @@ func main() {
 	// exponential backoff). Runs in-process; the outbox stays the durable spine.
 	dispatchCtx, stopDispatch := context.WithCancel(context.Background())
 	defer stopDispatch()
+	// One replica per sweep at a time (see sweeplock.go).
+	var sweeps sweepLock
+	if pgDB, ok := baseStore.(interface{ DB() *sql.DB }); ok {
+		sweeps.db = pgDB.DB()
+	}
 	go svc.Webhooks.RunDispatcher(dispatchCtx, 15*time.Second)
 
 	// Phase 4: background case-SLA sweeper — every minute, escalate overdue
@@ -152,15 +157,17 @@ func main() {
 			case <-dispatchCtx.Done():
 				return
 			case <-ticker.C:
-				tenants, err := svc.Tenants.List(dispatchCtx)
-				if err != nil {
-					continue
-				}
-				for _, t := range tenants {
-					if n, err := svc.Cases.ScanSLA(dispatchCtx, t.ID); err == nil && n > 0 {
-						log.Printf("case SLA sweep: tenant %s — %d escalated", t.Slug, n)
+				sweeps.run(dispatchCtx, "case-sla", func() {
+					tenants, err := svc.Tenants.List(dispatchCtx)
+					if err != nil {
+						return
 					}
-				}
+					for _, t := range tenants {
+						if n, err := svc.Cases.ScanSLA(dispatchCtx, t.ID); err == nil && n > 0 {
+							log.Printf("case SLA sweep: tenant %s — %d escalated", t.Slug, n)
+						}
+					}
+				})
 			}
 		}
 	}()
@@ -176,19 +183,21 @@ func main() {
 			case <-dispatchCtx.Done():
 				return
 			case <-ticker.C:
-				tenants, err := svc.Tenants.List(dispatchCtx)
-				if err != nil {
-					continue
-				}
-				for _, t := range tenants {
-					posted, stuck, err := svc.Payments.ReplayUnposted(dispatchCtx, t.ID, 200)
-					switch {
-					case err != nil:
-						log.Printf("ledger replay: tenant %s — %v", t.Slug, err)
-					case posted > 0 || stuck > 0:
-						log.Printf("ledger replay: tenant %s — %d posted to TigerBeetle, %d still stuck", t.Slug, posted, stuck)
+				sweeps.run(dispatchCtx, "ledger-replay", func() {
+					tenants, err := svc.Tenants.List(dispatchCtx)
+					if err != nil {
+						return
 					}
-				}
+					for _, t := range tenants {
+						posted, stuck, err := svc.Payments.ReplayUnposted(dispatchCtx, t.ID, 200)
+						switch {
+						case err != nil:
+							log.Printf("ledger replay: tenant %s — %v", t.Slug, err)
+						case posted > 0 || stuck > 0:
+							log.Printf("ledger replay: tenant %s — %d posted to TigerBeetle, %d still stuck", t.Slug, posted, stuck)
+						}
+					}
+				})
 			}
 		}
 	}()
@@ -203,20 +212,22 @@ func main() {
 			case <-dispatchCtx.Done():
 				return
 			case <-ticker.C:
-				tenants, err := svc.Tenants.List(dispatchCtx)
-				if err != nil {
-					continue
-				}
-				for _, t := range tenants {
-					res, err := svc.Music.Upkeep(dispatchCtx, t.ID)
-					switch {
-					case err != nil:
-						log.Printf("soundscape upkeep: tenant %s — %v", t.Slug, err)
-					case res.Retried+res.Interrupted+res.Expired > 0:
-						log.Printf("soundscape upkeep: tenant %s — %d retried, %d interrupted, %d audio removed after the ride",
-							t.Slug, res.Retried, res.Interrupted, res.Expired)
+				sweeps.run(dispatchCtx, "soundscape-upkeep", func() {
+					tenants, err := svc.Tenants.List(dispatchCtx)
+					if err != nil {
+						return
 					}
-				}
+					for _, t := range tenants {
+						res, err := svc.Music.Upkeep(dispatchCtx, t.ID)
+						switch {
+						case err != nil:
+							log.Printf("soundscape upkeep: tenant %s — %v", t.Slug, err)
+						case res.Retried+res.Interrupted+res.Expired > 0:
+							log.Printf("soundscape upkeep: tenant %s — %d retried, %d interrupted, %d audio removed after the ride",
+								t.Slug, res.Retried, res.Interrupted, res.Expired)
+						}
+					}
+				})
 			}
 		}
 	}()
@@ -233,78 +244,80 @@ func main() {
 			case <-dispatchCtx.Done():
 				return
 			case <-ticker.C:
-				tenants, err := svc.Tenants.List(dispatchCtx)
-				if err != nil {
-					continue
-				}
-				for _, t := range tenants {
-					res, err := svc.FollowUps.Run(dispatchCtx, t.ID)
+				sweeps.run(dispatchCtx, "lifecycle", func() {
+					tenants, err := svc.Tenants.List(dispatchCtx)
 					if err != nil {
-						log.Printf("lifecycle sweep: tenant %s — %v", t.Slug, err)
-						continue
+						return
 					}
-					if res.PostTripSent+res.WinBackSent+res.WinBackHeld > 0 {
-						log.Printf("lifecycle sweep: tenant %s — %d post-trip, %d win-back sent, %d held",
-							t.Slug, res.PostTripSent, res.WinBackSent, res.WinBackHeld)
+					for _, t := range tenants {
+						res, err := svc.FollowUps.Run(dispatchCtx, t.ID)
+						if err != nil {
+							log.Printf("lifecycle sweep: tenant %s — %v", t.Slug, err)
+							continue
+						}
+						if res.PostTripSent+res.WinBackSent+res.WinBackHeld > 0 {
+							log.Printf("lifecycle sweep: tenant %s — %d post-trip, %d win-back sent, %d held",
+								t.Slug, res.PostTripSent, res.WinBackSent, res.WinBackHeld)
+						}
+						// Phase 35: deliver due scheduled sends (quiet-hours
+						// deferrals, send-time optimization, drip steps).
+						if n, err := svc.Outreach.RunDue(dispatchCtx, t.ID); err == nil && n > 0 {
+							log.Printf("scheduled-send sweep: tenant %s — %d due", t.Slug, n)
+						}
+						// Phase 35 (O3): advance drip sequences — per-client
+						// progress derived from the sends ledger.
+						if res, err := svc.Sequences.Run(dispatchCtx, t.ID); err == nil && res.Sent+res.Held > 0 {
+							log.Printf("sequence sweep: tenant %s — %d sent, %d held", t.Slug, res.Sent, res.Held)
+						}
+						// Phase 36: speed-to-lead SLA — page the operator roster
+						// for NEW leads past the response window (once per lead).
+						if n, err := svc.Leads.SweepSLA(dispatchCtx, t.ID); err == nil && n > 0 {
+							log.Printf("lead SLA sweep: tenant %s — %d alerted", t.Slug, n)
+						}
+						// Phase 26: weekly acquisition pacing alert (Mondays
+						// 09:00 UTC inside this hourly sweep — fires once).
+						svc.Acquisition.PacingAlertIfDue(dispatchCtx, t.ID)
+						// Phase 46: retention sweep — purge aged geo stamps,
+						// scrub aged closed-conversation message bodies, purge
+						// aged attribution events per the tenant's config.
+						if res, err := svc.Retention.Run(dispatchCtx, t.ID); err != nil {
+							log.Printf("retention sweep: tenant %s — %v", t.Slug, err)
+						} else if res.GeoStampsPurged+res.MessageBodiesScrubbed+res.AttributionPurged > 0 {
+							log.Printf("retention sweep: tenant %s — %d geo, %d bodies, %d attribution",
+								t.Slug, res.GeoStampsPurged, res.MessageBodiesScrubbed, res.AttributionPurged)
+						}
+						// Phase 47: expire stale undecided KYC cases (document
+						// freshness — a case never finished must not be
+						// decidible forever).
+						if n, err := svc.Kyc.ExpireStale(dispatchCtx, t.ID); err != nil {
+							log.Printf("kyc expiry sweep: tenant %s — %v", t.Slug, err)
+						} else if n > 0 {
+							log.Printf("kyc expiry sweep: tenant %s — %d cases expired", t.Slug, n)
+						}
+						// Phase 48: settlement-timeout recovery — adapter
+						// callbacks are fire-and-forget, so the core recovers
+						// stale IN_FLIGHT payouts and batches on its own.
+						if n, err := svc.Payouts.SweepTimeouts(dispatchCtx, t.ID); err != nil {
+							log.Printf("payout timeout sweep: tenant %s — %v", t.Slug, err)
+						} else if n > 0 {
+							log.Printf("payout timeout sweep: tenant %s — %d compensated", t.Slug, n)
+						}
+						if n, err := svc.Settlements.SweepBatchTimeouts(dispatchCtx, t.ID); err != nil {
+							log.Printf("batch timeout sweep: tenant %s — %v", t.Slug, err)
+						} else if n > 0 {
+							log.Printf("batch timeout sweep: tenant %s — %d compensated", t.Slug, n)
+						}
+						// Phase 67: folio dunning — escalating payment reminders
+						// on issued bill-to-desk statements. The reminders ledger
+						// on each folio is the evidence; one rung per sweep.
+						if res, err := svc.Folios.RunDunning(dispatchCtx, t.ID); err != nil {
+							log.Printf("folio dunning sweep: tenant %s — %v", t.Slug, err)
+						} else if res.Sent+res.Skipped > 0 {
+							log.Printf("folio dunning sweep: tenant %s — %d sent, %d skipped",
+								t.Slug, res.Sent, res.Skipped)
+						}
 					}
-					// Phase 35: deliver due scheduled sends (quiet-hours
-					// deferrals, send-time optimization, drip steps).
-					if n, err := svc.Outreach.RunDue(dispatchCtx, t.ID); err == nil && n > 0 {
-						log.Printf("scheduled-send sweep: tenant %s — %d due", t.Slug, n)
-					}
-					// Phase 35 (O3): advance drip sequences — per-client
-					// progress derived from the sends ledger.
-					if res, err := svc.Sequences.Run(dispatchCtx, t.ID); err == nil && res.Sent+res.Held > 0 {
-						log.Printf("sequence sweep: tenant %s — %d sent, %d held", t.Slug, res.Sent, res.Held)
-					}
-					// Phase 36: speed-to-lead SLA — page the operator roster
-					// for NEW leads past the response window (once per lead).
-					if n, err := svc.Leads.SweepSLA(dispatchCtx, t.ID); err == nil && n > 0 {
-						log.Printf("lead SLA sweep: tenant %s — %d alerted", t.Slug, n)
-					}
-					// Phase 26: weekly acquisition pacing alert (Mondays
-					// 09:00 UTC inside this hourly sweep — fires once).
-					svc.Acquisition.PacingAlertIfDue(dispatchCtx, t.ID)
-					// Phase 46: retention sweep — purge aged geo stamps,
-					// scrub aged closed-conversation message bodies, purge
-					// aged attribution events per the tenant's config.
-					if res, err := svc.Retention.Run(dispatchCtx, t.ID); err != nil {
-						log.Printf("retention sweep: tenant %s — %v", t.Slug, err)
-					} else if res.GeoStampsPurged+res.MessageBodiesScrubbed+res.AttributionPurged > 0 {
-						log.Printf("retention sweep: tenant %s — %d geo, %d bodies, %d attribution",
-							t.Slug, res.GeoStampsPurged, res.MessageBodiesScrubbed, res.AttributionPurged)
-					}
-					// Phase 47: expire stale undecided KYC cases (document
-					// freshness — a case never finished must not be
-					// decidible forever).
-					if n, err := svc.Kyc.ExpireStale(dispatchCtx, t.ID); err != nil {
-						log.Printf("kyc expiry sweep: tenant %s — %v", t.Slug, err)
-					} else if n > 0 {
-						log.Printf("kyc expiry sweep: tenant %s — %d cases expired", t.Slug, n)
-					}
-					// Phase 48: settlement-timeout recovery — adapter
-					// callbacks are fire-and-forget, so the core recovers
-					// stale IN_FLIGHT payouts and batches on its own.
-					if n, err := svc.Payouts.SweepTimeouts(dispatchCtx, t.ID); err != nil {
-						log.Printf("payout timeout sweep: tenant %s — %v", t.Slug, err)
-					} else if n > 0 {
-						log.Printf("payout timeout sweep: tenant %s — %d compensated", t.Slug, n)
-					}
-					if n, err := svc.Settlements.SweepBatchTimeouts(dispatchCtx, t.ID); err != nil {
-						log.Printf("batch timeout sweep: tenant %s — %v", t.Slug, err)
-					} else if n > 0 {
-						log.Printf("batch timeout sweep: tenant %s — %d compensated", t.Slug, n)
-					}
-					// Phase 67: folio dunning — escalating payment reminders
-					// on issued bill-to-desk statements. The reminders ledger
-					// on each folio is the evidence; one rung per sweep.
-					if res, err := svc.Folios.RunDunning(dispatchCtx, t.ID); err != nil {
-						log.Printf("folio dunning sweep: tenant %s — %v", t.Slug, err)
-					} else if res.Sent+res.Skipped > 0 {
-						log.Printf("folio dunning sweep: tenant %s — %d sent, %d skipped",
-							t.Slug, res.Sent, res.Skipped)
-					}
-				}
+				})
 			}
 		}
 	}()

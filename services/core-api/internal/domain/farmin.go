@@ -310,6 +310,53 @@ type FarmInDetail struct {
 }
 
 // DetailForItem returns the LiveryOS hand-off of one request item, if any.
+// DetailsForItems is DetailForItem for a page of requests: keys are
+// requestID+"/"+itemID. Records not cached in memory are read in one query
+// when the store can batch, else one by one.
+func (s *FarmInService) DetailsForItems(tenantID string, keys map[string][2]string) map[string]*FarmInDetail {
+	out := make(map[string]*FarmInDetail, len(keys))
+	recs := make(map[string]*FarmInRecord, len(keys))
+	var missing []string
+	s.mu.Lock()
+	for k, ri := range keys {
+		if rec, ok := s.records[tenantID+"/"+ri[0]+"/"+ri[1]]; ok && rec != nil {
+			recs[k] = rec
+		} else {
+			missing = append(missing, ri[0])
+		}
+	}
+	s.mu.Unlock()
+	if len(missing) > 0 && s.store != nil {
+		if b, ok := s.store.(interface {
+			FarmInRecordsForRequests(tenantID string, requestIDs []string) []*FarmInRecord
+		}); ok {
+			for _, rec := range b.FarmInRecordsForRequests(tenantID, missing) {
+				k := rec.RequestID + "/" + rec.ItemID
+				if _, want := keys[k]; want && recs[k] == nil {
+					recs[k] = rec
+				}
+			}
+		} else {
+			for k, ri := range keys {
+				if recs[k] == nil {
+					if rec, ok := s.store.GetFarmInRecord(tenantID, ri[0], ri[1]); ok {
+						recs[k] = rec
+					}
+				}
+			}
+		}
+	}
+	for k, rec := range recs {
+		d := &FarmInDetail{BookingID: rec.BookingID, Status: "created",
+			AmountMinor: rec.AmountMinor, Currency: rec.Currency}
+		if p, found := s.projections.GetFarmIn(rec.BookingID); found {
+			d.Status, d.VehiclePlate, d.InvoiceID = string(p.Status), p.VehiclePlate, p.InvoiceID
+		}
+		out[k] = d
+	}
+	return out
+}
+
 func (s *FarmInService) DetailForItem(tenantID, requestID, itemID string) (*FarmInDetail, bool) {
 	s.mu.Lock()
 	rec, ok := s.records[tenantID+"/"+requestID+"/"+itemID]

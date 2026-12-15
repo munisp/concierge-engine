@@ -184,3 +184,44 @@ func (s pgSoundscapes) ByStatus(ctx context.Context, tenantID, status string, up
 	}
 	return out, tx.Commit()
 }
+
+func (s pgSoundscapes) DueForAudioRemoval(ctx context.Context, tenantID string, pickupBefore, undatedBefore time.Time, limit int) ([]model.Soundscape, error) {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if limit <= 0 {
+		limit = 100
+	}
+	// First item's pick-up, like Requests().Get()'s Items[0]; 0 or missing = undated.
+	rows, err := tx.QueryContext(ctx,
+		`SELECT `+soundscapeCols+` FROM soundscapes WHERE id IN (
+		   SELECT s.id FROM soundscapes s
+		   LEFT JOIN bookings b ON b.id = s.booking_id
+		   LEFT JOIN LATERAL (
+		     SELECT coalesce(nullif(i.payload->>'pickup_at','')::numeric, 0)::bigint AS pickup
+		       FROM service_items i WHERE i.request_id = b.request_id LIMIT 1) it ON true
+		   WHERE s.tenant_id = $1 AND s.status = 'RENDERED'
+		     AND CASE WHEN coalesce(it.pickup, 0) > 0 THEN to_timestamp(it.pickup) <= $2
+		              ELSE s.created_at <= $3 END
+		   ORDER BY s.updated_at LIMIT $4)
+		 ORDER BY updated_at`,
+		tenantID, pickupBefore, undatedBefore, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Soundscape
+	for rows.Next() {
+		sc, err := scanSoundscape(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}

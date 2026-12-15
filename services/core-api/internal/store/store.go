@@ -75,6 +75,8 @@ type QuoteStore interface {
 	Create(ctx context.Context, q *model.Quote) error
 	Get(ctx context.Context, tenantID, id string) (*model.Quote, error)
 	LatestForRequest(ctx context.Context, tenantID, requestID string) (*model.Quote, error)
+	// ForRequests: every quote version on these requests, one query (list views).
+	ForRequests(ctx context.Context, tenantID string, requestIDs []string) ([]model.Quote, error)
 }
 
 type BookingStore interface {
@@ -89,6 +91,8 @@ type BookingStore interface {
 	// ForRequest: the request's CONFIRMED booking, or ErrNotFound. Create
 	// refuses a second CONFIRMED booking for one request (ErrConflict).
 	ForRequest(ctx context.Context, tenantID, requestID string) (*model.Booking, error)
+	// ForRequests: every booking (any state) on these requests, oldest first, one query.
+	ForRequests(ctx context.Context, tenantID string, requestIDs []string) ([]model.Booking, error)
 }
 
 type DispatchStore interface {
@@ -99,6 +103,8 @@ type DispatchStore interface {
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)
+	// AssignmentsForBookings: assignments on these bookings, oldest first, one query.
+	AssignmentsForBookings(ctx context.Context, tenantID string, bookingIDs []string) ([]model.Assignment, error)
 	// CountClientTrips (Phase 62): completed trips this client took with
 	// this crew member — the matcher's familiarity signal.
 	CountClientTrips(ctx context.Context, tenantID, clientID, crewMemberID string) (int, error)
@@ -513,6 +519,10 @@ type SoundscapeStore interface {
 	ListForClient(ctx context.Context, tenantID, clientID string, limit int) ([]model.Soundscape, error)
 	// ByStatus: rows in status last updated before the cutoff, oldest first (the upkeep sweep).
 	ByStatus(ctx context.Context, tenantID, status string, updatedBefore time.Time, limit int) ([]model.Soundscape, error)
+	// DueForAudioRemoval: RENDERED rows whose ride picked up at or before pickupBefore, or, when the ride has no
+	// pick-up time, made at or before undatedBefore. Oldest first. Decided in the query, so tracks for rides far in
+	// the future never crowd due ones out of a fixed-size scan.
+	DueForAudioRemoval(ctx context.Context, tenantID string, pickupBefore, undatedBefore time.Time, limit int) ([]model.Soundscape, error)
 }
 
 // ------------------------------------------------------------- Phase 3 stores

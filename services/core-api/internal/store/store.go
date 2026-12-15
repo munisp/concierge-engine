@@ -511,6 +511,8 @@ type SoundscapeStore interface {
 	ForBooking(ctx context.Context, tenantID, bookingID string) (*model.Soundscape, error)
 	Update(ctx context.Context, s *model.Soundscape) error
 	ListForClient(ctx context.Context, tenantID, clientID string, limit int) ([]model.Soundscape, error)
+	// ByStatus: rows in status last updated before the cutoff, oldest first (the upkeep sweep).
+	ByStatus(ctx context.Context, tenantID, status string, updatedBefore time.Time, limit int) ([]model.Soundscape, error)
 }
 
 // ------------------------------------------------------------- Phase 3 stores

@@ -193,6 +193,34 @@ func main() {
 		}
 	}()
 
+	// Ride soundscape upkeep (2026-12-15): every minute per tenant, retry renders a restart cut off and remove audio
+	// after the ride. Its own loop: a retry can take as long as a render, and must not hold up the ledger replay.
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-dispatchCtx.Done():
+				return
+			case <-ticker.C:
+				tenants, err := svc.Tenants.List(dispatchCtx)
+				if err != nil {
+					continue
+				}
+				for _, t := range tenants {
+					res, err := svc.Music.Upkeep(dispatchCtx, t.ID)
+					switch {
+					case err != nil:
+						log.Printf("soundscape upkeep: tenant %s — %v", t.Slug, err)
+					case res.Retried+res.Interrupted+res.Expired > 0:
+						log.Printf("soundscape upkeep: tenant %s — %d retried, %d interrupted, %d audio removed after the ride",
+							t.Slug, res.Retried, res.Interrupted, res.Expired)
+					}
+				}
+			}
+		}
+	}()
+
 	// Phase 25: background lifecycle sweeper — hourly per tenant, sends
 	// post-trip follow-ups and consent-gated win-backs through the outreach
 	// engine. Idempotency keys make hourly re-runs safe; the config's

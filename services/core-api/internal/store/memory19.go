@@ -7,6 +7,7 @@ package store
 import (
 	"context"
 	"sort"
+	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -81,6 +82,22 @@ func (s *memSoundscapes) ListForClient(_ context.Context, tenantID, clientID str
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *memSoundscapes) ByStatus(_ context.Context, tenantID, status string, updatedBefore time.Time, limit int) ([]model.Soundscape, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	var out []model.Soundscape
+	for _, sc := range s.m.soundscapes {
+		if sc.TenantID == tenantID && sc.Status == status && sc.UpdatedAt.Before(updatedBefore) {
+			out = append(out, *sc)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.Before(out[j].UpdatedAt) })
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}

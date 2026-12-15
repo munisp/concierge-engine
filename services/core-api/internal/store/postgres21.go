@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -134,6 +135,38 @@ func (s pgSoundscapes) ListForClient(ctx context.Context, tenantID, clientID str
 		`SELECT `+soundscapeCols+` FROM soundscapes
 		 WHERE tenant_id=$1 AND client_id=$2 ORDER BY created_at DESC LIMIT $3`,
 		tenantID, clientID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Soundscape
+	for rows.Next() {
+		sc, err := scanSoundscape(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *sc)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
+}
+
+// ByStatus: rows in status last updated before the cutoff, oldest first (soundscape upkeep, 2026-12-15).
+func (s pgSoundscapes) ByStatus(ctx context.Context, tenantID, status string, updatedBefore time.Time, limit int) ([]model.Soundscape, error) {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := tx.QueryContext(ctx,
+		`SELECT `+soundscapeCols+` FROM soundscapes
+		 WHERE tenant_id=$1 AND status=$2 AND updated_at < $3 ORDER BY updated_at LIMIT $4`,
+		tenantID, status, updatedBefore, limit)
 	if err != nil {
 		return nil, err
 	}

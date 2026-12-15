@@ -1,0 +1,138 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/model"
+)
+
+// testClock is safe to move while the booking's background render reads it.
+type testClock struct{ ns atomic.Int64 }
+
+func newTestClock(t time.Time) *testClock { c := &testClock{}; c.ns.Store(t.UnixNano()); return c }
+func (c *testClock) Now() time.Time       { return time.Unix(0, c.ns.Load()) }
+func (c *testClock) Set(t time.Time)      { c.ns.Store(t.UnixNano()) }
+
+// A render cut off by a restart is retried once by the sweep; a second cut-off degrades it honestly; at most
+// soundscapeRetriesPerSweep retries run per sweep; renders still within SoundscapeStuckAfter are left alone.
+func TestSoundscapeUpkeepStuckRenders(t *testing.T) {
+	clk := newTestClock(time.Now())
+	clock := clk.Now()
+	s := testServices(t, Deps{Now: clk.Now})
+	ctx := context.Background()
+	tenantID := seedTenant(t, s)
+	res, err := s.Clients.Resolve(ctx, tenantID, "+2348066666601", "", "Stuck Rider")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Music.SetProvider(fakeProvider{name: "faketone"})
+	stuckRow := func(label, detail string) *model.Soundscape {
+		t.Helper()
+		bid := bookAt(t, s, tenantID, res.Client.ID, label, clock.Add(48*time.Hour).Unix(), 1)
+		sc := &model.Soundscape{ID: NewID(), TenantID: tenantID, BookingID: bid, ClientID: res.Client.ID,
+			Status: model.SoundscapeRendering, Genre: "jazz", Detail: detail, IdempotencyKey: "soundscape:test-stuck:" + bid, // apart from the booking's own background render
+			CreatedAt: clock, UpdatedAt: clock}
+		if err := s.Store.Soundscapes().Create(ctx, sc); err != nil {
+			t.Fatal(err)
+		}
+		return sc
+	}
+	var first []*model.Soundscape
+	for i := 0; i < 5; i++ {
+		first = append(first, stuckRow(fmt.Sprintf("stuck-%d", i), ""))
+	}
+	twice := stuckRow("stuck-twice", soundscapeRetryMark)
+
+	clock = clock.Add(SoundscapeStuckAfter + time.Minute)
+	clk.Set(clock)
+	fresh := stuckRow("in-flight", "") // just started: must be left alone
+	got, err := s.Music.Upkeep(ctx, tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Retried != soundscapeRetriesPerSweep || got.Interrupted != 1 {
+		t.Fatalf("first sweep: %+v", got)
+	}
+	tw, _ := s.Store.Soundscapes().Get(ctx, tenantID, twice.ID)
+	if tw.Status != model.SoundscapeDegraded || tw.Detail != "render-interrupted" || tw.AiComposed || tw.FallbackID != "curated:jazz-standards" {
+		t.Fatalf("cut off twice should degrade honestly: %+v", tw)
+	}
+	if f, _ := s.Store.Soundscapes().Get(ctx, tenantID, fresh.ID); f.Status != model.SoundscapeRendering || f.Detail != "" {
+		t.Fatalf("an in-flight render was touched: %+v", f)
+	}
+
+	got, err = s.Music.Upkeep(ctx, tenantID) // the 2 left over from the budget
+	if err != nil || got.Retried != 2 || got.Interrupted != 0 {
+		t.Fatalf("second sweep: %+v %v", got, err)
+	}
+	for _, sc := range first {
+		r, _ := s.Store.Soundscapes().Get(ctx, tenantID, sc.ID)
+		if r.Status != model.SoundscapeRendered || !r.AiComposed || r.MediaID == "" || r.Detail == soundscapeRetryMark {
+			t.Fatalf("retried render should be RENDERED: %+v", r)
+		}
+	}
+	if got, _ = s.Music.Upkeep(ctx, tenantID); got != (UpkeepResult{}) {
+		t.Fatalf("nothing left to do, got %+v", got)
+	}
+}
+
+// Audio stays until SoundscapeKeepAfterPickup after the pick-up, then is deleted and the row becomes EXPIRED
+// (provenance kept, no audio claimed). A re-render afterwards makes a fresh track.
+func TestSoundscapeUpkeepRemovesAudioAfterRide(t *testing.T) {
+	clk := newTestClock(time.Now())
+	clock := clk.Now()
+	s := testServices(t, Deps{Now: clk.Now})
+	ctx := context.Background()
+	tenantID := seedTenant(t, s)
+	res, err := s.Clients.Resolve(ctx, tenantID, "+2348066666602", "", "Done Rider")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Music.SetProvider(fakeProvider{name: "faketone"})
+	pickup := clock.Add(48 * time.Hour)
+	bid := bookAt(t, s, tenantID, res.Client.ID, "expire", pickup.Unix(), 1)
+	sc, err := s.Music.Generate(ctx, tenantID, bid)
+	if err != nil || sc.Status != model.SoundscapeRendered {
+		t.Fatalf("render: %+v %v", sc, err)
+	}
+	mediaID := sc.MediaID
+
+	clock = pickup.Add(SoundscapeKeepAfterPickup - time.Hour)
+	clk.Set(clock)
+	if got, _ := s.Music.Upkeep(ctx, tenantID); got.Expired != 0 {
+		t.Fatalf("audio removed before %v after the ride: %+v", SoundscapeKeepAfterPickup, got)
+	}
+	if _, err := s.Music.Audio(ctx, tenantID, bid); err != nil {
+		t.Fatalf("audio should still play: %v", err)
+	}
+
+	clock = pickup.Add(SoundscapeKeepAfterPickup + time.Hour)
+	clk.Set(clock)
+	if got, _ := s.Music.Upkeep(ctx, tenantID); got.Expired != 1 {
+		t.Fatalf("audio not removed after the ride: %+v", got)
+	}
+	if _, err := s.Store.Media().Get(ctx, tenantID, mediaID); !errors.Is(err, httpx.ErrNotFound) {
+		t.Fatalf("media should be deleted, got %v", err)
+	}
+	if _, err := s.Music.Audio(ctx, tenantID, bid); !errors.Is(err, httpx.ErrNotFound) {
+		t.Fatalf("audio route should 404 after expiry, got %v", err)
+	}
+	v, _ := s.Music.View(ctx, tenantID, bid)
+	if v.Status != model.SoundscapeExpired || v.HasAudio || !v.AiComposed || v.Provider != "faketone" {
+		t.Fatalf("expired view: %+v", v)
+	}
+	if got, _ := s.Music.Upkeep(ctx, tenantID); got.Expired != 0 {
+		t.Fatalf("expired twice: %+v", got)
+	}
+
+	again, err := s.Music.Regenerate(ctx, tenantID, bid)
+	if err != nil || again.Status != model.SoundscapeRendered || again.MediaID == "" {
+		t.Fatalf("re-render after expiry: %+v %v", again, err)
+	}
+}

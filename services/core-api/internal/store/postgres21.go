@@ -236,16 +236,16 @@ func (s pgSoundscapes) RetryableDegraded(ctx context.Context, tenantID string, p
 		limit = 10
 	}
 	rows, err := tx.QueryContext(ctx,
-		`SELECT `+soundscapeCols+` FROM soundscapes s2 JOIN (
-		   SELECT s.id, it.pickup FROM soundscapes s
+		`SELECT `+soundscapeCols+` FROM soundscapes JOIN (
+		   SELECT s.id AS due_id, it.pickup AS due_pickup FROM soundscapes s
 		   JOIN bookings b ON b.id = s.booking_id
 		   JOIN LATERAL (
 		     SELECT coalesce(nullif(i.payload->>'pickup_at','')::numeric, 0)::bigint AS pickup
 		       FROM service_items i WHERE i.request_id = b.request_id LIMIT 1) it ON true
 		   WHERE s.tenant_id = $1 AND s.status = 'DEGRADED' AND s.detail LIKE 'provider-error%'
 		     AND s.updated_at < $3 AND it.pickup > extract(epoch from $2::timestamptz)
-		   ORDER BY it.pickup LIMIT $4) due ON due.id = s2.id
-		 ORDER BY due.pickup`,
+		   ORDER BY it.pickup LIMIT $4) due ON due.due_id = soundscapes.id
+		 ORDER BY due.due_pickup`,
 		tenantID, pickupAfter, idleBefore, limit)
 	if err != nil {
 		return nil, err

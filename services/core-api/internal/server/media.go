@@ -222,25 +222,28 @@ func (h *handlers) updateCatalogService(w http.ResponseWriter, r *http.Request) 
 	// create path requires, so an update cannot push the record into a
 	// state Add would refuse.
 	if body.Name != nil {
-		if *body.Name == "" {
-			httpx.WriteError(w, httpx.ErrValidation)
+		v, err := domain.CleanCatalogName(*body.Name)
+		if err != nil {
+			httpx.WriteError(w, err)
 			return
 		}
-		svc.Name = *body.Name
+		svc.Name = v
 	}
 	if body.Vertical != nil {
-		if *body.Vertical == "" {
-			httpx.WriteError(w, httpx.ErrValidation)
+		v, err := domain.CleanCatalogVertical(*body.Vertical)
+		if err != nil {
+			httpx.WriteError(w, err)
 			return
 		}
-		svc.Vertical = *body.Vertical
+		svc.Vertical = v
 	}
 	if body.Currency != nil {
-		if *body.Currency == "" {
-			httpx.WriteError(w, httpx.ErrValidation)
+		v, err := domain.CleanCatalogCurrency(*body.Currency)
+		if err != nil {
+			httpx.WriteError(w, err)
 			return
 		}
-		svc.Currency = *body.Currency
+		svc.Currency = v
 	}
 	if body.BaseMinor != nil {
 		if *body.BaseMinor < 0 {
@@ -297,6 +300,9 @@ func (h *handlers) siteMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	md, err := h.svc.Store.Media().Get(r.Context(), t.ID, r.PathValue("mediaID"))
+	if err == nil && md.Kind == model.MediaKindSoundscape {
+		err = httpx.ErrNotFound // a rider's music is theirs: only their track link serves it
+	}
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

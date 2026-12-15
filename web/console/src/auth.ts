@@ -7,8 +7,10 @@
 //
 // Token claims (set by the realm): org_id / org_name = the business the user
 // belongs to; realm role = one of viewer, chauffeur, dispatcher, concierge,
-// tenant-owner, platform-admin. core-api enforces all of this; the console
-// only uses it to show the right things.
+// tenant-owner, platform-admin, or partner (a hotel or referral partner's
+// staff: the token also carries partner_id, and they get the partner desk
+// instead of the console). core-api enforces all of this; the console only
+// uses it to show the right things.
 import Keycloak from "keycloak-js";
 
 export type Session = {
@@ -18,12 +20,13 @@ export type Session = {
   orgId: string;
   orgName: string;
   isPlatformAdmin: boolean;
+  isPartner: boolean;
 };
 
 type AuthConfig = { url: string; realm: string; clientId: string };
 
 const PUBLIC_PAGES = ["/track", "/chauffeur", "/partner"];
-const APP_ROLES = ["platform-admin", "tenant-owner", "concierge", "dispatcher", "chauffeur", "viewer"];
+const APP_ROLES = ["platform-admin", "tenant-owner", "concierge", "dispatcher", "chauffeur", "viewer", "partner"];
 
 let kc: Keycloak | null = null;
 let session: Session | null = null;
@@ -64,6 +67,7 @@ export async function initAuth(): Promise<Session | null> {
     orgId: str("org_id"),
     orgName: str("org_name"),
     isPlatformAdmin: role === "platform-admin",
+    isPartner: role === "partner",
   };
   return session;
 }

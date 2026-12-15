@@ -115,6 +115,18 @@ class ToolExecutor:
                             "ok": result.ok})
         return result
 
+    async def read(self, tenant_id: str, path: str) -> Any:
+        """Read-only GET against core-api (timeline, catalog, client 360).
+        Returns parsed JSON, or None on any failure: reads never break a turn."""
+        try:
+            async with httpx.AsyncClient(base_url=self.core, timeout=10.0,
+                                         headers={"X-Tenant-ID": tenant_id}) as client:
+                r = await client.get(path)
+                r.raise_for_status()
+                return r.json()
+        except Exception:
+            return None
+
     async def _dispatch(self, tenant_id: str, conversation_id: str, tool: str,
                         args: dict[str, Any], turn: int) -> ToolResult:
         headers = {"X-Tenant-ID": tenant_id}

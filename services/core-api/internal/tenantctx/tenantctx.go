@@ -14,6 +14,7 @@ package tenantctx
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -203,6 +204,21 @@ func Middleware(next http.Handler) http.Handler {
 					})
 					return
 				}
+				if claims != nil && claims.PrimaryRole() == rbac.Partner {
+					// Partner desk: like a partner-scoped API key — the
+					// business and the partner both come from the token, and
+					// only the /v1/partner/* surface is reachable.
+					if claims.TenantID == "" || claims.PartnerID == "" || !strings.HasPrefix(r.URL.Path, "/v1/partner/") {
+						httpx.WriteError(w, httpx.ErrForbidden)
+						return
+					}
+					ctx := WithTenant(r.Context(), claims.TenantID)
+					ctx = context.WithValue(ctx, ctxScopesKey{}, []string{"partner"})
+					ctx = context.WithValue(ctx, ctxPartnerKey{}, claims.PartnerID)
+					ctx = rbac.WithRole(ctx, rbac.Partner)
+					next.ServeHTTP(w, r.WithContext(ctx))
+					return
+				}
 				if claims != nil {
 					// Valid OIDC token — map role to scopes and enforce.
 					scopes := rbac.ScopesForRole(claims.PrimaryRole())
@@ -240,7 +256,12 @@ func Middleware(next http.Handler) http.Handler {
 
 			// 2. API-key path (Bearer cek_...).
 			if id == "" && keyAuth != nil {
-				if tid, scopes, partnerID, err := keyAuth(r.Context(), authHeader); err == nil {
+				tid, scopes, partnerID, err := keyAuth(r.Context(), authHeader)
+				if errors.Is(err, httpx.ErrUnavailable) {
+					httpx.WriteError(w, err)
+					return
+				}
+				if err == nil {
 					if partnerID != "" {
 						// Phase 56: partner-scoped keys reach ONLY the
 						// /v1/partner/* surface — never the tenant API.

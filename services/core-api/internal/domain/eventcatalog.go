@@ -45,6 +45,8 @@ var EventCatalog = []EventSpec{
 	{"payment.refund_initiated", "payment", "Refund initiated at the PSP (async confirm)", []string{"amount_minor", "psp"}},
 	{"payment.refunded", "payment", "Refund confirmed; ledger reversal posted", nil},
 	{"ledger.posting_pending", "ledger", "Ledger unreachable — posting queued for reconciliation", []string{"debit", "credit", "amount_minor", "idempotency_key"}},
+	{"ledger.posting_replayed", "ledger", "A posting that missed TigerBeetle was replayed and landed", []string{"idempotency_key", "amount_minor", "currency", "transfer_id"}},
+	{"ledger.posting_stuck", "ledger", "A posting has not reached TigerBeetle for 10+ minutes — check the ledger adapter", []string{"posting_id", "idempotency_key", "amount_minor", "currency", "since", "error"}},
 
 	{"dispatch.assignment_created", "assignment", "Resource assigned to a booking", []string{"booking_id", "fleet_resource_id"}},
 	{"chauffeur.assigned", "assignment", "Chauffeur magic link issued", []string{"booking_id"}},

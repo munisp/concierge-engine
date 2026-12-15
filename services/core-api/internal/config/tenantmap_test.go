@@ -11,3 +11,10 @@ func TestParseTenantMap(t *testing.T) {
 		t.Fatal("empty must be empty")
 	}
 }
+
+func TestParseBusinessLinks(t *testing.T) {
+	m := parseBusinessLinks(" biz-a=PT:k1 ;biz-b=NG:k2;bad;c=PT:;=PT:x")
+	if len(m) != 2 || m["biz-a"] != (LiveryOSLink{"PT", "k1"}) || m["biz-b"] != (LiveryOSLink{"NG", "k2"}) {
+		t.Fatalf("got %v", m)
+	}
+}

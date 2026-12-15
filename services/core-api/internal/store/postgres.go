@@ -535,6 +535,16 @@ func (s pgCatalog) Get(ctx context.Context, tenantID, id string) (*model.Catalog
 type pgRequests struct{ p *postgres }
 
 func (s pgRequests) Create(ctx context.Context, r *model.ServiceRequest) error {
+	err := s.create(ctx, r)
+	if isUniqueViolation(err) {
+		// A simultaneous call with the same idempotency key inserted first:
+		// this call is a replay of it — read the original back (one retry).
+		return s.create(ctx, r)
+	}
+	return err
+}
+
+func (s pgRequests) create(ctx context.Context, r *model.ServiceRequest) error {
 	tx, err := s.p.tenantTx(ctx, r.TenantID)
 	if err != nil {
 		return err
@@ -670,7 +680,7 @@ func (s pgQuotes) Create(ctx context.Context, q *model.Quote) error {
 	return tx.Commit()
 }
 
-func (s pgQuotes) scan(row *sql.Row) (*model.Quote, error) {
+func (s pgQuotes) scan(row interface{ Scan(...any) error }) (*model.Quote, error) {
 	var q model.Quote
 	var lines []byte
 	var expiresAt sql.NullTime
@@ -729,6 +739,9 @@ func (s pgBookings) Create(ctx context.Context, b *model.Booking) error {
 		 VALUES ($1,$2,$3,$4,$5,coalesce(nullif($6,''),'direct'),nullif($7,'')::uuid)`,
 		b.ID, b.TenantID, b.RequestID, b.QuoteID, b.State, b.SourceKind, b.SourcePartnerID)
 	if err != nil {
+		if isUniqueViolation(err) {
+			return httpx.ErrConflict // the request is already booked (0054)
+		}
 		return err
 	}
 	return tx.Commit()
@@ -823,9 +836,9 @@ func (s pgDispatch) AddCrewMember(ctx context.Context, c *model.CrewMember) erro
 	langs := marshalStringSlice(c.Languages)
 	styles := marshalStringSlice(c.Styles)
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO crew_members (id, tenant_id, full_name, certificates, languages, styles, quality_score, active)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		c.ID, c.TenantID, c.FullName, certs, langs, styles, c.QualityScore, c.Active)
+		`INSERT INTO crew_members (id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		c.ID, c.TenantID, c.FullName, certs, langs, styles, c.QualityScore, c.Active, c.Vetted)
 	if err != nil {
 		return err
 	}
@@ -839,7 +852,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active FROM crew_members ORDER BY full_name`)
+		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted FROM crew_members ORDER BY full_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -848,7 +861,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	for rows.Next() {
 		var c model.CrewMember
 		var certs, langs, styles []byte
-		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active); err != nil {
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(certs, &c.Certificates)

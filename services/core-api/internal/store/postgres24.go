@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -42,6 +43,39 @@ func (s pgRequests) ForSource(ctx context.Context, tenantID, partnerID string, l
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	rows.Close()
+	// The trip lives on the items: load them all in one query rather than a
+	// Get per request (the partner Rides list read 100 requests one by one).
+	if len(out) > 0 {
+		ids := make([]string, len(out))
+		at := make(map[string]int, len(out))
+		for i, r := range out {
+			ids[i], at[r.ID] = r.ID, i
+		}
+		items, err := tx.QueryContext(ctx,
+			`SELECT request_id::text, payload FROM service_items WHERE request_id = ANY($1::uuid[])`, ids) // no ORDER BY, like Get: items keep insertion order
+		if err != nil {
+			return nil, err
+		}
+		defer items.Close()
+		for items.Next() {
+			var rid string
+			var payload []byte
+			if err := items.Scan(&rid, &payload); err != nil {
+				return nil, err
+			}
+			var item model.ServiceItem
+			if err := json.Unmarshal(payload, &item); err != nil {
+				return nil, err
+			}
+			if i, ok := at[rid]; ok {
+				out[i].Items = append(out[i].Items, item)
+			}
+		}
+		if err := items.Err(); err != nil {
+			return nil, err
+		}
 	}
 	return out, tx.Commit()
 }

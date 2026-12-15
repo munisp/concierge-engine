@@ -52,16 +52,6 @@ func (svc *FolioService) recordPayment(ctx context.Context, tenantID, folioID st
 	if method == "" {
 		method = "other"
 	}
-	f, err := svc.s.Store.Folios().Get(ctx, tenantID, folioID)
-	if err != nil {
-		return nil, err
-	}
-	if f.State != model.FolioIssued {
-		return nil, httpx.ErrConflict // only an issued statement can take payments
-	}
-	if amountMinor > f.OutstandingMinor() {
-		return nil, httpx.ErrConflict // recorded money never exceeds the statement
-	}
 	tenant, err := svc.s.Store.Tenants().Get(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -71,27 +61,40 @@ func (svc *FolioService) recordPayment(ctx context.Context, tenantID, folioID st
 		Reference:  strings.TrimSpace(reference),
 		ReceivedAt: svc.s.Now(), RecordedBy: recordedBy,
 	}
-	// Money truth, proportional to this payment: partner clearing clears
-	// into tenant revenue net of the platform fee — the same split as a
-	// card capture, keyed per payment so a retry can never double-post.
-	fee := PlatformFeeMinor(tenant.PricingRules, amountMinor)
-	net := amountMinor - fee
-	if err := svc.s.Payments.post(ctx, tenantID, "",
-		"PARTNER_CLEARING", "TENANT_REVENUE", net, f.Currency, "folio:net:"+f.ID+":"+pay.ID); err != nil {
-		return nil, err
-	}
-	if err := svc.s.Payments.post(ctx, tenantID, "",
-		"PARTNER_CLEARING", "PLATFORM_FEES", fee, f.Currency, "folio:fee:"+f.ID+":"+pay.ID); err != nil {
-		return nil, err
-	}
-	f.Payments = append(f.Payments, pay)
 	settled := false
-	if f.OutstandingMinor() == 0 {
-		f.State = model.FolioSettled
-		f.SettledAt = svc.s.Now()
-		settled = true
-	}
-	if err := svc.s.Store.Folios().Update(ctx, f); err != nil {
+	// The check, the ledger posts and the save happen under the folio's row
+	// lock: two people recording the same payment at once are served one
+	// after the other, and the second sees nothing left owing (409) instead
+	// of posting the money to the ledger a second time.
+	f, err := svc.s.Store.Folios().Mutate(ctx, tenantID, folioID, func(f *model.Folio) error {
+		if f.State != model.FolioIssued {
+			return httpx.ErrConflict // only an issued statement can take payments
+		}
+		if amountMinor > f.OutstandingMinor() {
+			return httpx.ErrConflict // recorded money never exceeds the statement
+		}
+		// Money truth, proportional to this payment: partner clearing clears
+		// into tenant revenue net of the platform fee — the same split as a
+		// card capture, keyed per payment so a retry can never double-post.
+		fee := PlatformFeeMinor(tenant.PricingRules, amountMinor)
+		net := amountMinor - fee
+		if err := svc.s.Payments.post(ctx, tenantID, "",
+			"PARTNER_CLEARING", "TENANT_REVENUE", net, f.Currency, "folio:net:"+f.ID+":"+pay.ID); err != nil {
+			return err
+		}
+		if err := svc.s.Payments.post(ctx, tenantID, "",
+			"PARTNER_CLEARING", "PLATFORM_FEES", fee, f.Currency, "folio:fee:"+f.ID+":"+pay.ID); err != nil {
+			return err
+		}
+		f.Payments = append(f.Payments, pay)
+		if f.OutstandingMinor() == 0 {
+			f.State = model.FolioSettled
+			f.SettledAt = svc.s.Now()
+			settled = true
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	svc.s.Events.Emit(ctx, tenantID, "partner", f.PartnerID, "channel.folio_payment_recorded",

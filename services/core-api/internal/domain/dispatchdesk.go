@@ -29,20 +29,48 @@ type DispatchBooking struct {
 	Currency         string    `json:"currency,omitempty"`
 	AssignmentID     string    `json:"assignment_id,omitempty"`
 	AssignmentStatus string    `json:"assignment_status,omitempty"`
+	RequestID        string    `json:"request_id,omitempty"`
+	ItemID           string    `json:"item_id,omitempty"`
+	// LiveryOS is set once the trip was handed to LiveryOS (farm-in).
+	LiveryOS *FarmInDetail `json:"liveryos,omitempty"`
 }
+
+// BookingsDefaultLimit is the page size when the caller asks for none.
+// The desk works from recent bookings; older ones page in with offset.
+const BookingsDefaultLimit = 200
 
 // Bookings lists the tenant's bookings, newest first, each with its trip
 // details and current assignment. Missing pieces (a deleted client, an old
 // quote) leave fields empty rather than failing the list.
-func (svc *DispatchService) Bookings(ctx context.Context, tenantID string) ([]DispatchBooking, error) {
+//
+// Only one page (limit rows from offset) is filled in: filling every
+// booking took 3 lookups each, 10 s at ~4,700 bookings (test round 3, D8).
+// total is the number of bookings before paging.
+func (svc *DispatchService) Bookings(ctx context.Context, tenantID string, limit, offset int) (rows []DispatchBooking, total int, err error) {
 	st := svc.s.Store
 	bookings, err := st.Bookings().List(ctx, tenantID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	sort.SliceStable(bookings, func(i, j int) bool { return bookings[i].CreatedAt.After(bookings[j].CreatedAt) })
+	total = len(bookings)
+	if limit <= 0 {
+		limit = BookingsDefaultLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	bookings = bookings[offset:end]
 	assignments, err := st.Dispatch().ListAssignments(ctx, tenantID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	byBooking := map[string]model.Assignment{}
 	for _, a := range assignments {
@@ -50,9 +78,10 @@ func (svc *DispatchService) Bookings(ctx context.Context, tenantID string) ([]Di
 			byBooking[a.BookingID] = a
 		}
 	}
+	clients := map[string]*model.Client{}
 	out := make([]DispatchBooking, 0, len(bookings))
 	for _, b := range bookings {
-		row := DispatchBooking{ID: b.ID, State: b.State, CreatedAt: b.CreatedAt}
+		row := DispatchBooking{ID: b.ID, State: b.State, CreatedAt: b.CreatedAt, RequestID: b.RequestID}
 		if q, err := st.Quotes().Get(ctx, tenantID, b.QuoteID); err == nil {
 			row.TotalMinor, row.Currency = q.TotalMinor, q.Currency
 		}
@@ -61,8 +90,21 @@ func (svc *DispatchService) Bookings(ctx context.Context, tenantID string) ([]Di
 				it := r.Items[0]
 				row.PickupAddress, row.DropoffAddress = it.PickupAddress, it.DropoffAddress
 				row.PickupAt, row.VehicleClass = it.PickupAt, it.VehicleClass
+				row.ItemID = it.ID
+				if svc.s.FarmIn != nil {
+					if d, ok := svc.s.FarmIn.DetailForItem(tenantID, b.RequestID, it.ID); ok {
+						row.LiveryOS = d
+					}
+				}
 			}
-			if c, err := st.Clients().Get(ctx, tenantID, r.ClientID); err == nil {
+			c, seen := clients[r.ClientID]
+			if !seen {
+				if got, err := st.Clients().Get(ctx, tenantID, r.ClientID); err == nil {
+					c = got
+				}
+				clients[r.ClientID] = c
+			}
+			if c != nil {
 				row.ClientName, row.ClientPhone = c.FullName, c.Phone
 			}
 		}
@@ -71,6 +113,5 @@ func (svc *DispatchService) Bookings(ctx context.Context, tenantID string) ([]Di
 		}
 		out = append(out, row)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
-	return out, nil
+	return out, total, nil
 }

@@ -74,7 +74,7 @@ export type DispatchStream = {
   close(): void;
 };
 
-/** Dispatch board live feed (server-sent events: assignment, trip_status,
+/** Dispatch board live feed (server-sent events: booking, assignment, trip_status,
  *  geostamp). Read with fetch rather than EventSource so the sign-in token
  *  goes in a header, not the URL. Reconnects after 3 s like EventSource. */
 export function dispatchStream(tenantId: string): DispatchStream {

@@ -140,7 +140,7 @@ func TestInsightsOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	fleet := &model.FleetResource{ID: NewID(), TenantID: tenantID, Kind: "sedan", Label: "S-Class 1", Active: true}
-	crew := &model.CrewMember{ID: NewID(), TenantID: tenantID, FullName: "A. Driver", Active: true}
+	crew := &model.CrewMember{ID: NewID(), TenantID: tenantID, FullName: "A. Driver", Active: true, Vetted: true}
 	_ = s.Store.Dispatch().AddFleetResource(ctx, fleet)
 	_ = s.Store.Dispatch().AddCrewMember(ctx, crew)
 	a := &model.Assignment{ID: NewID(), TenantID: tenantID, BookingID: b.ID,

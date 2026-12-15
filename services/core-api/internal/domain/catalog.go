@@ -10,8 +10,8 @@ import (
 type CatalogService struct{ s *Services }
 
 func (svc *CatalogService) Add(ctx context.Context, c *model.CatalogService) (*model.CatalogService, error) {
-	if c.Vertical == "" || c.Name == "" || c.Currency == "" {
-		return nil, httpx.ErrValidation
+	if err := validateCatalogService(c); err != nil {
+		return nil, err
 	}
 	if c.ID == "" {
 		c.ID = NewID()

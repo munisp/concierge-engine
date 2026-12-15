@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api, dispatchStream, getTenantId } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
@@ -29,6 +29,24 @@ type DeskBooking = {
   currency?: string;
   assignment_id?: string;
   assignment_status?: string;
+  request_id?: string;
+  item_id?: string;
+  // Set once the trip was handed to LiveryOS; status comes from LiveryOS's own events.
+  liveryos?: {
+    booking_id: string;
+    status: string;
+    amount_minor: number;
+    currency: string;
+    vehicle_plate?: string;
+    invoice_id?: string;
+  };
+};
+
+const LIVERYOS_STATUS: Record<string, string> = {
+  created: "Sent, waiting for LiveryOS",
+  booking_created: "Booked in LiveryOS",
+  trip_assigned: "Driver and car assigned",
+  settled: "Driven, invoiced and paid",
 };
 
 function money(minor: number, currency?: string) {
@@ -37,9 +55,34 @@ function money(minor: number, currency?: string) {
   } catch { return `${(minor / 100).toFixed(2)} ${currency ?? ""}`; }
 }
 
+const BOOKINGS_PAGE = 200;
+const BOOKINGS_MAX_PER_CALL = 1000; // the API's own cap on limit
+
+/** The newest `want` bookings, in calls of at most BOOKINGS_MAX_PER_CALL, plus the total. */
+async function loadBookings(want: number): Promise<{ rows: DeskBooking[]; total: number }> {
+  const rows: DeskBooking[] = [];
+  let total = 0;
+  for (let offset = 0; offset < want; offset += BOOKINGS_MAX_PER_CALL) {
+    const limit = Math.min(BOOKINGS_MAX_PER_CALL, want - offset);
+    const resp = await apiFetch(`/v1/bookings?limit=${limit}&offset=${offset}`);
+    if (!resp.ok) throw new Error(`bookings: ${resp.status} ${await resp.text()}`);
+    const page = (await resp.json()) as DeskBooking[];
+    total = Number(resp.headers.get("X-Total-Count") ?? rows.length + page.length);
+    rows.push(...page);
+    if (page.length < limit) break;
+  }
+  return { rows, total };
+}
+
 export default function Dispatch() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [bookings, setBookings] = useState<DeskBooking[]>([]);
+  // The bookings list is paged newest first (GET /v1/bookings, X-Total-Count): the board
+  // shows the newest `shown` and offers older ones on request.
+  const [shown, setShown] = useState(BOOKINGS_PAGE);
+  const [totalBookings, setTotalBookings] = useState(0);
+  const shownRef = useRef(shown); // timers and the live stream call an older refresh(); they read the window here
+  shownRef.current = shown;
   const [pickCar, setPickCar] = useState<Record<string, string>>({});
   const [pickCrew, setPickCrew] = useState<Record<string, string>>({});
   const [pickPartner, setPickPartner] = useState<Record<string, string>>({});
@@ -75,7 +118,9 @@ export default function Dispatch() {
   async function refresh() {
     try {
       setAssignments(await api.get<Assignment[]>("/v1/dispatch/assignments"));
-      setBookings(await api.get<DeskBooking[]>("/v1/bookings"));
+      const page = await loadBookings(shownRef.current);
+      setBookings(page.rows);
+      setTotalBookings(page.total);
       setPartners(await api.get<{ id: string; name: string; status: string }[]>("/v1/partners").catch(() => []));
       setFleet(await api.get<FleetResource[]>("/v1/dispatch/fleet"));
       setCrew(await api.get<CrewMember[]>("/v1/dispatch/crew"));
@@ -111,6 +156,24 @@ export default function Dispatch() {
     }
   }
 
+  // Vetting is its own step: a chauffeur is added unvetted and can't be assigned until staff mark them vetted.
+  async function setVetted(c: CrewMember, vetted: boolean) {
+    setError("");
+    try {
+      await api.put(`/v1/dispatch/crew/${c.id}/vetting`, { vetted });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  // Showing older bookings re-reads the board with the bigger window.
+  const firstShown = useRef(true);
+  useEffect(() => {
+    if (firstShown.current) { firstShown.current = false; return; }
+    refresh();
+  }, [shown]);
+
   useEffect(() => {
     refresh();
     if (!getTenantId()) return;
@@ -119,6 +182,7 @@ export default function Dispatch() {
       setEvents((prev) => [`${e.type}: ${e.data}`, ...prev].slice(0, 50));
       refresh();
     };
+    es.addEventListener("booking", onEvent); // a newly confirmed booking to dispatch
     es.addEventListener("assignment", onEvent);
     es.addEventListener("trip_status", onEvent);
     es.addEventListener("geostamp", onEvent);
@@ -160,6 +224,23 @@ export default function Dispatch() {
     }
   }
 
+  // Hand the trip to LiveryOS: it books it with its own drivers and cars, and
+  // reports back (assigned, invoiced and paid) through its events.
+  const [sending, setSending] = useState("");
+  async function sendToLiveryOS(b: DeskBooking) {
+    if (!b.request_id || !b.item_id) return;
+    setError("");
+    setSending(b.id);
+    try {
+      await api.post(`/v1/requests/${b.request_id}/farm-in`, { item_id: b.item_id });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending("");
+    }
+  }
+
   // The chauffeur's own trip page (signed link, no sign-in needed).
   async function chauffeurLink(a: Assignment) {
     try {
@@ -175,7 +256,17 @@ export default function Dispatch() {
   const carName = (id?: string) => fleet.find((f) => f.id === id)?.label ?? (id ? id.slice(0, 8) : "—");
   const crewName = (id?: string) => crew.find((c) => c.id === id)?.full_name ?? (id ? id.slice(0, 8) : "—");
   const bookingOf = (id: string) => bookings.find((b) => b.id === id);
-  const waiting = bookings.filter((b) => !b.assignment_id);
+  const waiting = bookings.filter((b) => !b.assignment_id && !b.liveryos);
+  const handedOff = bookings.filter((b) => b.liveryos);
+  const openHandOffs = handedOff.some((b) => b.liveryos?.status !== "settled");
+
+  // LiveryOS reports back by webhook, not on this page's live stream: re-read
+  // while a hand-off is still open.
+  useEffect(() => {
+    if (!openHandOffs) return;
+    const t = window.setInterval(refresh, 10000);
+    return () => window.clearInterval(t);
+  }, [openHandOffs]);
 
   const next: Record<string, string> = {
     ASSIGNED: "EN_ROUTE_TO_PICKUP",
@@ -212,23 +303,64 @@ export default function Dispatch() {
                       <select aria-label="Chauffeur" value={pickCrew[b.id] ?? ""}
                         onChange={(e) => setPickCrew((p) => ({ ...p, [b.id]: e.target.value }))}>
                         <option value="">Chauffeur…</option>
-                        {crew.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
+                        {crew.filter((c) => c.active && c.vetted).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
                       </select>
                       <select aria-label="Partner" value={pickPartner[b.id] ?? ""}
                         onChange={(e) => setPickPartner((p) => ({ ...p, [b.id]: e.target.value }))}>
                         <option value="">or a partner…</option>
-                        {partners.filter((x) => x.status !== "SUSPENDED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        {partners.filter((x) => x.status === "VETTED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                       </select>
                       <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
                     </div>
                     <MatchPanel bookingID={b.id} onDone={refresh} onError={setError} />
+                    {b.request_id && b.item_id && (
+                      <button className="secondary" onClick={() => sendToLiveryOS(b)} disabled={sending === b.id}>
+                        {sending === b.id ? "Sending…" : "Send to LiveryOS"}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
+        {totalBookings > bookings.length && (
+          <p className="muted">
+            Showing the newest {bookings.length} of {totalBookings} bookings.{" "}
+            <button type="button" onClick={() => setShown((n) => n + BOOKINGS_PAGE)}>Show older bookings</button>
+          </p>
+        )}
       </div>
+      {handedOff.length > 0 && (
+        <div className="card liveryos">
+          <h2>Handed to LiveryOS ({handedOff.length})</h2>
+          <p className="muted">LiveryOS drives these with its own chauffeurs and cars, and reports back as it goes.</p>
+          <table>
+            <thead><tr><th>Client</th><th>Trip</th><th>Client paid</th><th>LiveryOS price</th><th>Status</th><th>LiveryOS</th></tr></thead>
+            <tbody>
+              {handedOff.map((b) => {
+                const l = b.liveryos!;
+                return (
+                  <tr key={b.id}>
+                    <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? new Date(b.pickup_at * 1000).toLocaleString() : ""}</span></td>
+                    <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
+                    <td>{money(b.total_minor, b.currency)}</td>
+                    <td>{money(l.amount_minor, l.currency)}
+                      {b.currency === l.currency && <><br /><span className="muted">margin {money(b.total_minor - l.amount_minor, l.currency)}</span></>}
+                    </td>
+                    <td><strong>{LIVERYOS_STATUS[l.status] ?? l.status}</strong>
+                      {l.vehicle_plate && <><br /><span className="muted">car {l.vehicle_plate}</span></>}
+                    </td>
+                    <td><span className="muted">booking {l.booking_id}</span>
+                      {l.invoice_id && <><br /><span className="muted">invoice {l.invoice_id}</span></>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div className="card">
         <h2>Fleet availability</h2>
         <div className="row">
@@ -287,6 +419,10 @@ export default function Dispatch() {
                 {c.languages?.length ? ` · speaks ${c.languages.join(", ")}` : ""}
                 {c.styles?.length ? ` · ${c.styles.join("/")} style` : ""}
                 {!c.active && " · inactive"}
+                {" · "}
+                {c.vetted
+                  ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
+                  : <>Not vetted <button onClick={() => setVetted(c, true)}>Mark vetted</button></>}
               </p>
             ))}
             <div className="row">

@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
@@ -67,10 +68,21 @@ type MusicProvider interface {
 type MusicService struct {
 	s        *Services
 	provider MusicProvider // nil = not configured; every generate degrades honestly
+	provMu   sync.RWMutex  // renders run in background goroutines; SetProvider may swap mid-flight
 }
 
 // SetProvider swaps the render provider (operator reconfiguration, tests).
-func (svc *MusicService) SetProvider(p MusicProvider) { svc.provider = p }
+func (svc *MusicService) SetProvider(p MusicProvider) {
+	svc.provMu.Lock()
+	svc.provider = p
+	svc.provMu.Unlock()
+}
+
+func (svc *MusicService) currentProvider() MusicProvider {
+	svc.provMu.RLock()
+	defer svc.provMu.RUnlock()
+	return svc.provider
+}
 
 // NewMusicService builds the service; empty providerURL leaves the
 // provider nil so deployments without a music contract degrade to curated
@@ -221,14 +233,15 @@ func (svc *MusicService) render(ctx context.Context, sc *model.Soundscape, spec 
 		sc.AiComposed = false
 		return sc, svc.s.Store.Soundscapes().Update(ctx, sc)
 	}
-	if svc.provider == nil {
+	provider := svc.currentProvider()
+	if provider == nil {
 		sc.Status = model.SoundscapeDegraded
 		sc.Detail = "provider:not-configured"
 		sc.FallbackID = curatedFallback(sc.Genre)
 		sc.AiComposed = false
 		return sc, svc.s.Store.Soundscapes().Update(ctx, sc)
 	}
-	res, err := svc.provider.Render(ctx, *spec)
+	res, err := provider.Render(ctx, *spec)
 	if err != nil || res == nil || len(res.Audio) == 0 {
 		sc.Status = model.SoundscapeDegraded
 		sc.Detail = "provider-error: " + errString(err)
@@ -244,7 +257,7 @@ func (svc *MusicService) render(ctx context.Context, sc *model.Soundscape, spec 
 		ct = "audio/mpeg"
 	}
 	md := &model.Media{
-		ID: NewID(), TenantID: sc.TenantID, Kind: "soundscape",
+		ID: NewID(), TenantID: sc.TenantID, Kind: model.MediaKindSoundscape,
 		ContentType: ct, Data: res.Audio, SizeBytes: len(res.Audio),
 		CreatedAt: svc.s.Now(),
 	}
@@ -255,7 +268,7 @@ func (svc *MusicService) render(ctx context.Context, sc *model.Soundscape, spec 
 		return sc, svc.s.Store.Soundscapes().Update(ctx, sc)
 	}
 	sc.Status = model.SoundscapeRendered
-	sc.Provider = svc.provider.Name()
+	sc.Provider = provider.Name()
 	sc.AiComposed = true
 	sc.MediaID = md.ID
 	if res.Title != "" {

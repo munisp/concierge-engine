@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,9 +34,9 @@ type DispatchService struct {
 }
 
 type demandCacheEntry struct {
-	score       float64
+	score        float64
 	modelVersion string
-	at          time.Time
+	at           time.Time
 }
 
 func NewDispatchService(s *Services) *DispatchService {
@@ -72,10 +73,48 @@ func (svc *DispatchService) AddCrewMember(ctx context.Context, c *model.CrewMemb
 		c.QualityScore = 1.0
 	}
 	c.Active = true
+	c.Vetted = false // vetting is its own, audited step (SetCrewVetted), never part of create
 	if err := svc.s.Store.Dispatch().AddCrewMember(ctx, c); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// SetCrewVetted records that a staff member has (or no longer has) vetted a chauffeur. Only vetted crew can be
+// assigned or matched (2026-12-15: everyone is vetted, partners and drivers alike).
+func (svc *DispatchService) SetCrewVetted(ctx context.Context, tenantID, id string, vetted bool) (*model.CrewMember, error) {
+	if err := svc.s.Store.Dispatch().SetCrewVetted(ctx, tenantID, id, vetted); err != nil {
+		return nil, err
+	}
+	kind := "crew.vetted"
+	if !vetted {
+		kind = "crew.unvetted"
+	}
+	svc.s.Events.Emit(ctx, tenantID, "crew_member", id, kind, map[string]any{"vetted": vetted})
+	return svc.crewMember(ctx, tenantID, id)
+}
+
+// vettedOnly refuses assignments to a chauffeur or partner the business has not vetted.
+func (svc *DispatchService) vettedOnly(ctx context.Context, a *model.Assignment) error {
+	if a.CrewMemberID != "" {
+		c, err := svc.crewMember(ctx, a.TenantID, a.CrewMemberID)
+		if err != nil {
+			return httpx.ErrValidation
+		}
+		if !c.Vetted {
+			return fmt.Errorf("%w: %s is not vetted yet; mark them vetted before assigning", httpx.ErrConflict, c.FullName)
+		}
+	}
+	if a.PartnerID != "" {
+		p, err := svc.s.Store.Partners().Get(ctx, a.TenantID, a.PartnerID)
+		if err != nil {
+			return httpx.ErrValidation
+		}
+		if p.Status != "VETTED" {
+			return fmt.Errorf("%w: partner %s is %s, not vetted", httpx.ErrConflict, p.Name, strings.ToLower(p.Status))
+		}
+	}
+	return nil
 }
 
 func (svc *DispatchService) ListFleet(ctx context.Context, tenantID string) ([]model.FleetResource, error) {
@@ -120,6 +159,9 @@ func (svc *DispatchService) Assign(ctx context.Context, a *model.Assignment) (*m
 	a.CreatedAt = svc.s.Now()
 	if a.SLADeadline.IsZero() {
 		a.SLADeadline = svc.s.Now().Add(30 * time.Minute)
+	}
+	if err := svc.vettedOnly(ctx, a); err != nil {
+		return nil, err
 	}
 	svc.resolveWindow(ctx, a)
 	if err := svc.gateConflicts(ctx, a); err != nil {
@@ -333,6 +375,10 @@ func (svc *DispatchService) UpdateStatus(ctx context.Context, tenantID, assignme
 // the board.
 func (svc *DispatchService) GeoStamp(ctx context.Context, g *model.GeoStamp) (*model.GeoStamp, error) {
 	if g.AssignmentID == "" || g.Kind == "" {
+		return nil, httpx.ErrValidation
+	}
+	// A position the guest's live map would draw off the planet is refused.
+	if g.Lat < -90 || g.Lat > 90 || g.Lng < -180 || g.Lng > 180 {
 		return nil, httpx.ErrValidation
 	}
 	if g.ID == "" {

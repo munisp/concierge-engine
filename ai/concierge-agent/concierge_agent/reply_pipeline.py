@@ -53,7 +53,8 @@ def _factuality_check(body: str, allowed_values: list[str], reasons: list[str]) 
     """Every numeric claim (prices, times) must match tool outputs verbatim."""
     if not allowed_values:
         return
-    claims = [c.strip() for c in _NUMERIC.findall(body) if any(ch.isdigit() for ch in c)]
+    # Sentence punctuation is not part of the number: "Terminal 1," claims "1".
+    claims = [c.strip().rstrip(".,") for c in _NUMERIC.findall(body) if any(ch.isdigit() for ch in c)]
     for claim in claims:
         if len(claim) < 2:
             continue

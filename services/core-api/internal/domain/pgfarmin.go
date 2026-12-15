@@ -94,3 +94,31 @@ func (s *PgFarmInRecordStore) FarmInRecordByBooking(bookingID string) (*FarmInRe
 	}
 	return &r, true
 }
+
+// FarmInRecordsForRequests: every record on these requests, one query (list
+// views; GetFarmInRecord per row cost the partner Rides list a query per ride).
+func (s *PgFarmInRecordStore) FarmInRecordsForRequests(tenantID string, requestIDs []string) []*FarmInRecord {
+	if len(requestIDs) == 0 {
+		return nil
+	}
+	rows, err := s.db.QueryContext(context.Background(),
+		`SELECT id, tenant_id, request_id, item_id, quote_id, booking_id,
+		        amount_minor, currency, created_at
+		 FROM farm_in_records
+		 WHERE tenant_id = $1 AND request_id = ANY($2::text[])`,
+		tenantID, requestIDs)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []*FarmInRecord
+	for rows.Next() {
+		var r FarmInRecord
+		if err := rows.Scan(&r.ID, &r.TenantID, &r.RequestID, &r.ItemID,
+			&r.QuoteID, &r.BookingID, &r.AmountMinor, &r.Currency,
+			&r.CreatedAt); err == nil {
+			out = append(out, &r)
+		}
+	}
+	return out
+}

@@ -61,7 +61,8 @@ func TestSandboxPaymentConfirmsBookingForDispatch(t *testing.T) {
 	}
 	b := rows[0]
 	if b.ID != paid["booking_id"] || b.ClientName != "Ada Okafor" || b.PickupAddress != "AMS Schiphol" ||
-		b.TotalMinor != q.TotalMinor || b.AssignmentID != "" {
+		b.TotalMinor != q.TotalMinor || b.AssignmentID != "" || b.RequestID != sr.ID ||
+		b.ItemID != sr.Items[0].ID || b.LiveryOS != nil {
 		t.Fatalf("desk row: %+v", b)
 	}
 

@@ -112,8 +112,16 @@ func (w *blobMedia) Put(ctx context.Context, md *model.Media) error {
 	md.StorageKey = key
 	md.StorageEngine = MediaEngineOpendal
 	md.SizeBytes = len(md.Data)
+	data := md.Data
 	md.Data = nil // bytes live in the object store now
-	return w.inner.Put(ctx, md)
+	if err := w.inner.Put(ctx, md); err != nil {
+		// The row was refused (constraint, database down): take the object back out, or it is an orphan nothing
+		// points at, still on disk and in every backup (found 2026-12-15). Best effort: the row error is the answer.
+		_ = w.blobs.Delete(context.WithoutCancel(ctx), md.TenantID, key)
+		md.Data, md.StorageKey, md.StorageEngine = data, "", ""
+		return err
+	}
+	return nil
 }
 
 func (w *blobMedia) Get(ctx context.Context, tenantID, id string) (*model.Media, error) {

@@ -10,7 +10,7 @@ message ServiceRequest {
   string id = 1;
   string tenant_id = 2;
   string client_id = 3;
-  string conversation_id = 4;          // provenance: which thread spawned it
+  string conversation_id = 4; // provenance: which thread spawned it
   repeated ServiceItem items = 5;
   RequestState state = 6;
   string idempotency_key = 7;
@@ -42,7 +42,7 @@ enum RequestState {
   IN_SERVICE = 7;
   COMPLETED = 8;
   FOLLOW_UP = 9;
-  ESCALATED = 10;   // human-owned; re-enters at any state with full context
+  ESCALATED = 10; // human-owned; re-enters at any state with full context
   CANCELLED = 11;
 }
 
@@ -55,17 +55,17 @@ message ServiceItem {
   string dropoff_address = 6;
   double dropoff_lat = 7;
   double dropoff_lng = 8;
-  int64 pickup_at = 9;                 // epoch seconds
+  int64 pickup_at = 9; // epoch seconds
   int32 passengers = 10;
-  string vehicle_class = 11;           // e.g. business, first, suv
-  int32 hours = 12;                    // for hourly/as-directed
+  string vehicle_class = 11; // e.g. business, first, suv
+  int32 hours = 12; // for hourly/as-directed
   string notes = 13;
   map<string, string> attributes = 14;
 }
 
 message Money {
-  int64 amount_minor = 1;  // minor units (cents)
-  string currency = 2;     // ISO 4217
+  int64 amount_minor = 1; // minor units (cents)
+  string currency = 2; // ISO 4217
 }
 
 message Quote {
@@ -77,8 +77,8 @@ message Quote {
   Money deposit = 6;
   repeated QuoteLine lines = 7;
   int64 expires_at = 8;
-  QuoteOrigin origin = 9;              // INSTANT (rules engine) or HUMAN
-  string policy_verdict_id = 10;       // link to policy-engine decision
+  QuoteOrigin origin = 9; // INSTANT (rules engine) or HUMAN
+  string policy_verdict_id = 10; // link to policy-engine decision
 }
 
 enum QuoteOrigin {

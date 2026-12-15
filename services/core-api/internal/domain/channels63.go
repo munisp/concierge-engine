@@ -12,6 +12,7 @@ import (
 	"context"
 	"math"
 	"sort"
+	"strings"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -101,6 +102,17 @@ func (svc *ChannelService) CreateSourcedRequest(ctx context.Context, tenantID, p
 	if err != nil {
 		return nil, err
 	}
+	// The name the partner typed travels on the request itself. Partners
+	// are shown this, never the business's own client record: a phone that
+	// matches an existing client must not reveal that client's name.
+	if name := strings.TrimSpace(in.GuestName); name != "" {
+		for i := range in.Items {
+			if in.Items[i].Attributes == nil {
+				in.Items[i].Attributes = map[string]string{}
+			}
+			in.Items[i].Attributes["guest_name"] = name
+		}
+	}
 	r := &model.ServiceRequest{
 		TenantID:        tenantID,
 		ClientID:        res.Client.ID,
@@ -137,7 +149,15 @@ func (svc *ChannelService) SourcedRequests(ctx context.Context, tenantID, partne
 			ID: r.ID, State: string(r.State), Items: len(r.Items),
 			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		}
-		if name, ok := names[r.ClientID]; ok {
+		if len(r.Items) == 0 { // some stores list request headers only
+			if full, err := svc.s.Store.Requests().Get(ctx, tenantID, r.ID); err == nil {
+				r = *full
+				v.Items = len(r.Items)
+			}
+		}
+		if n := SourcedGuestName(&r); n != "" {
+			v.GuestName = n
+		} else if name, ok := names[r.ClientID]; ok { // requests made before the name was kept
 			v.GuestName = name
 		} else if c, err := svc.s.Store.Clients().Get(ctx, tenantID, r.ClientID); err == nil {
 			names[r.ClientID] = c.FullName
@@ -286,4 +306,15 @@ func (svc *ChannelService) SourceReport(ctx context.Context, tenantID string, da
 		return rep.Rows[i].SourceKind < rep.Rows[j].SourceKind
 	})
 	return rep, nil
+}
+
+// SourcedGuestName is the guest name the sourcing partner typed for this
+// request ("" for requests made before it was kept).
+func SourcedGuestName(r *model.ServiceRequest) string {
+	for _, it := range r.Items {
+		if n := it.Attributes["guest_name"]; n != "" {
+			return n
+		}
+	}
+	return ""
 }

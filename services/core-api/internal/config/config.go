@@ -62,6 +62,11 @@ type Config struct {
 	// farmed-in booking (fleet leads, incidents on LiveryOS-own rides).
 	// CE_LIVERYOS_TENANT_MAP="lagos_vip:<uuid>,lisboa_prime:<uuid>".
 	LiveryOSTenantMap map[string]string
+	// Per-business LiveryOS connection (own partner key + market), e.g. a
+	// Portuguese business booking in EUR through lisboa_prime while the
+	// rest use the default key/market above. Secret (holds keys):
+	// CE_LIVERYOS_BUSINESS_LINKS="<business-id>=PT:<key>;<business-id>=NG:<key>".
+	LiveryOSBusinessLinks map[string]LiveryOSLink
 	// Phase AG: farm-in partner edge (demand side). All three or none;
 	// empty URL = svc.FarmIn nil and the routes answer 503 honestly.
 	LiveryOSPartnerURL string // CE_LIVERYOS_PARTNER_URL (https only)
@@ -131,6 +136,7 @@ func Load() Config {
 		MusicKey:                   getenv("CE_MUSIC_API_KEY", ""),
 		LiveryOSWebhookSecret:      getenv("CE_LIVERYOS_WEBHOOK_SECRET", ""),
 		LiveryOSTenantMap:          parseTenantMap(getenv("CE_LIVERYOS_TENANT_MAP", "")),
+		LiveryOSBusinessLinks:      parseBusinessLinks(getenv("CE_LIVERYOS_BUSINESS_LINKS", "")),
 		LiveryOSPartnerURL:         getenv("CE_LIVERYOS_PARTNER_URL", ""),
 		LiveryOSPartnerKey:         getenv("CE_LIVERYOS_PARTNER_KEY", ""),
 		LiveryOSMarket:             getenv("CE_LIVERYOS_MARKET", "PT"),
@@ -182,6 +188,30 @@ func parseTenantMap(v string) map[string]string {
 		label, id, ok := strings.Cut(strings.TrimSpace(pair), ":")
 		if ok && strings.TrimSpace(label) != "" && strings.TrimSpace(id) != "" {
 			out[strings.TrimSpace(label)] = strings.TrimSpace(id)
+		}
+	}
+	return out
+}
+
+// LiveryOSLink is one business's own LiveryOS partner connection.
+type LiveryOSLink struct {
+	Market string // PT | NG
+	Key    string
+}
+
+// parseBusinessLinks reads "id=MARKET:key;id=MARKET:key"; malformed
+// entries are dropped (the business then uses the default connection).
+func parseBusinessLinks(v string) map[string]LiveryOSLink {
+	out := map[string]LiveryOSLink{}
+	for _, entry := range strings.Split(v, ";") {
+		id, rest, ok := strings.Cut(strings.TrimSpace(entry), "=")
+		if !ok {
+			continue
+		}
+		market, key, ok := strings.Cut(rest, ":")
+		id, market, key = strings.TrimSpace(id), strings.TrimSpace(market), strings.TrimSpace(key)
+		if ok && id != "" && market != "" && key != "" {
+			out[id] = LiveryOSLink{Market: market, Key: key}
 		}
 	}
 	return out

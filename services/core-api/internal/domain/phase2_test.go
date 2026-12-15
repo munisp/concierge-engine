@@ -163,7 +163,7 @@ func TestChauffeurTripFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := s.Dispatch.Assign(ctx, &model.Assignment{
-		TenantID: tenantID, BookingID: booking.ID, PartnerID: "partner-x",
+		TenantID: tenantID, BookingID: booking.ID, PartnerID: vettedPartner(t, s, tenantID, "MANUAL").ID,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -188,7 +188,9 @@ func (svc *FolioService) sendReminder(ctx context.Context, tenantID string, f *m
 		}
 	}
 	f.Reminders = append(f.Reminders, r)
-	if err := svc.s.Store.Folios().Update(ctx, f); err != nil {
+	// Append only: rewriting the whole statement here could wipe a payment
+	// recorded while the reminder was being sent.
+	if err := svc.s.Store.Folios().AppendReminder(ctx, tenantID, f.ID, r); err != nil {
 		svc.s.Audit.Log(ctx, tenantID, "system", "channel.folio_reminder_failed", "partner", f.PartnerID,
 			map[string]any{"folio_id": f.ID, "n": r.N, "error": err.Error()})
 		return "failed:store"

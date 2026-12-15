@@ -12,6 +12,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"math"
 	"strings"
 	"time"
 
@@ -318,6 +319,18 @@ type TrackView struct {
 	// from the track page; the current mark round-trips here.
 	CrewMemberID  string `json:"crew_member_id,omitempty"`
 	ChauffeurLink string `json:"chauffeur_link,omitempty"`
+	// Live map: the pick-up point (from the booking, else the geocoder;
+	// nil when neither knows it), the straight-line distance from the
+	// car's last position while it is coming, and the drive time only when
+	// a routing engine measured it (never estimated).
+	PickupPoint *TrackPoint `json:"pickup_point,omitempty"`
+	DistanceKm  *float64    `json:"distance_km,omitempty"`
+	EtaMinutes  *float64    `json:"eta_minutes,omitempty"`
+}
+
+type TrackPoint struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
 }
 
 type TrackPosition struct {
@@ -357,6 +370,13 @@ func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, er
 			clientID = sr.ClientID
 			if len(sr.Items) > 0 {
 				it := sr.Items[0]
+				if it.PickupLat != 0 || it.PickupLng != 0 {
+					view.PickupPoint = &TrackPoint{Lat: it.PickupLat, Lng: it.PickupLng}
+				} else if svc.s.Geo != nil && it.PickupAddress != "" {
+					if g, err := svc.s.Geo.Geocode(ctx, it.PickupAddress); err == nil {
+						view.PickupPoint = &TrackPoint{Lat: g.Lat, Lng: g.Lng}
+					}
+				}
 				view.Pickup = it.PickupAddress
 				view.Dropoff = it.DropoffAddress
 				view.PickupAt = it.PickupAt
@@ -397,6 +417,16 @@ func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, er
 	// Latest position, best-effort (nil until the first stamp).
 	if g, err := svc.s.Store.Dispatch().LatestGeoStamp(ctx, tenantID, a.ID); err == nil && g != nil {
 		view.Position = &TrackPosition{Lat: g.Lat, Lng: g.Lng, Kind: g.Kind, At: g.At}
+		coming := a.Status == "ASSIGNED" || a.Status == "EN_ROUTE_TO_PICKUP"
+		if coming && view.PickupPoint != nil {
+			km := math.Round(haversineKm(g.Lat, g.Lng, view.PickupPoint.Lat, view.PickupPoint.Lng)*10) / 10
+			view.DistanceKm = &km
+			if p := svc.s.ETA; p != nil && p.Enabled() {
+				if m, err := p.DriveMinutes(ctx, g.Lat, g.Lng, view.PickupPoint.Lat, view.PickupPoint.Lng); err == nil {
+					view.EtaMinutes = &m
+				}
+			}
+		}
 	}
 	// Phase 35 (A11): review deep link once the trip is reviewable
 	// (completed). The URL anchors the review form on this track page.

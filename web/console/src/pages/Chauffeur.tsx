@@ -70,6 +70,11 @@ export default function Chauffeur() {
   const [trip, setTrip] = useState<TripView | null>(null);
   const [error, setError] = useState("");
   const [geoMsg, setGeoMsg] = useState("");
+  // Live sharing: while on, the car's position goes to the passenger's map
+  // every few seconds. It starts by itself when the chauffeur sets off and
+  // stops when the trip ends.
+  const [live, setLive] = useState(false);
+  const [lastSent, setLastSent] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -84,10 +89,55 @@ export default function Chauffeur() {
     if (token) void load();
   }, [token, load]);
 
+  // One status change at a time: on a slow connection a second tap used to send the same change twice, and the
+  // refusal (409, the trip had already moved on) surfaced as an uncaught error. Now the buttons wait, and a
+  // refusal just reloads the trip and says so.
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   async function advance(status: string) {
-    await tokenCall("POST", `/v1/trips/${token}/status`, { status });
-    await load();
+    if (busy) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await tokenCall("POST", `/v1/trips/${token}/status`, { status });
+      if (status === "EN_ROUTE_TO_PICKUP") setLive(true);
+      if (["COMPLETED_TRIP", "CANCELLED_TRIP", "NO_SHOW"].includes(status)) setLive(false);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setNotice(msg.startsWith("409") ? "The trip had already moved on; here is where it is now." : `Couldn't update the trip: ${msg}`);
+    } finally {
+      await load();
+      setBusy(false);
+    }
   }
+
+  useEffect(() => {
+    if (!live || !token) return;
+    if (!navigator.geolocation) {
+      setGeoMsg("This phone can't share its location");
+      setLive(false);
+      return;
+    }
+    const send = () =>
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          try {
+            await tokenCall("POST", `/v1/trips/${token}/geostamps`, {
+              kind: "PING", lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy_m: pos.coords.accuracy,
+            });
+            setLastSent(Date.now());
+            setGeoMsg("");
+          } catch {
+            setGeoMsg("Couldn't send the location; trying again");
+          }
+        },
+        () => { setGeoMsg("Location permission denied"); setLive(false); },
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 },
+      );
+    send();
+    const t = setInterval(send, 5000);
+    return () => clearInterval(t);
+  }, [live, token]);
 
   function shareLocation() {
     if (!navigator.geolocation) {
@@ -193,15 +243,20 @@ export default function Chauffeur() {
       </dl>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {trip.allowed_next.map((s) => (
-          <button key={s} onClick={() => void advance(s)}>
+          <button key={s} onClick={() => void advance(s)} disabled={busy}>
             {STATUS_LABELS[s] ?? s}
           </button>
         ))}
       </div>
-      <div className="row" style={{ marginTop: 12 }}>
-        <button className="secondary" onClick={shareLocation}>
-          Share location
-        </button>
+      {notice && <p className="muted" role="status">{notice}</p>}
+      <div className="row" style={{ marginTop: 12, gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+        {live ? (
+          <button className="secondary" onClick={() => setLive(false)}>Stop sharing location</button>
+        ) : (
+          <button className="secondary" onClick={() => setLive(true)}>Share my location live</button>
+        )}
+        <button className="secondary" onClick={shareLocation}>Send once</button>
+        {live && <span className="badge badge-good">Live: the guest sees your car{lastSent ? ` · sent ${Math.round((Date.now() - lastSent) / 1000)}s ago` : ""}</span>}
         {geoMsg && <span className="muted">{geoMsg}</span>}
       </div>
     </section>

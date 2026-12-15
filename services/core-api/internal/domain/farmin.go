@@ -87,6 +87,42 @@ type FarmInService struct {
 
 	mu      sync.Mutex
 	records map[string]*FarmInRecord // key: tenant + "/" + request + "/" + item
+	links   map[string]farmLink      // business id -> its own LiveryOS connection
+}
+
+// farmLink is one business's own LiveryOS connection (key + market).
+type farmLink struct {
+	bridge   FarmInBridge
+	currency string
+}
+
+// AddBusinessLink gives one business its own LiveryOS connection, e.g. a
+// Portuguese business quoting in EUR through LiveryOS's Lisbon tenant.
+// Businesses without one use the default bridge and market.
+func (s *FarmInService) AddBusinessLink(tenantID string, bridge FarmInBridge, market string) error {
+	currency, ok := partnerbridge.MarketCurrency[market]
+	if !ok {
+		return fmt.Errorf("farmin: unknown market %q for business %s", market, tenantID)
+	}
+	if bridge == nil || tenantID == "" {
+		return errors.New("farmin: business link needs a business id and a bridge")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.links == nil {
+		s.links = map[string]farmLink{}
+	}
+	s.links[tenantID] = farmLink{bridge: bridge, currency: currency}
+	return nil
+}
+
+func (s *FarmInService) linkFor(tenantID string) (FarmInBridge, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l, ok := s.links[tenantID]; ok {
+		return l.bridge, l.currency
+	}
+	return s.bridge, s.currency
 }
 
 func NewFarmInService(bridge FarmInBridge, market string,
@@ -156,19 +192,20 @@ func (s *FarmInService) FarmItem(ctx context.Context, tenantID string,
 	idemSum := sha256.Sum256([]byte("farm-in:" + key))
 	idemKey := "fi-" + hex.EncodeToString(idemSum[:])[:32]
 
-	quote, err := s.bridge.RequestQuote(ctx, &partnerbridge.QuoteRequest{
+	bridge, currency := s.linkFor(tenantID)
+	quote, err := bridge.RequestQuote(ctx, &partnerbridge.QuoteRequest{
 		Pickup:        item.PickupAddress,
 		Dropoff:       item.DropoffAddress,
 		PickupAt:      time.Unix(item.PickupAt, 0).UTC().Format(time.RFC3339),
 		Passengers:    passengers,
 		ServiceType:   serviceType,
-		Currency:      s.currency,
+		Currency:      currency,
 		CorrelationID: correlation,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("farmin: quote: %w", err)
 	}
-	booking, err := s.bridge.CreateBooking(ctx, &partnerbridge.BookingRequest{
+	booking, err := bridge.CreateBooking(ctx, &partnerbridge.BookingRequest{
 		QuoteID: quote.QuoteID, CorrelationID: correlation,
 		IdempotencyKey: idemKey,
 	})
@@ -258,4 +295,82 @@ func (s *FarmInService) TenantForBooking(bookingID string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// FarmInDetail is what the dispatch desk shows for an item handed to
+// LiveryOS: LiveryOS's booking, its price to us, and how far it has got
+// (from LiveryOS's own events, never assumed).
+type FarmInDetail struct {
+	BookingID    string `json:"booking_id"`
+	Status       string `json:"status"` // created | booking_created | trip_assigned | settled
+	AmountMinor  int64  `json:"amount_minor"`
+	Currency     string `json:"currency"`
+	VehiclePlate string `json:"vehicle_plate,omitempty"`
+	InvoiceID    string `json:"invoice_id,omitempty"`
+}
+
+// DetailForItem returns the LiveryOS hand-off of one request item, if any.
+// DetailsForItems is DetailForItem for a page of requests: keys are
+// requestID+"/"+itemID. Records not cached in memory are read in one query
+// when the store can batch, else one by one.
+func (s *FarmInService) DetailsForItems(tenantID string, keys map[string][2]string) map[string]*FarmInDetail {
+	out := make(map[string]*FarmInDetail, len(keys))
+	recs := make(map[string]*FarmInRecord, len(keys))
+	var missing []string
+	s.mu.Lock()
+	for k, ri := range keys {
+		if rec, ok := s.records[tenantID+"/"+ri[0]+"/"+ri[1]]; ok && rec != nil {
+			recs[k] = rec
+		} else {
+			missing = append(missing, ri[0])
+		}
+	}
+	s.mu.Unlock()
+	if len(missing) > 0 && s.store != nil {
+		if b, ok := s.store.(interface {
+			FarmInRecordsForRequests(tenantID string, requestIDs []string) []*FarmInRecord
+		}); ok {
+			for _, rec := range b.FarmInRecordsForRequests(tenantID, missing) {
+				k := rec.RequestID + "/" + rec.ItemID
+				if _, want := keys[k]; want && recs[k] == nil {
+					recs[k] = rec
+				}
+			}
+		} else {
+			for k, ri := range keys {
+				if recs[k] == nil {
+					if rec, ok := s.store.GetFarmInRecord(tenantID, ri[0], ri[1]); ok {
+						recs[k] = rec
+					}
+				}
+			}
+		}
+	}
+	for k, rec := range recs {
+		d := &FarmInDetail{BookingID: rec.BookingID, Status: "created",
+			AmountMinor: rec.AmountMinor, Currency: rec.Currency}
+		if p, found := s.projections.GetFarmIn(rec.BookingID); found {
+			d.Status, d.VehiclePlate, d.InvoiceID = string(p.Status), p.VehiclePlate, p.InvoiceID
+		}
+		out[k] = d
+	}
+	return out
+}
+
+func (s *FarmInService) DetailForItem(tenantID, requestID, itemID string) (*FarmInDetail, bool) {
+	s.mu.Lock()
+	rec, ok := s.records[tenantID+"/"+requestID+"/"+itemID]
+	s.mu.Unlock()
+	if !ok && s.store != nil {
+		rec, ok = s.store.GetFarmInRecord(tenantID, requestID, itemID)
+	}
+	if !ok || rec == nil {
+		return nil, false
+	}
+	d := &FarmInDetail{BookingID: rec.BookingID, Status: "created",
+		AmountMinor: rec.AmountMinor, Currency: rec.Currency}
+	if p, found := s.projections.GetFarmIn(rec.BookingID); found {
+		d.Status, d.VehiclePlate, d.InvoiceID = string(p.Status), p.VehiclePlate, p.InvoiceID
+	}
+	return d, true
 }

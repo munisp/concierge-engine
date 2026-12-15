@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -176,43 +177,84 @@ func (s pgFolios) Update(ctx context.Context, f *model.Folio) error {
 		return err
 	}
 	defer tx.Rollback()
-	reminders := f.Reminders
+	if err := writeFolio(ctx, tx, f); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// writeFolio saves the folio's mutable columns inside tx.
+func writeFolio(ctx context.Context, tx *sql.Tx, f *model.Folio) error {
+	enc := func(v any) (string, error) { b, err := json.Marshal(v); return string(b), err }
+	// jsonb NOT NULL columns — never write NULL
+	reminders, payments, deliveries, credits := f.Reminders, f.Payments, f.Deliveries, f.Credits
 	if reminders == nil {
-		reminders = []model.FolioReminder{} // jsonb NOT NULL — never write NULL
+		reminders = []model.FolioReminder{}
 	}
-	remindersJSON, err := json.Marshal(reminders)
-	if err != nil {
-		return err
-	}
-	payments := f.Payments
 	if payments == nil {
-		payments = []model.FolioPayment{} // jsonb NOT NULL — never write NULL
+		payments = []model.FolioPayment{}
 	}
-	paymentsJSON, err := json.Marshal(payments)
-	if err != nil {
-		return err
-	}
-	deliveries := f.Deliveries
 	if deliveries == nil {
-		deliveries = []model.FolioDelivery{} // jsonb NOT NULL — never write NULL
+		deliveries = []model.FolioDelivery{}
 	}
-	deliveriesJSON, err := json.Marshal(deliveries)
-	if err != nil {
-		return err
-	}
-	credits := f.Credits
 	if credits == nil {
-		credits = []model.FolioCredit{} // jsonb NOT NULL — never write NULL
+		credits = []model.FolioCredit{}
 	}
-	creditsJSON, err := json.Marshal(credits)
-	if err != nil {
-		return err
+	var js [4]string
+	for i, v := range []any{reminders, payments, deliveries, credits} {
+		var err error
+		if js[i], err = enc(v); err != nil {
+			return err
+		}
 	}
 	res, err := tx.ExecContext(ctx,
 		`UPDATE partner_folios SET state=$3, total_minor=$4, issued_at=$5, settled_at=$6, reminders=$7, payments=$8, deliveries=$9, credits=$10
 		 WHERE tenant_id=$1 AND id=$2`,
 		f.TenantID, f.ID, f.State, f.TotalMinor,
-		nullTime(f.IssuedAt), nullTime(f.SettledAt), string(remindersJSON), string(paymentsJSON), string(deliveriesJSON), string(creditsJSON))
+		nullTime(f.IssuedAt), nullTime(f.SettledAt), js[0], js[1], js[2], js[3])
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return httpx.ErrNotFound
+	}
+	return nil
+}
+
+// Mutate: SELECT … FOR UPDATE, fn, write, commit — one transaction, so two
+// payments (or a payment and an issue) on one folio cannot interleave.
+func (s pgFolios) Mutate(ctx context.Context, tenantID, id string, fn func(f *model.Folio) error) (*model.Folio, error) {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	f, err := scanFolio(tx.QueryRowContext(ctx,
+		`SELECT `+folioCols+` FROM partner_folios WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, id))
+	if err != nil {
+		return nil, err
+	}
+	if err := fn(f); err != nil {
+		return nil, err
+	}
+	if err := writeFolio(ctx, tx, f); err != nil {
+		return nil, err
+	}
+	return f, tx.Commit()
+}
+
+func (s pgFolios) appendJSON(ctx context.Context, tenantID, id, col string, v any) error {
+	b, err := json.Marshal([]any{v})
+	if err != nil {
+		return err
+	}
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE partner_folios SET `+col+` = `+col+` || $3::jsonb WHERE tenant_id=$1 AND id=$2`, tenantID, id, string(b))
 	if err != nil {
 		return err
 	}
@@ -220,4 +262,12 @@ func (s pgFolios) Update(ctx context.Context, f *model.Folio) error {
 		return httpx.ErrNotFound
 	}
 	return tx.Commit()
+}
+
+func (s pgFolios) AppendReminder(ctx context.Context, tenantID, id string, r model.FolioReminder) error {
+	return s.appendJSON(ctx, tenantID, id, "reminders", r)
+}
+
+func (s pgFolios) AppendDelivery(ctx context.Context, tenantID, id string, d model.FolioDelivery) error {
+	return s.appendJSON(ctx, tenantID, id, "deliveries", d)
 }

@@ -75,6 +75,8 @@ type QuoteStore interface {
 	Create(ctx context.Context, q *model.Quote) error
 	Get(ctx context.Context, tenantID, id string) (*model.Quote, error)
 	LatestForRequest(ctx context.Context, tenantID, requestID string) (*model.Quote, error)
+	// ForRequests: every quote version on these requests, one query (list views).
+	ForRequests(ctx context.Context, tenantID string, requestIDs []string) ([]model.Quote, error)
 }
 
 type BookingStore interface {
@@ -86,6 +88,11 @@ type BookingStore interface {
 	SetSource(ctx context.Context, tenantID, id, kind, partnerID string) error
 	// ForClient: bookings on the client's requests, newest first (Phase 15).
 	ForClient(ctx context.Context, tenantID, clientID string, limit int) ([]model.Booking, error)
+	// ForRequest: the request's CONFIRMED booking, or ErrNotFound. Create
+	// refuses a second CONFIRMED booking for one request (ErrConflict).
+	ForRequest(ctx context.Context, tenantID, requestID string) (*model.Booking, error)
+	// ForRequests: every booking (any state) on these requests, oldest first, one query.
+	ForRequests(ctx context.Context, tenantID string, requestIDs []string) ([]model.Booking, error)
 }
 
 type DispatchStore interface {
@@ -93,9 +100,13 @@ type DispatchStore interface {
 	ListFleet(ctx context.Context, tenantID string) ([]model.FleetResource, error)
 	AddCrewMember(ctx context.Context, c *model.CrewMember) error
 	ListCrew(ctx context.Context, tenantID string) ([]model.CrewMember, error)
+	// SetCrewVetted marks a chauffeur vetted (or not); ErrNotFound for another business's crew.
+	SetCrewVetted(ctx context.Context, tenantID, id string, vetted bool) error
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)
+	// AssignmentsForBookings: assignments on these bookings, oldest first, one query.
+	AssignmentsForBookings(ctx context.Context, tenantID string, bookingIDs []string) ([]model.Assignment, error)
 	// CountClientTrips (Phase 62): completed trips this client took with
 	// this crew member — the matcher's familiarity signal.
 	CountClientTrips(ctx context.Context, tenantID, clientID, crewMemberID string) (int, error)
@@ -125,6 +136,11 @@ type PaymentStore interface {
 	UpdateIntentState(ctx context.Context, tenantID, id, state, pspRef string) error
 	AddPosting(ctx context.Context, p *model.LedgerPosting) error // idempotent on IdempotencyKey
 	Postings(ctx context.Context, tenantID string) ([]model.LedgerPosting, error)
+	// UnpostedPostings: mirror rows that never reached TigerBeetle (empty
+	// TBTransferID), oldest first — the ledger replay's working set.
+	UnpostedPostings(ctx context.Context, tenantID string, limit int) ([]model.LedgerPosting, error)
+	// SetTBTransferID records the TigerBeetle transfer id once a replay lands.
+	SetTBTransferID(ctx context.Context, tenantID, id, transferID string) error
 }
 
 type ConversationStore interface {
@@ -348,7 +364,18 @@ type FolioStore interface {
 	Get(ctx context.Context, tenantID, id string) (*model.Folio, error)
 	// Update writes state transitions (issue/settle), the frozen total,
 	// the Phase 67 reminders ledger, and the Phase 70 payments ledger.
+	// It overwrites the whole row: domain code changes folios through
+	// Mutate / Append* instead, so two writers never undo each other.
 	Update(ctx context.Context, f *model.Folio) error
+	// Mutate loads the folio under a row lock, lets fn change it (fn may
+	// post to the ledger), then saves it — all as one step. Concurrent
+	// callers on the same folio run one after the other, each seeing the
+	// previous one's result. An error from fn saves nothing.
+	Mutate(ctx context.Context, tenantID, id string, fn func(f *model.Folio) error) (*model.Folio, error)
+	// AppendReminder / AppendDelivery add one entry to the folio's
+	// reminder / delivery log without rewriting the rest of the row.
+	AppendReminder(ctx context.Context, tenantID, id string, r model.FolioReminder) error
+	AppendDelivery(ctx context.Context, tenantID, id string, d model.FolioDelivery) error
 }
 
 type CorporateStore interface {
@@ -492,6 +519,16 @@ type SoundscapeStore interface {
 	ForBooking(ctx context.Context, tenantID, bookingID string) (*model.Soundscape, error)
 	Update(ctx context.Context, s *model.Soundscape) error
 	ListForClient(ctx context.Context, tenantID, clientID string, limit int) ([]model.Soundscape, error)
+	// ByStatus: rows in status last updated before the cutoff, oldest first (the upkeep sweep).
+	ByStatus(ctx context.Context, tenantID, status string, updatedBefore time.Time, limit int) ([]model.Soundscape, error)
+	// DueForAudioRemoval: RENDERED rows whose ride picked up at or before pickupBefore, or, when the ride has no
+	// pick-up time, made at or before undatedBefore. Oldest first. Decided in the query, so tracks for rides far in
+	// the future never crowd due ones out of a fixed-size scan.
+	DueForAudioRemoval(ctx context.Context, tenantID string, pickupBefore, undatedBefore time.Time, limit int) ([]model.Soundscape, error)
+	// RetryableDegraded: DEGRADED because the music service failed ("provider-error..."), for rides whose pick-up is
+	// after pickupAfter, last touched before idleBefore. Soonest pick-up first. A busy or briefly-down music service
+	// otherwise left those rides on the stock playlist for good.
+	RetryableDegraded(ctx context.Context, tenantID string, pickupAfter, idleBefore time.Time, limit int) ([]model.Soundscape, error)
 }
 
 // ------------------------------------------------------------- Phase 3 stores

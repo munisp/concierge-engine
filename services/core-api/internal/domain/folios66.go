@@ -60,8 +60,13 @@ func (svc *FolioService) accrueOnConfirm(ctx context.Context, tenantID string, b
 	}
 	var guest string
 	if r, err := svc.s.Store.Requests().Get(ctx, tenantID, b.RequestID); err == nil {
-		if c, err := svc.s.Store.Clients().Get(ctx, tenantID, r.ClientID); err == nil {
-			guest = c.FullName
+		// The partner's statement shows the name the partner typed, not the
+		// business's client record (see CreateSourcedRequest).
+		guest = SourcedGuestName(r)
+		if guest == "" {
+			if c, err := svc.s.Store.Clients().Get(ctx, tenantID, r.ClientID); err == nil {
+				guest = c.FullName
+			}
 		}
 	}
 	now := svc.s.Now()
@@ -114,16 +119,22 @@ func (svc *FolioService) Issue(ctx context.Context, tenantID, partnerID, period,
 		return nil, err
 	}
 	for i := range folios {
-		f := &folios[i]
-		if f.Period != period || f.Currency != currency {
+		if folios[i].Period != period || folios[i].Currency != currency {
 			continue
 		}
-		if f.State == model.FolioOpen {
-			f.State = model.FolioIssued
-			f.IssuedAt = svc.s.Now()
-			if err := svc.s.Store.Folios().Update(ctx, f); err != nil {
-				return nil, err
+		issued := false
+		// Under the row lock, so a ride accruing at this moment either makes
+		// it onto the statement before it freezes or is refused after.
+		f, err := svc.s.Store.Folios().Mutate(ctx, tenantID, folios[i].ID, func(f *model.Folio) error {
+			if f.State == model.FolioOpen {
+				f.State, f.IssuedAt, issued = model.FolioIssued, svc.s.Now(), true
 			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if issued {
 			svc.s.Events.Emit(ctx, tenantID, "partner", partnerID, "channel.folio_issued",
 				map[string]any{"folio_id": f.ID, "period": period, "currency": currency,
 					"total_minor": f.TotalMinor, "lines": len(f.Lines)})
@@ -145,41 +156,45 @@ func (svc *FolioService) Issue(ctx context.Context, tenantID, partnerID, period,
 // remainder's split — both collection paths converge on a folio whose
 // payment ledger always sums to the frozen total.
 func (svc *FolioService) Settle(ctx context.Context, tenantID, folioID string) (*model.Folio, error) {
-	f, err := svc.s.Store.Folios().Get(ctx, tenantID, folioID)
-	if err != nil {
-		return nil, err
-	}
-	if f.State == model.FolioSettled {
-		return f, nil
-	}
-	if f.State != model.FolioIssued {
-		return nil, httpx.ErrConflict // only an issued folio can settle
-	}
 	tenant, err := svc.s.Store.Tenants().Get(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	outstanding := f.OutstandingMinor()
-	if outstanding > 0 {
-		fee := PlatformFeeMinor(tenant.PricingRules, outstanding)
-		net := outstanding - fee
-		if err := svc.s.Payments.post(ctx, tenantID, "",
-			"PARTNER_CLEARING", "TENANT_REVENUE", net, f.Currency, "folio:net:"+f.ID); err != nil {
-			return nil, err
+	already := false
+	f, err := svc.s.Store.Folios().Mutate(ctx, tenantID, folioID, func(f *model.Folio) error {
+		if f.State == model.FolioSettled {
+			already = true
+			return nil
 		}
-		if err := svc.s.Payments.post(ctx, tenantID, "",
-			"PARTNER_CLEARING", "PLATFORM_FEES", fee, f.Currency, "folio:fee:"+f.ID); err != nil {
-			return nil, err
+		if f.State != model.FolioIssued {
+			return httpx.ErrConflict // only an issued folio can settle
 		}
-		f.Payments = append(f.Payments, model.FolioPayment{
-			ID: NewID(), AmountMinor: outstanding, Method: "settle",
-			ReceivedAt: svc.s.Now(), RecordedBy: "operator",
-		})
-	}
-	f.State = model.FolioSettled
-	f.SettledAt = svc.s.Now()
-	if err := svc.s.Store.Folios().Update(ctx, f); err != nil {
+		outstanding := f.OutstandingMinor()
+		if outstanding > 0 {
+			fee := PlatformFeeMinor(tenant.PricingRules, outstanding)
+			net := outstanding - fee
+			if err := svc.s.Payments.post(ctx, tenantID, "",
+				"PARTNER_CLEARING", "TENANT_REVENUE", net, f.Currency, "folio:net:"+f.ID); err != nil {
+				return err
+			}
+			if err := svc.s.Payments.post(ctx, tenantID, "",
+				"PARTNER_CLEARING", "PLATFORM_FEES", fee, f.Currency, "folio:fee:"+f.ID); err != nil {
+				return err
+			}
+			f.Payments = append(f.Payments, model.FolioPayment{
+				ID: NewID(), AmountMinor: outstanding, Method: "settle",
+				ReceivedAt: svc.s.Now(), RecordedBy: "operator",
+			})
+		}
+		f.State = model.FolioSettled
+		f.SettledAt = svc.s.Now()
+		return nil
+	})
+	if err != nil {
 		return nil, err
+	}
+	if already {
+		return f, nil
 	}
 	svc.emitSettled(ctx, tenantID, tenant.PricingRules, f)
 	return f, nil

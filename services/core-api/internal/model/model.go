@@ -653,6 +653,9 @@ type CrewMember struct {
 	Styles       []string `json:"styles,omitempty"`
 	QualityScore float64  `json:"quality_score"`
 	Active       bool     `json:"active"`
+	// Vetted: a staff member has checked this chauffeur (2026-12-15). Unvetted crew cannot be assigned or
+	// matched. Set only through PUT /v1/dispatch/crew/{id}/vetting, never on create.
+	Vetted bool `json:"vetted"`
 }
 
 type Assignment struct {

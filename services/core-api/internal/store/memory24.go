@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"sort"
+	"sync"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -30,9 +31,12 @@ func copyFolio(f *model.Folio) model.Folio {
 }
 
 func (s *memFolios) AccrueLine(_ context.Context, f *model.Folio, line model.FolioLine) (bool, error) {
+	key := folioKey(f.TenantID, f.PartnerID, f.Period, f.Currency)
+	l := memFolioLock(key) // waits for a Mutate (issue/pay) on the same folio
+	l.Lock()
+	defer l.Unlock()
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
-	key := folioKey(f.TenantID, f.PartnerID, f.Period, f.Currency)
 	existing, ok := s.m.folios[key]
 	if !ok {
 		cp := copyFolio(f)
@@ -110,6 +114,72 @@ func (s *memFolios) Update(_ context.Context, f *model.Folio) error {
 	}
 	s.m.folios[key] = &cp
 	return nil
+}
+
+// memFolioLocks serialises Mutate (and accrual) per folio. It is separate
+// from m.mu because fn may post to the ledger, which takes m.mu itself.
+var memFolioLocks sync.Map // folioKey -> *sync.Mutex
+
+func memFolioLock(key string) *sync.Mutex {
+	l, _ := memFolioLocks.LoadOrStore(key, &sync.Mutex{})
+	return l.(*sync.Mutex)
+}
+
+func (s *memFolios) keyOf(tenantID, id string) (string, bool) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	for k, f := range s.m.folios {
+		if f.TenantID == tenantID && f.ID == id {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+func (s *memFolios) Mutate(ctx context.Context, tenantID, id string, fn func(f *model.Folio) error) (*model.Folio, error) {
+	key, ok := s.keyOf(tenantID, id)
+	if !ok {
+		return nil, httpx.ErrNotFound
+	}
+	l := memFolioLock(key)
+	l.Lock()
+	defer l.Unlock()
+	f, err := s.Get(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := fn(f); err != nil {
+		return nil, err
+	}
+	s.m.mu.Lock()
+	cp := copyFolio(f)
+	s.m.folios[key] = &cp
+	s.m.mu.Unlock()
+	return f, nil
+}
+
+func (s *memFolios) AppendReminder(_ context.Context, tenantID, id string, r model.FolioReminder) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	for _, f := range s.m.folios {
+		if f.TenantID == tenantID && f.ID == id {
+			f.Reminders = append(f.Reminders, r)
+			return nil
+		}
+	}
+	return httpx.ErrNotFound
+}
+
+func (s *memFolios) AppendDelivery(_ context.Context, tenantID, id string, d model.FolioDelivery) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	for _, f := range s.m.folios {
+		if f.TenantID == tenantID && f.ID == id {
+			f.Deliveries = append(f.Deliveries, d)
+			return nil
+		}
+	}
+	return httpx.ErrNotFound
 }
 
 // ListIssued (Phase 67): every unpaid statement, oldest issue first.

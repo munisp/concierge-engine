@@ -31,7 +31,10 @@ type Media struct {
 const (
 	MediaKindHero    = "hero"
 	MediaKindService = "service"
-	MediaKindMisc    = "misc"
+	// MediaKindSoundscape: a ride's rendered music (Phase 59). Served only through the rider's track link; never
+	// listed in the media library or served on the public site.
+	MediaKindSoundscape = "soundscape"
+	MediaKindMisc       = "misc"
 )
 
 // MaxMediaBytes caps a single upload (decoded). 8 MB covers high-quality

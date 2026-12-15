@@ -495,6 +495,13 @@ type memBookings struct{ m *memory }
 func (s *memBookings) Create(_ context.Context, b *model.Booking) error {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
+	if b.State == "CONFIRMED" {
+		for _, x := range s.m.bookings {
+			if x.TenantID == b.TenantID && x.RequestID == b.RequestID && x.State == "CONFIRMED" {
+				return httpx.ErrConflict // one confirmed booking per request (0054)
+			}
+		}
+	}
 	cp := *b
 	s.m.bookings[b.ID] = &cp
 	return nil
@@ -887,4 +894,49 @@ func (s *memDevices) DeleteToken(_ context.Context, tenantID, id string) error {
 	defer s.m.mu.Unlock()
 	delete(s.m.deviceTokens, tenantID+"/"+id)
 	return nil
+}
+
+func (s *memBookings) ForRequest(_ context.Context, tenantID, requestID string) (*model.Booking, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	var best *model.Booking
+	for _, b := range s.m.bookings {
+		if b.TenantID == tenantID && b.RequestID == requestID && b.State == "CONFIRMED" &&
+			(best == nil || b.CreatedAt.Before(best.CreatedAt)) {
+			best = b
+		}
+	}
+	if best == nil {
+		return nil, httpx.ErrNotFound
+	}
+	cp := *best
+	return &cp, nil
+}
+
+func (s *memPayments) UnpostedPostings(_ context.Context, tenantID string, limit int) ([]model.LedgerPosting, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	out := []model.LedgerPosting{}
+	for _, p := range s.m.postings {
+		if p.TenantID == tenantID && p.TBTransferID == "" {
+			out = append(out, *p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *memPayments) SetTBTransferID(_ context.Context, tenantID, id, transferID string) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	for _, p := range s.m.postings {
+		if p.TenantID == tenantID && p.ID == id {
+			p.TBTransferID = transferID
+			return nil
+		}
+	}
+	return httpx.ErrNotFound
 }

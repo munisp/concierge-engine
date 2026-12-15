@@ -111,7 +111,7 @@ func TestSuggestCrewTrafficETA(t *testing.T) {
 			lat  float64
 			lng  float64
 		}{{"Near Crew", 52.370, 4.900}, {"Far Crew", 52.100, 4.300}} {
-			crew := &model.CrewMember{ID: "crew-" + strings.ReplaceAll(tc.name, " ", "-"), TenantID: tenantID, FullName: tc.name, Active: true}
+			crew := &model.CrewMember{ID: "crew-" + strings.ReplaceAll(tc.name, " ", "-"), TenantID: tenantID, FullName: tc.name, Active: true, Vetted: true}
 			if err := s.Store.Dispatch().AddCrewMember(ctx, crew); err != nil {
 				t.Fatal(err)
 			}

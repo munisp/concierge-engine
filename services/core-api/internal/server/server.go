@@ -72,6 +72,7 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	mux.HandleFunc("GET /v1/dispatch/fleet", h.listFleet)
 	mux.HandleFunc("POST /v1/dispatch/crew", h.addCrewMember)
 	mux.HandleFunc("GET /v1/dispatch/crew", h.listCrew)
+	mux.HandleFunc("PUT /v1/dispatch/crew/{id}/vetting", h.setCrewVetting)
 	mux.HandleFunc("POST /v1/dispatch/assignments", h.assign)
 	mux.HandleFunc("GET /v1/dispatch/assignments", h.listAssignments)
 	mux.HandleFunc("POST /v1/dispatch/assignments/{id}/status", h.updateAssignmentStatus)
@@ -173,6 +174,7 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerPhase62(mux)
 	h.registerDispatchDesk(mux)
 	h.registerPhase63(mux)
+	h.registerPartnerDesk(mux)
 	h.registerPhase64(mux)
 	h.registerPhase65(mux)
 	h.registerPhase66(mux)
@@ -678,6 +680,26 @@ func (h *handlers) addCrewMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, created)
+}
+
+func (h *handlers) setCrewVetting(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Vetted *bool `json:"vetted"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if body.Vetted == nil {
+		httpx.WriteError(w, httpx.ErrValidation)
+		return
+	}
+	c, err := h.svc.Dispatch.SetCrewVetted(r.Context(), tenantOf(r), r.PathValue("id"), *body.Vetted)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, c)
 }
 
 func (h *handlers) listCrew(w http.ResponseWriter, r *http.Request) {

@@ -16,6 +16,7 @@ const (
 	SoundscapeRendered  = "RENDERED"  // audio bytes stored (MediaID set)
 	SoundscapeDegraded  = "DEGRADED"  // provider unavailable — curated fallback
 	SoundscapeFailed    = "FAILED"    // provider errored after retry budget
+	SoundscapeExpired   = "EXPIRED"   // audio removed after the ride; provenance kept (2026-12-15)
 )
 
 type Soundscape struct {
@@ -23,7 +24,7 @@ type Soundscape struct {
 	TenantID  string `json:"tenant_id"`
 	BookingID string `json:"booking_id"`
 	ClientID  string `json:"client_id"`
-	Status    string `json:"status"` // RENDERING | RENDERED | DEGRADED | FAILED
+	Status    string `json:"status"` // RENDERING | RENDERED | DEGRADED | FAILED | EXPIRED
 	// Composition spec actually used — recorded, not implied, so the
 	// console and the rider can see exactly what the track was built from.
 	Genre    string `json:"genre,omitempty"`

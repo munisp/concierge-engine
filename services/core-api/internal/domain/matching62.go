@@ -146,7 +146,7 @@ func (svc *DispatchService) SuggestCrew(ctx context.Context, tenantID, bookingID
 	out := []ScoredCrew{}
 	for i := range crew {
 		c := &crew[i]
-		if !c.Active || links[c.ID] == model.LinkBlocked {
+		if !c.Active || !c.Vetted || links[c.ID] == model.LinkBlocked {
 			continue
 		}
 		score, reasons := svc.MatchScore(ctx, tenantID, r.ClientID, c, links, rp, demandBoost)

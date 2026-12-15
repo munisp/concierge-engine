@@ -9,6 +9,7 @@ import Cases from "./pages/Cases";
 import Catalog from "./pages/Catalog";
 import Chauffeur from "./pages/Chauffeur";
 import PartnerPortal from "./pages/PartnerPortal";
+import PartnerDesk from "./pages/PartnerDesk";
 import Console from "./pages/Console";
 import Corporate from "./pages/Corporate";
 import Dispatch from "./pages/Dispatch";
@@ -172,6 +173,8 @@ export default function App() {
   if (location.pathname === "/partner" || location.pathname.startsWith("/partner/")) return <PublicPage><PartnerPortal /></PublicPage>;
 
   const session = getSession();
+  // A hotel or referral partner's staff get their own desk, never the console.
+  if (session?.isPartner) return <PartnerDesk />;
   // A platform admin has no business of their own: until they pick one, the
   // business pages would only show "forbidden" errors.
   const needsBusiness = !!session?.isPlatformAdmin && !getTenantId();

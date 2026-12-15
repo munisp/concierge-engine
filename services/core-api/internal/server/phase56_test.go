@@ -62,6 +62,8 @@ func seedPartnerBooking56(t *testing.T, env *testEnv, pct float64) (partnerID, b
 		"payout_rail": "MANUAL",
 	}, http.StatusCreated, &p)
 	partnerID = p.ID
+	// Only vetted partners can be handed a ride.
+	env.do("PUT", "/v1/partners/"+partnerID+"/status", env.tenantID, map[string]any{"status": "VETTED"}, http.StatusOK, nil)
 	if pct > 0 {
 		env.do("PUT", "/v1/partners/"+partnerID+"/commission", env.tenantID,
 			map[string]any{"commission_pct": pct}, http.StatusOK, nil)

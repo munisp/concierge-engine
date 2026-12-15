@@ -103,7 +103,19 @@ func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
 // PartnerDistance pairs a partner with its distance from a point.
 type PartnerDistance struct {
 	Partner  model.Partner `json:"partner"`
-	Distance float64       `json:"distance_km"`
+	Distance float64       `json:"distance_km"` // +Inf when the partner has no location
+}
+
+// MarshalJSON sends an unknown distance as null: JSON has no infinity, and encoding +Inf failed the whole response.
+func (d PartnerDistance) MarshalJSON() ([]byte, error) {
+	var km *float64
+	if !math.IsInf(d.Distance, 0) && !math.IsNaN(d.Distance) {
+		km = &d.Distance
+	}
+	return json.Marshal(struct {
+		Partner  model.Partner `json:"partner"`
+		Distance *float64      `json:"distance_km"`
+	}{d.Partner, km})
 }
 
 // NearestPartners ranks partners by haversine distance from a point.
@@ -148,18 +160,22 @@ type GeocodeResult struct {
 // gazetteer: the concierge operating set — major airports/cities our tenants
 // serve. Keeps dev/tests offline-capable when no geocoder is configured.
 var gazetteer = map[string][2]float64{
-	"los":    {6.5774, 3.3212}, // Lagos MMIA
-	"lagos":  {6.5244, 3.3792},
-	"dxb":    {25.2532, 55.3657}, // Dubai Intl
-	"dubai":  {25.2048, 55.2708},
-	"lhr":    {51.4700, -0.4543}, // London Heathrow
-	"london": {51.5074, -0.1278},
-	"jfk":    {40.6413, -73.7781},
-	"cdg":    {49.0097, 2.5479},
-	"ist":    {41.2753, 28.7519}, // Istanbul
-	"nce":    {43.6584, 7.2159},  // Nice
-	"monaco": {43.7384, 7.4246},
-	"ruh":    {24.9576, 46.6988}, // Riyadh
+	"los":   {6.5774, 3.3212}, // Lagos MMIA
+	"lagos": {6.5244, 3.3792},
+	// Lisbon: the airport by name (a bare "lis" would match "Lisbon"), and the city.
+	"lisbon airport":   {38.7742, -9.1342},
+	"humberto delgado": {38.7742, -9.1342},
+	"lisbon":           {38.7223, -9.1393},
+	"dxb":              {25.2532, 55.3657}, // Dubai Intl
+	"dubai":            {25.2048, 55.2708},
+	"lhr":              {51.4700, -0.4543}, // London Heathrow
+	"london":           {51.5074, -0.1278},
+	"jfk":              {40.6413, -73.7781},
+	"cdg":              {49.0097, 2.5479},
+	"ist":              {41.2753, 28.7519}, // Istanbul
+	"nce":              {43.6584, 7.2159},  // Nice
+	"monaco":           {43.7384, 7.4246},
+	"ruh":              {24.9576, 46.6988}, // Riyadh
 }
 
 // Geocode resolves a place string to coordinates: Nominatim-compatible

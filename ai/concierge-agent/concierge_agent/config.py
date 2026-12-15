@@ -21,3 +21,9 @@ CONVERSATION_BUDGET_CENTS = int(os.getenv("CE_CONVERSATION_BUDGET_CENTS", "200")
 # Shadow mode (AI spec 7): new tenant configs run draft-only — no mutating
 # tool calls, no outbound sends — until eval evidence promotes them.
 SHADOW_MODE = os.getenv("CE_SHADOW_MODE", "false").lower() == "true"
+# Chat bookings (WhatsApp): read the trip, create the request, quote it from
+# the catalog and send a payment link on "yes". Off = the older reply-only flow.
+TRIP_INTAKE = os.getenv("CE_TRIP_INTAKE", "true").lower() == "true"
+# Used when neither the client nor the catalog currency says where the
+# business is (pick-up times are read in this zone).
+DEFAULT_TIMEZONE = os.getenv("CE_DEFAULT_TIMEZONE", "UTC")

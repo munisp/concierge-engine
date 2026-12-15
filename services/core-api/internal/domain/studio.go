@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -398,33 +399,51 @@ func (svc *StudioService) GenerateContent(ctx context.Context, tenantID, busines
 			fmt.Fprintf(&sb, "%s; ", a.Name)
 		}
 		ctxStr := sb.String()
-		ok := true
-		if tagline, engine, err := svc.assist.Draft(ctx, "site-content tagline "+locale, ctxStr); err == nil && tagline != "" {
-			draft.Tagline, draft.Engine = strings.TrimSpace(tagline), engine
-		} else {
-			ok = false
+		// Every piece is its own agent call; they run four at a time (the
+		// model server's parallel slots), so a large catalog still drafts
+		// well inside the gateway's 100 s limit.
+		type job struct {
+			intent, ctx string
+			set         func(text, engine string)
 		}
-		if desc, _, err := svc.assist.Draft(ctx, "site-content description "+locale, ctxStr); err == nil && desc != "" {
-			draft.Description = strings.TrimSpace(desc)
-		} else {
-			ok = false
+		var mu sync.Mutex
+		var tagEngine string
+		jobs := []job{
+			{"site-content tagline " + locale, ctxStr, func(t, e string) { draft.Tagline, tagEngine = t, e }},
+			{"site-content description " + locale, ctxStr, func(t, _ string) { draft.Description = t }},
+			{"site-content story-title " + locale, ctxStr, func(t, _ string) { draft.StoryTitle = t }},
+			{"site-content story-body " + locale, ctxStr, func(t, _ string) { draft.StoryBody = t }},
 		}
 		for _, s2 := range services {
 			if !s2.Active {
 				continue
 			}
-			if d, _, err := svc.assist.Draft(ctx, "site-content service-description "+locale,
-				fmt.Sprintf("%s\nService: %s (%s, %s %.2f)", ctxStr, s2.Name, s2.Vertical, s2.Currency, float64(s2.BaseMinor)/100)); err == nil && d != "" {
-				draft.ServiceDescs[s2.ID] = strings.TrimSpace(d)
-			}
+			id := s2.ID
+			jobs = append(jobs, job{"site-content service-description " + locale,
+				fmt.Sprintf("%s\nService: %s (%s, %s %.2f)", ctxStr, s2.Name, s2.Vertical, s2.Currency, float64(s2.BaseMinor)/100),
+				func(t, _ string) { draft.ServiceDescs[id] = t }})
 		}
-		// Phase 75: story block via the agent too; FAQs stay
-		// deterministic (facts, not prose).
-		if storyTitle, _, err := svc.assist.Draft(ctx, "site-content story-title "+locale, ctxStr); err == nil {
-			draft.StoryTitle = strings.TrimSpace(storyTitle)
+		sem := make(chan struct{}, 4)
+		var wg sync.WaitGroup
+		for _, j := range jobs {
+			wg.Add(1)
+			go func(j job) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				text, engine, err := svc.assist.Draft(ctx, j.intent, j.ctx)
+				if err != nil || strings.TrimSpace(text) == "" {
+					return
+				}
+				mu.Lock()
+				j.set(strings.TrimSpace(text), engine)
+				mu.Unlock()
+			}(j)
 		}
-		if storyBody, _, err := svc.assist.Draft(ctx, "site-content story-body "+locale, ctxStr); err == nil {
-			draft.StoryBody = strings.TrimSpace(storyBody)
+		wg.Wait()
+		ok := draft.Tagline != "" && draft.Description != ""
+		if ok {
+			draft.Engine = tagEngine
 		}
 		if ok && draft.Tagline != "" && draft.Description != "" {
 			draft.FAQs = generateFAQs(t, services, areas, svc.s.Payments.LiveRails(t.PaymentConfig))

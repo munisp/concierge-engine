@@ -67,6 +67,10 @@ func (h *handlers) registerSite(mux *http.ServeMux) {
 	// with an existing website iframe this page (or paste the snippet the
 	// onboarding wizard shows); bookings arrive stamped channel=widget.
 	mux.HandleFunc("GET /embed/{slug}", h.embedWidget)
+	// Public booking requests from the site (site_request.go). The GET form is
+	// routed by siteDispatch; old /capture?tenant= links arrive at /request.
+	mux.HandleFunc("POST /site/{slug}/request", h.siteRequestSubmit)
+	mux.HandleFunc("GET /request", h.captureRedirect)
 }
 
 // siteReserved are the fixed first segments of the site surface — a first
@@ -78,7 +82,8 @@ var siteReserved = map[string]bool{
 	"media": true, // Phase 31: public media serving
 	// Phase 35: acquisition pages
 	"airport": true, "routes": true, "gift": true,
-	"packs": true, // Phase 55: industry pack landing pages
+	"packs":   true, // Phase 55: industry pack landing pages
+	"request": true, // public booking request form
 }
 
 // siteDispatch routes /site/{slug}/... manually: optional {locale} prefix,
@@ -140,6 +145,8 @@ func (h *handlers) siteDispatch(w http.ResponseWriter, r *http.Request) {
 		h.siteRoute(w, r)
 	case len(segs) == 1 && segs[0] == "gift":
 		h.siteGift(w, r)
+	case len(segs) == 1 && segs[0] == "request":
+		h.siteRequestPage(w, r)
 	default:
 		httpx.WriteError(w, httpx.ErrNotFound)
 	}

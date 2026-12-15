@@ -13,6 +13,7 @@ Works for OpenAI, Together, Groq, vLLM, or any compatible endpoint.
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -252,6 +253,72 @@ DRAFT_SYSTEM = (
     "Keep replies under 150 words."
 )
 
+# Website copy for Site Studio (core-api asks for each piece with intent
+# "site-content <kind> <locale>"). Not a client reply: no greeting, no sign-off.
+SITE_COPY_SYSTEM = (
+    "You write website copy for a premium chauffeur and concierge business. "
+    "Use only facts given in the context (the business case, the business name, its services and areas). "
+    "Never invent numbers, years, awards, fleet sizes, prices, ratings or guarantees. "
+    "Write the copy itself and nothing else: no greeting, no sign-off, no subject line, no quotation marks, "
+    "no markdown, no emoji, no options or questions to the reader of these instructions."
+)
+SITE_COPY_KINDS = {
+    "tagline": ("A tagline for the top of the home page: one line, at most 10 words.", 40, 90),
+    "description": ("The introduction under the headline: 2 or 3 sentences, at most 60 words.", 160, 480),
+    "service-description": ("A description of the one service named last in the context: 1 or 2 sentences, "
+                            "at most 35 words. Do not state its price.", 100, 280),
+    "story-title": ("A title for the 'our story' section: at most 6 words.", 30, 60),
+    "story-body": ("The 'our story' section: one paragraph of 60 to 110 words.", 240, 900),
+}
+_LOCALE_NAMES = {"pt": "European Portuguese", "en": "British English", "fr": "French", "es": "Spanish",
+                 "de": "German", "it": "Italian"}
+_LETTERISH = re.compile(r"(?im)^(subject:|dear\b|warm regards|kind regards|best regards|sincerely)|your vip concierge")
+
+
+def site_copy_spec(intent: str) -> Optional[tuple[str, int, int]]:
+    """(system prompt, max_tokens, max_chars) for a "site-content <kind> <locale>" intent, else None.
+    max_chars is negative for one-line pieces (tagline, story title)."""
+    parts = intent.split()
+    if len(parts) < 2 or parts[0] != "site-content" or parts[1] not in SITE_COPY_KINDS:
+        return None
+    rule, max_tokens, max_chars = SITE_COPY_KINDS[parts[1]]
+    locale = (parts[2] if len(parts) > 2 else "en").split("-")[0].lower()
+    lang = _LOCALE_NAMES.get(locale, "the language with code " + locale)
+    one_line = parts[1] in ("tagline", "story-title")
+    return f"{SITE_COPY_SYSTEM} {rule} Write in {lang}.", max_tokens, -max_chars if one_line else max_chars
+
+
+def clean_site_copy(text: str, max_chars: int, one_line: bool = False) -> str:
+    """Model output -> one piece of site copy, or "" when it reads like a letter (core-api then uses its template).
+    One-line pieces keep the first line; longer ones drop a leading heading line and end on a whole sentence."""
+    if _LETTERISH.search(text or ""):
+        return ""
+    lines = [ln.strip().strip('"\u201c\u201d*_#` ').strip() for ln in (text or "").splitlines()]
+    if not any(lines):
+        return ""
+    if one_line:
+        t = next(ln for ln in lines if ln)
+    else:
+        # Paragraphs; headings the model added (short, no full stop) are dropped; the first real one is kept.
+        paras, cur = [], []
+        for ln in lines + [""]:
+            if ln:
+                cur.append(ln)
+            elif cur:
+                paras.append(cur); cur = []
+        paras = [[ln for i, ln in enumerate(p) if not (len(ln) < 60 and not ln.endswith((".", "!", "?"))
+                                                       and (len(p) > 1 or len(paras) > 1))] for p in paras]
+        paras = [p for p in paras if p]
+        if not paras:
+            return ""
+        t = " ".join(paras[0])
+    t = re.sub(r"[*_#`]+", "", " ".join(t.split()))
+    if len(t) <= max_chars:
+        return t
+    cut = t[:max_chars]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:end + 1] if end > max_chars // 3 else cut.rsplit(" ", 1)[0]
+
 
 class ModelRouter:
     """Per-task routing: hosted frontier when configured, local Qwen next
@@ -335,6 +402,9 @@ class ModelRouter:
         its engine; an empty draft with engine 'rules' means the model was
         unavailable and the operator writes from scratch."""
         safe, _ = prepare_for_inference(text)
+        spec = site_copy_spec(intent)
+        if spec is not None:
+            return self._site_copy(spec, safe)
         if self.hosted:
             try:
                 resp = self.hosted.chat(
@@ -354,6 +424,22 @@ class ModelRouter:
             except InferenceError:
                 pass
         return {"draft": "", "engine": "rules"}
+
+    def _site_copy(self, spec: tuple[str, int, int], text: str) -> dict[str, str]:
+        system, max_tokens, max_chars = spec
+        try:
+            if self.hosted:
+                resp = self.hosted.chat(system, text, max_tokens=max_tokens)
+                out, engine = resp.content, f"live_llm/{resp.model}"
+            elif self.ollama.healthy():
+                out, engine = self.ollama.chat(system, text, temperature=0.5, max_tokens=max_tokens), \
+                    f"ollama/{self.ollama.model}"
+            else:
+                return {"draft": "", "engine": "rules"}
+        except InferenceError:
+            return {"draft": "", "engine": "rules"}
+        copy = clean_site_copy(out or "", abs(max_chars), one_line=max_chars < 0)
+        return {"draft": copy, "engine": engine if copy else "rules"}
 
     async def draft_reply(self, intent: str, text: str) -> dict[str, Any]:
         """Orchestrator drafting path: hosted > local Qwen > mock rules.

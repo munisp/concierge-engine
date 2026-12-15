@@ -170,7 +170,9 @@ async def inbound(msg: WebhookMessage) -> dict[str, Any]:
             intake_result = {"opened": False, "reason": "intake unavailable"}
 
     # Forward the turn to the AI concierge.
-    async with httpx.AsyncClient(timeout=30.0) as http:
+    # Reading a trip from chat is a model call (Ollama); give the agent room.
+    agent_timeout = float(os.getenv("CE_AGENT_TIMEOUT", "75"))
+    async with httpx.AsyncClient(timeout=agent_timeout) as http:
         turn = await http.post(f"{AGENT_URL}/v1/turns", json={
             "tenant_id": msg.tenant_id,
             "conversation_id": conversation["id"],

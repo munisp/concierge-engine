@@ -128,6 +128,11 @@ type PaymentStore interface {
 	UpdateIntentState(ctx context.Context, tenantID, id, state, pspRef string) error
 	AddPosting(ctx context.Context, p *model.LedgerPosting) error // idempotent on IdempotencyKey
 	Postings(ctx context.Context, tenantID string) ([]model.LedgerPosting, error)
+	// UnpostedPostings: mirror rows that never reached TigerBeetle (empty
+	// TBTransferID), oldest first — the ledger replay's working set.
+	UnpostedPostings(ctx context.Context, tenantID string, limit int) ([]model.LedgerPosting, error)
+	// SetTBTransferID records the TigerBeetle transfer id once a replay lands.
+	SetTBTransferID(ctx context.Context, tenantID, id, transferID string) error
 }
 
 type ConversationStore interface {

@@ -27,6 +27,10 @@ var (
 	// ErrBadRequest: the request body could not be read as the JSON the
 	// endpoint expects (malformed, empty, wrong type, unknown field).
 	ErrBadRequest = errors.New("bad request")
+	// ErrUnavailable: a dependency the request needs (the database) did
+	// not answer. 503 + Retry-After, so callers retry instead of treating
+	// a short outage as "your key is wrong" (test round 3, D9).
+	ErrUnavailable = errors.New("unavailable")
 )
 
 func WriteJSON(w http.ResponseWriter, status int, v any) {
@@ -54,6 +58,9 @@ func WriteError(w http.ResponseWriter, err error) {
 		status, code = http.StatusForbidden, "forbidden"
 	case errors.Is(err, ErrBadRequest):
 		status, code = http.StatusBadRequest, "bad_request"
+	case errors.Is(err, ErrUnavailable):
+		status, code = http.StatusServiceUnavailable, "unavailable"
+		w.Header().Set("Retry-After", "2")
 	}
 	env.Error.Code = code
 	env.Error.Message = err.Error()
@@ -61,6 +68,10 @@ func WriteError(w http.ResponseWriter, err error) {
 		// Never hand database or driver text to the caller; it stays in the log.
 		log.Printf("internal error: %v", err)
 		env.Error.Message = "internal error"
+	}
+	if status == http.StatusServiceUnavailable {
+		log.Printf("unavailable: %v", err)
+		env.Error.Message = "temporarily unavailable, try again shortly"
 	}
 	WriteJSON(w, status, env)
 }

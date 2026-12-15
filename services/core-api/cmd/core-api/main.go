@@ -165,6 +165,34 @@ func main() {
 		}
 	}()
 
+	// Ledger replay (15 Dec 2026): every minute, re-send postings that never
+	// reached TigerBeetle (adapter or cluster blip) with their original
+	// idempotency keys; alert on any stuck for 10+ minutes.
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-dispatchCtx.Done():
+				return
+			case <-ticker.C:
+				tenants, err := svc.Tenants.List(dispatchCtx)
+				if err != nil {
+					continue
+				}
+				for _, t := range tenants {
+					posted, stuck, err := svc.Payments.ReplayUnposted(dispatchCtx, t.ID, 200)
+					switch {
+					case err != nil:
+						log.Printf("ledger replay: tenant %s — %v", t.Slug, err)
+					case posted > 0 || stuck > 0:
+						log.Printf("ledger replay: tenant %s — %d posted to TigerBeetle, %d still stuck", t.Slug, posted, stuck)
+					}
+				}
+			}
+		}
+	}()
+
 	// Phase 25: background lifecycle sweeper — hourly per tenant, sends
 	// post-trip follow-ups and consent-gated win-backs through the outreach
 	// engine. Idempotency keys make hourly re-runs safe; the config's

@@ -912,3 +912,31 @@ func (s *memBookings) ForRequest(_ context.Context, tenantID, requestID string) 
 	cp := *best
 	return &cp, nil
 }
+
+func (s *memPayments) UnpostedPostings(_ context.Context, tenantID string, limit int) ([]model.LedgerPosting, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	out := []model.LedgerPosting{}
+	for _, p := range s.m.postings {
+		if p.TenantID == tenantID && p.TBTransferID == "" {
+			out = append(out, *p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *memPayments) SetTBTransferID(_ context.Context, tenantID, id, transferID string) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	for _, p := range s.m.postings {
+		if p.TenantID == tenantID && p.ID == id {
+			p.TBTransferID = transferID
+			return nil
+		}
+	}
+	return httpx.ErrNotFound
+}

@@ -10,6 +10,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"strings"
 
 	"concierge-engine/services/core-api/internal/httpx"
@@ -97,8 +99,13 @@ func (svc *ApiKeyService) AuthenticateTenant(ctx context.Context, header string)
 		return "", nil, "", httpx.ErrForbidden
 	}
 	k, err := svc.s.Store.ApiKeys().GetByPrefix(ctx, secret[:12])
-	if err != nil {
+	if errors.Is(err, httpx.ErrNotFound) {
 		return "", nil, "", httpx.ErrForbidden
+	}
+	if err != nil {
+		// The lookup itself failed (database restarting): say so, rather
+		// than calling a good key unknown.
+		return "", nil, "", fmt.Errorf("%w: api key lookup: %v", httpx.ErrUnavailable, err)
 	}
 	if k.Revoked || subtle.ConstantTimeCompare([]byte(k.SecretHash), []byte(hashApiKey(secret))) != 1 {
 		return "", nil, "", httpx.ErrForbidden

@@ -158,4 +158,5 @@ export interface CrewMember {
   styles?: string[]; // Phase 62 ride.conversation enum
   quality_score: number;
   active: boolean;
+  vetted: boolean; // 2026-12-15: only vetted chauffeurs can be assigned
 }

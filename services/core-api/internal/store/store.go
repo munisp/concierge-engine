@@ -100,6 +100,8 @@ type DispatchStore interface {
 	ListFleet(ctx context.Context, tenantID string) ([]model.FleetResource, error)
 	AddCrewMember(ctx context.Context, c *model.CrewMember) error
 	ListCrew(ctx context.Context, tenantID string) ([]model.CrewMember, error)
+	// SetCrewVetted marks a chauffeur vetted (or not); ErrNotFound for another business's crew.
+	SetCrewVetted(ctx context.Context, tenantID, id string, vetted bool) error
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)

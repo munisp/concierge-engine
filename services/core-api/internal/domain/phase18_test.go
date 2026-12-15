@@ -39,12 +39,12 @@ func trackFixture(t *testing.T, s *Services, tenantID, clientID string) string {
 	if err := s.Store.Dispatch().AddFleetResource(ctx, fleet); err != nil {
 		t.Fatal(err)
 	}
-	crew := &model.CrewMember{ID: NewID(), TenantID: tenantID, FullName: "Adebayo Okafor", Active: true}
+	crew := &model.CrewMember{ID: NewID(), TenantID: tenantID, FullName: "Adebayo Okafor", Active: true, Vetted: true}
 	if err := s.Store.Dispatch().AddCrewMember(ctx, crew); err != nil {
 		t.Fatal(err)
 	}
 	a, err := s.Dispatch.Assign(ctx, &model.Assignment{
-		TenantID: tenantID, BookingID: booking.ID, PartnerID: "partner-x",
+		TenantID: tenantID, BookingID: booking.ID, PartnerID: vettedPartner(t, s, tenantID, "MANUAL").ID,
 		FleetResourceID: fleet.ID, CrewMemberID: crew.ID,
 	})
 	if err != nil {
@@ -146,7 +146,7 @@ func TestPostTripFollowUp(t *testing.T) {
 	pickup := s.Now().Add(-72 * time.Hour).Unix()
 	bookingID := bookAt(t, s, tenantID, clientID, "post-trip-1", pickup, 2)
 	a, err := s.Dispatch.Assign(ctx, &model.Assignment{
-		TenantID: tenantID, BookingID: bookingID, PartnerID: "partner-x",
+		TenantID: tenantID, BookingID: bookingID, PartnerID: vettedPartner(t, s, tenantID, "MANUAL").ID,
 	})
 	if err != nil {
 		t.Fatal(err)

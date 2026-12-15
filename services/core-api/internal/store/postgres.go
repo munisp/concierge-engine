@@ -836,9 +836,9 @@ func (s pgDispatch) AddCrewMember(ctx context.Context, c *model.CrewMember) erro
 	langs := marshalStringSlice(c.Languages)
 	styles := marshalStringSlice(c.Styles)
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO crew_members (id, tenant_id, full_name, certificates, languages, styles, quality_score, active)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		c.ID, c.TenantID, c.FullName, certs, langs, styles, c.QualityScore, c.Active)
+		`INSERT INTO crew_members (id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		c.ID, c.TenantID, c.FullName, certs, langs, styles, c.QualityScore, c.Active, c.Vetted)
 	if err != nil {
 		return err
 	}
@@ -852,7 +852,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active FROM crew_members ORDER BY full_name`)
+		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted FROM crew_members ORDER BY full_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +861,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	for rows.Next() {
 		var c model.CrewMember
 		var certs, langs, styles []byte
-		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active); err != nil {
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(certs, &c.Certificates)

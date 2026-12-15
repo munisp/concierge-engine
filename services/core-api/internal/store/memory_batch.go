@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 
+	"concierge-engine/services/core-api/internal/httpx"
+
 	"concierge-engine/services/core-api/internal/model"
 )
 
@@ -62,4 +64,15 @@ func (s *memDispatch) AssignmentsForBookings(_ context.Context, tenantID string,
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out, nil
+}
+
+func (s *memDispatch) SetCrewVetted(_ context.Context, tenantID, id string, vetted bool) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	c, ok := s.m.crew[tenantID+"/"+id]
+	if !ok {
+		return httpx.ErrNotFound
+	}
+	c.Vetted = vetted
+	return nil
 }

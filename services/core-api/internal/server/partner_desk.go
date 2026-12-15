@@ -92,6 +92,8 @@ func (h *handlers) partnerDeskMe(w http.ResponseWriter, r *http.Request) {
 		"monthly_account": p.BillToDesk, "has_location": p.Lat != 0 || p.Lng != 0,
 		"business_name": t.Name, "time_zone": siteZone(services).String(),
 		"services": out,
+		// Bookings open once the business has vetted this partner (2026-12-15: everyone is vetted).
+		"can_book": p.Status == "VETTED", "status": p.Status,
 	})
 }
 
@@ -124,6 +126,11 @@ func (h *handlers) partnerDeskBook(w http.ResponseWriter, r *http.Request) {
 	t, p, services, err := h.partnerDeskData(r)
 	if err != nil {
 		httpx.WriteError(w, err)
+		return
+	}
+	if p.Status != "VETTED" {
+		httpx.WriteJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{"code": "not_vetted",
+			"message": t.Name + " has not approved this desk yet. Bookings open once it has."}})
 		return
 	}
 	var in partnerDeskBooking

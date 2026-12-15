@@ -322,7 +322,7 @@ func TestDemandHintBoostsMatching(t *testing.T) {
 	book := setupBookingWithRequest(t, s, ten, cl)
 
 	// Seed a crew member.
-	crew := &model.CrewMember{ID: NewID(), TenantID: ten, FullName: "Test Driver", Active: true, QualityScore: 5}
+	crew := &model.CrewMember{ID: NewID(), TenantID: ten, FullName: "Test Driver", Active: true, Vetted: true, QualityScore: 5}
 	if err := s.Store.Dispatch().AddCrewMember(ctx, crew); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestDemandCacheHit(t *testing.T) {
 	cl := outreachClient(t, s, ten, "+971500000108", false)
 	book := setupBookingWithRequest(t, s, ten, cl)
 
-	crew := &model.CrewMember{ID: NewID(), TenantID: ten, FullName: "Test Driver", Active: true}
+	crew := &model.CrewMember{ID: NewID(), TenantID: ten, FullName: "Test Driver", Active: true, Vetted: true}
 	if err := s.Store.Dispatch().AddCrewMember(ctx, crew); err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestDemandHintFailOpen(t *testing.T) {
 	cl := outreachClient(t, s, ten, "+971500000109", false)
 	book := setupBookingWithRequest(t, s, ten, cl)
 
-	crew := &model.CrewMember{ID: NewID(), TenantID: ten, FullName: "Test Driver", Active: true}
+	crew := &model.CrewMember{ID: NewID(), TenantID: ten, FullName: "Test Driver", Active: true, Vetted: true}
 	if err := s.Store.Dispatch().AddCrewMember(ctx, crew); err != nil {
 		t.Fatal(err)
 	}

@@ -34,13 +34,23 @@ var (
 )
 
 func WriteJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
 	// Empty lists go out as [], not null, at any depth: the Postgres store
 	// returns nil slices when nothing matches and the console calls .map()
 	// and .length on them.
 	v = emptyLists(v)
-	_ = json.NewEncoder(w).Encode(v)
+	// Encode before the status goes out: a value JSON can't carry (NaN, +Inf) used to leave a 200 with an empty
+	// body, which clients failed to parse. Now it is an honest 500, logged.
+	body, err := json.Marshal(v)
+	if err != nil {
+		log.Printf("httpx: response not encodable: %v", err)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"code":"internal","message":"response could not be encoded"}}` + "\n"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(body, '\n'))
 }
 
 func WriteError(w http.ResponseWriter, err error) {

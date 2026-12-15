@@ -234,21 +234,24 @@ func TestAssignmentConflictGate(t *testing.T) {
 	if _, err := s.Dispatch.AddCrewMember(ctx, crew); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.Dispatch.SetCrewVetted(ctx, tenantID, crew.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	b7 := bookAt(t, s, tenantID, clientID, "cf-7", base.Add(6*time.Hour).Unix(), 2)
 	if _, err = s.Dispatch.Assign(ctx, &model.Assignment{
-		TenantID: tenantID, BookingID: b7, CrewMemberID: crew.ID, PartnerID: "p1"}); err != nil {
+		TenantID: tenantID, BookingID: b7, CrewMemberID: crew.ID, PartnerID: vettedPartner(t, s, tenantID, "MANUAL").ID}); err != nil {
 		t.Fatal(err)
 	}
 	b8 := bookAt(t, s, tenantID, clientID, "cf-8", base.Add(7*time.Hour).Unix(), 2)
 	if _, err = s.Dispatch.Assign(ctx, &model.Assignment{
-		TenantID: tenantID, BookingID: b8, CrewMemberID: crew.ID, PartnerID: "p1"}); err == nil {
+		TenantID: tenantID, BookingID: b8, CrewMemberID: crew.ID, PartnerID: vettedPartner(t, s, tenantID, "MANUAL").ID}); err == nil {
 		t.Fatal("crew double-booking must be refused")
 	}
 
 	// Partner-routed with no own resource/crew: not gated (partner owns their fleet).
 	b9 := bookAt(t, s, tenantID, clientID, "cf-9", base.Add(6*time.Hour+30*time.Minute).Unix(), 2)
 	if _, err = s.Dispatch.Assign(ctx, &model.Assignment{
-		TenantID: tenantID, BookingID: b9, PartnerID: "partner-x"}); err != nil {
+		TenantID: tenantID, BookingID: b9, PartnerID: vettedPartner(t, s, tenantID, "MANUAL").ID}); err != nil {
 		t.Fatalf("partner-routed assignments are not gated: %v", err)
 	}
 	_ = a4

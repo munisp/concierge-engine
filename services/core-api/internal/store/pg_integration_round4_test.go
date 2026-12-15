@@ -151,10 +151,10 @@ func TestPGSoundscapeSelectionRound4(t *testing.T) {
 	idle := now.Add(-time.Hour)
 	missLater := mk(now.Add(48*time.Hour), model.SoundscapeDegraded, "provider-error: music provider returned 503", idle, idle)
 	missSooner := mk(now.Add(24*time.Hour), model.SoundscapeDegraded, "provider-error: unreachable", idle, idle)
-	_ = mk(now.Add(48*time.Hour), model.SoundscapeDegraded, "provider-error: 503", now, now)          // just retried
-	_ = mk(now.Add(5*time.Minute), model.SoundscapeDegraded, "provider-error: 503", idle, idle)       // about to start
-	_ = mk(now.Add(48*time.Hour), model.SoundscapeDegraded, "provider:not-configured", idle, idle)   // not a provider failure
-	_ = mk(now.Add(48*time.Hour), model.SoundscapeDegraded, "render-interrupted", idle, idle)        // handled elsewhere
+	_ = mk(now.Add(48*time.Hour), model.SoundscapeDegraded, "provider-error: 503", now, now)       // just retried
+	_ = mk(now.Add(5*time.Minute), model.SoundscapeDegraded, "provider-error: 503", idle, idle)    // about to start
+	_ = mk(now.Add(48*time.Hour), model.SoundscapeDegraded, "provider:not-configured", idle, idle) // not a provider failure
+	_ = mk(now.Add(48*time.Hour), model.SoundscapeDegraded, "render-interrupted", idle, idle)      // handled elsewhere
 
 	retry, err := s.Soundscapes().RetryableDegraded(ctx, tenant, now.Add(15*time.Minute), now.Add(-10*time.Minute), 10)
 	if err != nil {

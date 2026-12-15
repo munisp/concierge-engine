@@ -103,7 +103,19 @@ func haversineKm(lat1, lng1, lat2, lng2 float64) float64 {
 // PartnerDistance pairs a partner with its distance from a point.
 type PartnerDistance struct {
 	Partner  model.Partner `json:"partner"`
-	Distance float64       `json:"distance_km"`
+	Distance float64       `json:"distance_km"` // +Inf when the partner has no location
+}
+
+// MarshalJSON sends an unknown distance as null: JSON has no infinity, and encoding +Inf failed the whole response.
+func (d PartnerDistance) MarshalJSON() ([]byte, error) {
+	var km *float64
+	if !math.IsInf(d.Distance, 0) && !math.IsNaN(d.Distance) {
+		km = &d.Distance
+	}
+	return json.Marshal(struct {
+		Partner  model.Partner `json:"partner"`
+		Distance *float64      `json:"distance_km"`
+	}{d.Partner, km})
 }
 
 // NearestPartners ranks partners by haversine distance from a point.

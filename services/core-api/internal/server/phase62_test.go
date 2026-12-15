@@ -42,6 +42,11 @@ func TestChauffeurMatchingAPI62(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only vetted chauffeurs are matched or assigned; vet all three through the API.
+	crewNow, _ := env.svc.Dispatch.ListCrew(t.Context(), env.tenantID)
+	for _, c := range crewNow {
+		env.do("PUT", "/v1/dispatch/crew/"+c.ID+"/vetting", env.tenantID, map[string]any{"vetted": true}, http.StatusOK, nil)
+	}
 	env.do("PUT", "/v1/clients/"+cid+"/chauffeur-links/"+blocked.ID, env.tenantID,
 		map[string]string{"kind": "blocked"}, http.StatusOK, nil)
 	env.do("PUT", "/v1/clients/"+cid+"/chauffeur-links/"+blocked.ID, env.tenantID,

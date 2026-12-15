@@ -10,6 +10,7 @@ type Service = { id: string; name: string; currency: string; from_minor: number 
 type Me = {
   partner_name: string; kind: string; monthly_account: boolean; has_location: boolean;
   business_name: string; time_zone: string; services: Service[];
+  can_book: boolean; // false until the business has vetted this partner
 };
 type Ride = {
   request_id: string; reference: string; guest_name: string; room?: string; pickup: string;
@@ -105,7 +106,12 @@ export default function PartnerDesk() {
             Monthly statements
           </button>
         </nav>
-        {me && tab === "book" && <BookForm me={me} onBooked={() => void load()} />}
+        {me && tab === "book" && !me.can_book && (
+          <div className="card empty-state">
+            <p>{me.business_name} has not approved this desk yet. Bookings open once it has; you can still look around.</p>
+          </div>
+        )}
+        {me && tab === "book" && me.can_book && <BookForm me={me} onBooked={() => void load()} />}
         {me && tab === "rides" && <RidesList rides={rides} zone={me.time_zone} guestWord={guestWord} hotel={hotel} />}
         {me && tab === "statements" && <Statements statements={statements} monthly={me.monthly_account} />}
       </main>

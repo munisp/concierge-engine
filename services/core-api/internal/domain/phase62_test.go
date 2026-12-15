@@ -22,6 +22,9 @@ func seedCrew62(t *testing.T, s *Services, tenantID, name string, langs, styles 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if c, err = s.Dispatch.SetCrewVetted(context.Background(), tenantID, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	return c
 }
 

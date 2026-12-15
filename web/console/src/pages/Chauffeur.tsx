@@ -89,11 +89,26 @@ export default function Chauffeur() {
     if (token) void load();
   }, [token, load]);
 
+  // One status change at a time: on a slow connection a second tap used to send the same change twice, and the
+  // refusal (409, the trip had already moved on) surfaced as an uncaught error. Now the buttons wait, and a
+  // refusal just reloads the trip and says so.
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   async function advance(status: string) {
-    await tokenCall("POST", `/v1/trips/${token}/status`, { status });
-    if (status === "EN_ROUTE_TO_PICKUP") setLive(true);
-    if (["COMPLETED_TRIP", "CANCELLED_TRIP", "NO_SHOW"].includes(status)) setLive(false);
-    await load();
+    if (busy) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await tokenCall("POST", `/v1/trips/${token}/status`, { status });
+      if (status === "EN_ROUTE_TO_PICKUP") setLive(true);
+      if (["COMPLETED_TRIP", "CANCELLED_TRIP", "NO_SHOW"].includes(status)) setLive(false);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setNotice(msg.startsWith("409") ? "The trip had already moved on; here is where it is now." : `Couldn't update the trip: ${msg}`);
+    } finally {
+      await load();
+      setBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -228,11 +243,12 @@ export default function Chauffeur() {
       </dl>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {trip.allowed_next.map((s) => (
-          <button key={s} onClick={() => void advance(s)}>
+          <button key={s} onClick={() => void advance(s)} disabled={busy}>
             {STATUS_LABELS[s] ?? s}
           </button>
         ))}
       </div>
+      {notice && <p className="muted" role="status">{notice}</p>}
       <div className="row" style={{ marginTop: 12, gap: 10, flexWrap: "wrap", alignItems: "center" }}>
         {live ? (
           <button className="secondary" onClick={() => setLive(false)}>Stop sharing location</button>

@@ -156,6 +156,17 @@ export default function Dispatch() {
     }
   }
 
+  // Vetting is its own step: a chauffeur is added unvetted and can't be assigned until staff mark them vetted.
+  async function setVetted(c: CrewMember, vetted: boolean) {
+    setError("");
+    try {
+      await api.put(`/v1/dispatch/crew/${c.id}/vetting`, { vetted });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   // Showing older bookings re-reads the board with the bigger window.
   const firstShown = useRef(true);
   useEffect(() => {
@@ -292,12 +303,12 @@ export default function Dispatch() {
                       <select aria-label="Chauffeur" value={pickCrew[b.id] ?? ""}
                         onChange={(e) => setPickCrew((p) => ({ ...p, [b.id]: e.target.value }))}>
                         <option value="">Chauffeur…</option>
-                        {crew.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
+                        {crew.filter((c) => c.active && c.vetted).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
                       </select>
                       <select aria-label="Partner" value={pickPartner[b.id] ?? ""}
                         onChange={(e) => setPickPartner((p) => ({ ...p, [b.id]: e.target.value }))}>
                         <option value="">or a partner…</option>
-                        {partners.filter((x) => x.status !== "SUSPENDED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                        {partners.filter((x) => x.status === "VETTED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                       </select>
                       <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
                     </div>
@@ -408,6 +419,10 @@ export default function Dispatch() {
                 {c.languages?.length ? ` · speaks ${c.languages.join(", ")}` : ""}
                 {c.styles?.length ? ` · ${c.styles.join("/")} style` : ""}
                 {!c.active && " · inactive"}
+                {" · "}
+                {c.vetted
+                  ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
+                  : <>Not vetted <button onClick={() => setVetted(c, true)}>Mark vetted</button></>}
               </p>
             ))}
             <div className="row">

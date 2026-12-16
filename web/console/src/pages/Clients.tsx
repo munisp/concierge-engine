@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { isOwner } from "../auth";
+import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
 
 // Phase 15 CRM console: client search, profile enrichment, consent
 // management, the 360 view, and duplicate merge.
@@ -224,7 +226,7 @@ export default function Clients() {
 
             {view.client.erased_at && (
               <p className="error">
-                Erased {new Date(view.client.erased_at).toLocaleDateString()} — GDPR/CCPA
+                Erased {fmtDate(view.client.erased_at)} — GDPR/CCPA
                 tombstone. No further processing or contact permitted.
               </p>
             )}
@@ -237,7 +239,8 @@ export default function Clients() {
 
             <h3>Data rights (GDPR / CCPA)</h3>
             <div className="row">
-              <button onClick={exportData}>Export all data (JSON)</button>
+              {isOwner() ? <button onClick={exportData}>Export all data (JSON)</button>
+                : <span className="muted">The business owner can export this client's data.</span>}
               {!view.client.erased_at && (
                 <button className="danger" onClick={erase}>Erase client</button>
               )}
@@ -271,7 +274,7 @@ export default function Clients() {
               <table><tbody>
                 {consentHistory.map((e) => (
                   <tr key={e.id}>
-                    <td>{new Date(e.created_at).toLocaleString()}</td>
+                    <td>{fmtDateTime(e.created_at)}</td>
                     <td>{e.scope}</td>
                     <td>{e.granted ? "granted" : "revoked"}</td>
                     <td className="muted">{e.source}{e.detail ? ` — ${e.detail}` : ""}</td>
@@ -295,7 +298,7 @@ export default function Clients() {
               <table><tbody>
                 {view.requests.map((r) => (
                   <tr key={r.id}><td>{r.id.slice(0, 8)}</td><td>{r.state}</td>
-                    <td>{new Date(r.created_at).toLocaleDateString()}</td>
+                    <td>{fmtDate(r.created_at)}</td>
                     <td>
                       {/* Phase 64: channel badge + operator reattribution for
                           email/phone-arrived partner demand. */}
@@ -309,7 +312,7 @@ export default function Clients() {
               <table><tbody>
                 {view.bookings.map((b) => (
                   <tr key={b.id}><td>{b.id.slice(0, 8)}</td><td>{b.state}</td>
-                    <td>{new Date(b.created_at).toLocaleDateString()}</td></tr>
+                    <td>{fmtDate(b.created_at)}</td></tr>
                 ))}
               </tbody></table>
             )}
@@ -330,7 +333,7 @@ export default function Clients() {
               <table><tbody>
                 {view.conversations.map((c) => (
                   <tr key={c.id}><td>{c.channel}</td><td>{c.state}</td>
-                    <td>{new Date(c.created_at).toLocaleDateString()}</td></tr>
+                    <td>{fmtDate(c.created_at)}</td></tr>
                 ))}
               </tbody></table>
             )}
@@ -350,7 +353,7 @@ export default function Clients() {
               <table><tbody>
                 {view.recent_outreach!.map((o) => (
                   <tr key={o.id}><td>{o.purpose}</td><td>{o.status}</td>
-                    <td>{new Date(o.created_at).toLocaleDateString()}</td></tr>
+                    <td>{fmtDate(o.created_at)}</td></tr>
                 ))}
               </tbody></table>
             )}
@@ -548,9 +551,9 @@ function JourneyCard({ clientID }: { clientID: string }) {
     try {
       const body: Record<string, unknown> = {
         kind,
-        sched_start: new Date(start).toISOString(),
+        sched_start: new Date(zonedInputToMs(start)).toISOString(),
       };
-      if (end) body.sched_end = new Date(end).toISOString();
+      if (end) body.sched_end = new Date(zonedInputToMs(end)).toISOString();
       if (kind === "flight") {
         body.flight_number = flightNo;
         body.origin = origin;
@@ -575,7 +578,7 @@ function JourneyCard({ clientID }: { clientID: string }) {
             <tr key={l.id}>
               <td><span className="badge">{l.kind}</span></td>
               <td>{l.title}</td>
-              <td>{new Date(l.actual_start || l.sched_start).toLocaleString()}</td>
+              <td>{fmtDateTime(l.actual_start || l.sched_start)}</td>
               <td>{l.status}{l.delay_minutes ? ` +${l.delay_minutes}m` : ""}</td>
               <td className="muted">{l.source || ""}</td>
             </tr>
@@ -644,7 +647,7 @@ function ChauffeurLinksCard({ clientID }: { clientID: string }) {
           <tr key={l.crew_member_id}>
             <td>{names[l.crew_member_id] ?? l.crew_member_id.slice(0, 8)}</td>
             <td><span className="badge">{l.kind}</span></td>
-            <td className="muted">{new Date(l.created_at).toLocaleDateString()}</td>
+            <td className="muted">{fmtDate(l.created_at)}</td>
             <td><button className="secondary" onClick={() => clear(l.crew_member_id)}>Clear</button></td>
           </tr>
         ))}

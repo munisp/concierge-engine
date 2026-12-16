@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { fmtDateTime, fmtTime, setBusinessZone } from "../time";
+import { PHOTO_TONES, shrinkPhoto } from "../photoSong";
 
 // Chauffeur app v1 (PWA): magic-link trip view. The token IS the credential
 // (HMAC-signed, carries tenant+assignment) — no login, no tenant header.
 
 type TripView = {
+  time_zone?: string;
   assignment_id: string;
   status: string;
   allowed_next: string[];
@@ -78,7 +81,9 @@ export default function Chauffeur() {
 
   const load = useCallback(async () => {
     try {
-      setTrip(await tokenCall<TripView>("GET", `/v1/trips/${token}`));
+      const t = await tokenCall<TripView>("GET", `/v1/trips/${token}`);
+      setBusinessZone(t.time_zone);
+      setTrip(t);
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "failed to load trip");
@@ -173,7 +178,7 @@ export default function Chauffeur() {
         <dd>
           {trip.pickup_address}
           {trip.pickup_at > 0 && (
-            <> · {new Date(trip.pickup_at * 1000).toLocaleString()}</>
+            <> · {fmtDateTime(trip.pickup_at)}</>
           )}
         </dd>
         {trip.dropoff_address && (
@@ -213,11 +218,11 @@ export default function Chauffeur() {
               {trip.journey.flight_status}
               {trip.journey.delay_minutes ? ` (+${trip.journey.delay_minutes} min)` : ""}
               {trip.journey.eta && (
-                <div className="muted">Lands {new Date(trip.journey.eta).toLocaleTimeString()}</div>
+                <div className="muted">Lands {fmtTime(trip.journey.eta)}</div>
               )}
               {trip.journey.adjusted_pickup && (
                 <div className="muted">
-                  Pickup adjusted to {new Date(trip.journey.adjusted_pickup).toLocaleTimeString()}
+                  Pickup adjusted to {fmtTime(trip.journey.adjusted_pickup)}
                   {" "}— delay cascaded automatically
                 </div>
               )}
@@ -259,6 +264,78 @@ export default function Chauffeur() {
         {live && <span className="badge badge-good">Live: the guest sees your car{lastSent ? ` · sent ${Math.round((Date.now() - lastSent) / 1000)}s ago` : ""}</span>}
         {geoMsg && <span className="muted">{geoMsg}</span>}
       </div>
+      <PhotoSongCard token={token} />
     </section>
+  );
+}
+
+// 2026-12-16: the chauffeur can take the photo for a "song about me" — only after asking the rider. The rider
+// picks the tone; the song plays on the rider's tracking page.
+function PhotoSongCard({ token }: { token: string }) {
+  const [agreed, setAgreed] = useState(false);
+  const [tone, setTone] = useState<"hype" | "roast">("hype");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function send(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const image_base64 = await shrinkPhoto(file);
+      await tokenCall("POST", `/v1/trips/${token}/soundscape/photo`, { tone, image_base64, rider_agreed: agreed });
+      setMsg("Photo sent. The song will be ready on the guest's tracking page in a minute or two.");
+      setAgreed(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "could not send the photo");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 16, borderTop: "1px solid var(--border, #ddd)", paddingTop: 12 }}>
+      <h3 style={{ marginTop: 0 }}>📸 A song about the guest</h3>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Ask first. Take a photo only if the guest says yes, and let them pick the style.
+      </p>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+        The guest agreed to a photo for their song
+      </label>
+      <div className="row" role="group" aria-label="Song tone" style={{ gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        {PHOTO_TONES.map((t) => (
+          <button
+            key={t.tone}
+            className={tone === t.tone ? "small" : "small secondary"}
+            aria-pressed={tone === t.tone}
+            title={t.hint}
+            onClick={() => setTone(t.tone)}
+          >
+            {tone === t.tone ? `✓ ${t.label}` : t.label}
+          </button>
+        ))}
+      </div>
+      <button className="small" disabled={!agreed || busy} onClick={() => fileRef.current?.click()}>
+        {busy ? "Sending…" : "Take the photo"}
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        aria-label="Guest photo"
+        onChange={(e) => {
+          void send(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      {msg && <p className="muted" role="status">{msg}</p>}
+      {err && <p className="error">{err}</p>}
+    </div>
   );
 }

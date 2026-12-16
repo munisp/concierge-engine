@@ -45,6 +45,15 @@ type CompositionSpec struct {
 	Duration int    `json:"duration_seconds"`
 	Title    string `json:"title"`
 	Prompt   string `json:"prompt"` // LLM-style style prompt handed to the provider
+	// Sung songs (ride.song=song_about_me): the provider writes lyrics from the rider's first name and the trip
+	// ends only — never the surname, phone or other profile data.
+	Vocals    bool   `json:"vocals,omitempty"`
+	RiderName string `json:"rider_name,omitempty"`
+	TripFrom  string `json:"trip_from,omitempty"`
+	TripTo    string `json:"trip_to,omitempty"`
+	// Photo songs: hype | roast, and the rider's photo for the music service to look at (it keeps no copy).
+	Tone     string `json:"tone,omitempty"`
+	PhotoB64 string `json:"photo_base64,omitempty"`
 }
 
 // RenderResult is what a provider returns: audio bytes plus the metadata
@@ -55,6 +64,7 @@ type RenderResult struct {
 	Title       string
 	Duration    int
 	ExternalRef string
+	Lyrics      string // sung renders only
 }
 
 // MusicProvider renders a composition spec into audio. Implementations:
@@ -163,7 +173,38 @@ func (svc *MusicService) CompositionFor(ctx context.Context, tenantID, bookingID
 		title = "Signature Ride — " + genre
 	}
 	prompt := fmt.Sprintf("%s, %s mood, %d bpm, %d seconds", genre, mood, bpm, defaultSoundscapeDuration)
-	if language != "" {
+	if rp.Song == "song_about_me" {
+		spec.Vocals = true
+		// A sung track is not "instrumental": drop the word from the genre the rider sees (the music service does
+		// the same for the model's caption).
+		if g := strings.TrimSpace(strings.Trim(strings.ReplaceAll(genre, "instrumental", ""), " ,")); g != genre {
+			if g == "" || g == "lounge" {
+				g = "lounge pop"
+			}
+			genre = g
+		}
+		if language == "" {
+			language = "en"
+			spec.Language = language
+		}
+		if c, err := svc.s.Store.Clients().Get(ctx, tenantID, clientID); err == nil {
+			if f := strings.Fields(c.FullName); len(f) > 0 {
+				spec.RiderName = f[0]
+			}
+		}
+		for _, it := range req.Items {
+			if it.PickupAddress != "" || it.DropoffAddress != "" {
+				spec.TripFrom, spec.TripTo = it.PickupAddress, it.DropoffAddress
+				break
+			}
+		}
+		if spec.RiderName != "" {
+			title = "A song for " + spec.RiderName
+		} else {
+			title = "A song for your ride"
+		}
+		prompt += ", sung in " + language + ", lyrics about the ride"
+	} else if language != "" {
 		prompt += ", vocals in " + language
 	} else {
 		prompt += ", instrumental, no vocals"
@@ -277,6 +318,10 @@ func (svc *MusicService) render(ctx context.Context, sc *model.Soundscape, spec 
 	if res.Duration > 0 {
 		sc.Duration = res.Duration
 	}
+	sc.Lyrics = ""
+	if spec.Vocals {
+		sc.Lyrics = res.Lyrics
+	}
 	sc.Detail = ""
 	if res.ExternalRef != "" {
 		sc.Detail = "ref:" + res.ExternalRef
@@ -315,6 +360,47 @@ func (svc *MusicService) Regenerate(ctx context.Context, tenantID, bookingID str
 	return svc.render(ctx, sc, spec)
 }
 
+// RiderRecompose is the rider's own "soundtrack / a song about my ride" switch on the tracking page: it saves
+// ride.song, then renders a fresh track off the request path (renders take 30-120 s). Guarded so a public link
+// can't keep a GPU busy: not while a render is running, and at most maxRiderRenders tracks per booking (both 409).
+func (svc *MusicService) RiderRecompose(ctx context.Context, tenantID, bookingID, clientID, style string) (*model.Soundscape, error) {
+	if err := ValidatePreference("ride.song", style); err != nil {
+		return nil, err
+	}
+	if err := svc.recomposeAllowed(ctx, tenantID, bookingID, clientID); err != nil {
+		return nil, err
+	}
+	if _, err := svc.s.Clients.SavePreference(ctx, tenantID, clientID, "ride.song", style,
+		"service", "client self-serve (track portal soundtrack)", "client"); err != nil {
+		return nil, err
+	}
+	spec, _, err := svc.CompositionFor(ctx, tenantID, bookingID)
+	if err != nil {
+		return nil, err
+	}
+	now := svc.s.Now()
+	sc := &model.Soundscape{
+		ID: NewID(), TenantID: tenantID, BookingID: bookingID, ClientID: clientID,
+		Status: model.SoundscapeRendering,
+		Genre:  spec.Genre, Language: spec.Language, Mood: spec.Mood,
+		TempoBPM: spec.TempoBPM, Title: spec.Title, Duration: spec.Duration,
+		IdempotencyKey: fmt.Sprintf("soundscape:%s:rider:%d", bookingID, now.UnixNano()),
+		CreatedAt:      now, UpdatedAt: now,
+	}
+	if err := svc.s.Store.Soundscapes().Create(ctx, sc); err != nil {
+		return nil, err
+	}
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		defer func() { _ = recover() }()
+		_, _ = svc.render(bg, sc, spec)
+	}()
+	return sc, nil
+}
+
+// maxRiderRenders caps tracks per booking from the rider's switch (the first automatic one counts).
+const maxRiderRenders = 4
+
 // OnConfirmedDetached is the booking.confirmed hook: generation runs off
 // the request path (a provider render is 30–90s; the booking confirm
 // response never waits for it).
@@ -340,6 +426,12 @@ type SoundscapeView struct {
 	Detail     string `json:"detail,omitempty"`
 	FallbackID string `json:"fallback_id,omitempty"`
 	HasAudio   bool   `json:"has_audio"`
+	Sung       bool   `json:"sung"`
+	Lyrics     string `json:"lyrics,omitempty"`
+	Version    string `json:"version,omitempty"` // changes with every new track (audio URL cache-buster)
+	HasPhoto   bool   `json:"has_photo"`
+	PhotoBy    string `json:"photo_by,omitempty"`
+	Tone       string `json:"tone,omitempty"`
 }
 
 func (svc *MusicService) View(ctx context.Context, tenantID, bookingID string) (*SoundscapeView, error) {
@@ -354,6 +446,8 @@ func (svc *MusicService) View(ctx context.Context, tenantID, bookingID string) (
 		Status: sc.Status, Title: sc.Title, Genre: sc.Genre, Mood: sc.Mood,
 		Duration: sc.Duration, Provider: sc.Provider, AiComposed: sc.AiComposed,
 		Detail: sc.Detail, FallbackID: sc.FallbackID, HasAudio: sc.MediaID != "",
+		Sung: sc.Lyrics != "", Lyrics: sc.Lyrics, Version: sc.ID,
+		HasPhoto: sc.PhotoMediaID != "", PhotoBy: sc.PhotoBy, Tone: sc.Tone,
 	}, nil
 }
 
@@ -400,7 +494,8 @@ func (p *httpMusicProvider) Render(ctx context.Context, spec CompositionSpec) (*
 	}
 	hc := p.hc
 	if hc == nil {
-		hc = &http.Client{Timeout: 120 * time.Second} // renders run 30–90s
+		// renders run 30-90 s; a photo song first describes the photo and writes lyrics (~30-60 s more)
+		hc = &http.Client{Timeout: 240 * time.Second}
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
@@ -417,12 +512,13 @@ func (p *httpMusicProvider) Render(ctx context.Context, spec CompositionSpec) (*
 		Title       string `json:"title"`
 		Duration    int    `json:"duration_seconds"`
 		ExternalRef string `json:"external_ref"`
+		Lyrics      string `json:"lyrics"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&rr); err != nil {
 		return nil, fmt.Errorf("music provider response: %w", err)
 	}
 	res := &RenderResult{ContentType: rr.ContentType, Title: rr.Title,
-		Duration: rr.Duration, ExternalRef: rr.ExternalRef}
+		Duration: rr.Duration, ExternalRef: rr.ExternalRef, Lyrics: rr.Lyrics}
 	switch {
 	case rr.AudioB64 != "":
 		res.Audio, err = base64.StdEncoding.DecodeString(rr.AudioB64)

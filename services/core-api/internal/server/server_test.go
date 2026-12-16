@@ -49,6 +49,15 @@ func newEnvDeps(t *testing.T, deps domain.Deps) *testEnv {
 	return env
 }
 
+// pay records a sandbox (test-money) payment for the quote. Capture confirms
+// the booking itself; a later POST /v1/quotes/{id}/confirm is a replay.
+func (e *testEnv) pay(quoteID string) {
+	e.t.Helper()
+	var intent model.PaymentIntent
+	e.do("POST", "/v1/payments/links", e.tenantID, map[string]any{"quote_id": quoteID, "mode": "FULL", "idempotency_key": "pay-" + quoteID}, http.StatusCreated, &intent)
+	e.do("POST", "/v1/payments/sandbox/"+intent.ID+"/capture", e.tenantID, nil, http.StatusOK, nil)
+}
+
 func (e *testEnv) do(method, path, tenantID string, body any, want int, out any) {
 	e.t.Helper()
 	var rd *bytes.Reader
@@ -182,12 +191,15 @@ func TestInstantQuoteAndBookingFlow(t *testing.T) {
 		t.Fatalf("intent amount: %+v", intent)
 	}
 
-	var booking model.Booking
-	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusCreated, &booking)
+	// An unpaid quote cannot be confirmed by an operator (BUG-02).
+	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusConflict, nil)
 
 	env.do("POST", "/v1/payments/webhooks/stripe", env.tenantID, map[string]string{
 		"intent_id": intent.ID, "event": "payment.captured", "psp_ref": "ch_123",
 	}, http.StatusOK, nil)
+	// Capture confirmed it; the operator confirm now returns that booking.
+	var booking model.Booking
+	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusCreated, &booking)
 
 	var postings []model.LedgerPosting
 	env.do("GET", "/v1/payments/postings", env.tenantID, nil, http.StatusOK, &postings)

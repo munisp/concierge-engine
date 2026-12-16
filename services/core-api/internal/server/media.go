@@ -179,6 +179,9 @@ func (h *handlers) scrubMediaRefs(ctx context.Context, tenantID, id string) erro
 // immutable per id, so a long cache header is safe here too.
 func (h *handlers) rawMedia(w http.ResponseWriter, r *http.Request) {
 	md, err := h.svc.Store.Media().Get(r.Context(), tenantOf(r), r.PathValue("id"))
+	if err == nil && model.MediaPrivate(md.Kind) {
+		err = httpx.ErrNotFound // a rider's song and photo: only their track link serves them
+	}
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -276,7 +279,7 @@ func (h *handlers) updateCatalogService(w http.ResponseWriter, r *http.Request) 
 		if *body.ImageID != "" {
 			// The image must exist and belong to this tenant — a dangling or
 			// cross-tenant id is rejected, not silently stored.
-			if _, err := h.svc.Store.Media().Get(r.Context(), tenantID, *body.ImageID); err != nil {
+			if md, err := h.svc.Store.Media().Get(r.Context(), tenantID, *body.ImageID); err != nil || model.MediaPrivate(md.Kind) {
 				httpx.WriteError(w, httpx.ErrValidation)
 				return
 			}
@@ -300,8 +303,8 @@ func (h *handlers) siteMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	md, err := h.svc.Store.Media().Get(r.Context(), t.ID, r.PathValue("mediaID"))
-	if err == nil && md.Kind == model.MediaKindSoundscape {
-		err = httpx.ErrNotFound // a rider's music is theirs: only their track link serves it
+	if err == nil && model.MediaPrivate(md.Kind) {
+		err = httpx.ErrNotFound // a rider's song and photo are theirs: only their track link serves them
 	}
 	if err != nil {
 		httpx.WriteError(w, err)

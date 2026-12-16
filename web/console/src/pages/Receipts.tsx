@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { fmtDateTime } from "../time";
 
 // Phase 12 receipts / SLA board: channel delivery health — per-status
 // counts, recent failed deliveries correlated to cases, a message-id
@@ -91,7 +92,7 @@ export default function Receipts() {
                 <td>{f.case_id
                   ? <Link to={`/cases?id=${f.case_id}`}>{f.case_id.slice(0, 8)}…</Link>
                   : "(unlinked — template send)"}</td>
-                <td>{new Date(f.receipt.at).toLocaleString()}</td>
+                <td>{fmtDateTime(f.receipt.at)}</td>
               </tr>
             ))}
           </tbody>
@@ -107,7 +108,7 @@ export default function Receipts() {
       {lifecycle && (lifecycle.length === 0 ? <p>No receipts for that message id.</p> : (
         <ol>
           {lifecycle.map((r) => (
-            <li key={r.id}><strong>{r.status}</strong> — {new Date(r.at).toLocaleString()} ({r.channel})</li>
+            <li key={r.id}><strong>{r.status}</strong> — {fmtDateTime(r.at)} ({r.channel})</li>
           ))}
         </ol>
       ))}
@@ -124,7 +125,7 @@ export default function Receipts() {
             <code>{mref}</code>
             <ol>
               {rcs.map((r) => (
-                <li key={r.id}><strong>{r.status}</strong> — {new Date(r.at).toLocaleString()}</li>
+                <li key={r.id}><strong>{r.status}</strong> — {fmtDateTime(r.at)}</li>
               ))}
             </ol>
           </div>

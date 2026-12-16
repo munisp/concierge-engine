@@ -64,6 +64,9 @@ func (svc *MusicService) Upkeep(ctx context.Context, tenantID string) (UpkeepRes
 			continue
 		}
 		spec, _, err := svc.CompositionFor(ctx, tenantID, sc.BookingID)
+		if err == nil {
+			svc.attachPhoto(ctx, sc, spec)
+		}
 		if err != nil {
 			svc.degrade(sc, "render-interrupted")
 			if err := svc.s.Store.Soundscapes().Update(ctx, sc); err != nil {
@@ -93,6 +96,7 @@ func (svc *MusicService) Upkeep(ctx context.Context, tenantID string) (UpkeepRes
 		if err != nil {
 			continue // booking unreadable: leave it on the stock playlist
 		}
+		svc.attachPhoto(ctx, sc, spec)
 		sc.Status, sc.FallbackID, sc.UpdatedAt = model.SoundscapeRendering, "", now
 		if err := svc.s.Store.Soundscapes().Update(ctx, sc); err != nil {
 			return res, err
@@ -120,6 +124,20 @@ func (svc *MusicService) Upkeep(ctx context.Context, tenantID string) (UpkeepRes
 			if err := svc.s.Store.Media().Delete(ctx, tenantID, sc.MediaID); err != nil && !errors.Is(err, httpx.ErrNotFound) {
 				return res, err
 			}
+		}
+		if sc.PhotoMediaID != "" { // a photo song's cover goes with its audio
+			if err := svc.s.Store.Media().Delete(ctx, tenantID, sc.PhotoMediaID); err != nil && !errors.Is(err, httpx.ErrNotFound) {
+				return res, err
+			}
+			sc.PhotoMediaID = ""
+		}
+		if sc.Status != model.SoundscapeRendered { // a failed photo song: only its photo had to go
+			sc.UpdatedAt = now
+			if err := svc.s.Store.Soundscapes().Update(ctx, sc); err != nil {
+				return res, err
+			}
+			res.Expired++
+			continue
 		}
 		sc.Status, sc.MediaID, sc.Detail, sc.UpdatedAt = model.SoundscapeExpired, "", "audio-removed-after-ride", now
 		if err := svc.s.Store.Soundscapes().Update(ctx, sc); err != nil {

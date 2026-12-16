@@ -103,7 +103,7 @@ func (h *handlers) quoteSharePage(w http.ResponseWriter, r *http.Request) {
 	if v.Expired {
 		expiry = `<p class="expired">This quote has expired — the conversation can re-quote in seconds.</p>`
 	} else {
-		expiry = `<p class="valid">Valid until ` + v.Quote.ExpiresAt.Format("2 Jan 2006 15:04 UTC") + `</p>`
+		expiry = `<p class="valid">Valid until ` + v.Quote.ExpiresAt.In(domain.TenantZone(t, v.Quote.Currency)).Format("2 Jan 2006 15:04 MST") + `</p>`
 	}
 	wa := ""
 	if v.WhatsApp != "" {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, getTenantId } from "../api";
 import type { Tenant } from "../types";
+import { setBusinessZone } from "../time";
 
 // Tenant settings (Phase 24): every config object that was API-only now has
 // an editor. Each card PUTs ONLY its own object — the API applies patches
@@ -134,6 +135,58 @@ function StorageCard() {
   );
 }
 
+// Time zone + identity-check limits (2026-12-16). Times across the console, the desks and the guest pages
+// are shown in this zone; the limits are booking totals in the business's own currency.
+const ZONES = [
+  "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Paris", "Africa/Lagos", "Africa/Accra",
+  "Africa/Nairobi", "Africa/Johannesburg", "Asia/Dubai", "America/New_York", "UTC",
+];
+
+function BusinessBasics({ tenant }: { tenant: Tenant }) {
+  const cur = tenant.pricing_rules?.currency ?? "";
+  const [zone, setZone] = useState(tenant.time_zone ?? "");
+  const kyc = tenant.kyc_config ?? {};
+  // Shown in whole currency units; 0 = platform default (EUR 10,000 / EUR 100,000).
+  const [std, setStd] = useState(((kyc.standard_above_minor ?? 0) / 100).toString());
+  const [enh, setEnh] = useState(((kyc.enhanced_above_minor ?? 0) / 100).toString());
+  const [kycOff, setKycOff] = useState(kyc.disabled ?? false);
+  const zones = ZONES.includes(zone) || !zone ? ZONES : [zone, ...ZONES];
+  return (
+    <div className="card">
+      <h2>Time zone and identity checks</h2>
+      <p className="muted">
+        Every time in the console, on the hotel and agency desks and on the guest's tracking page is shown in
+        this zone, and pick-up times typed in are read in it, wherever the person looking is.
+      </p>
+      <label>Time zone{" "}
+        <select aria-label="Time zone" value={zone} onChange={(e) => setZone(e.target.value)}>
+          {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+        </select>
+      </label>
+      <h3>Identity checks</h3>
+      <p className="muted">A booking at or above a limit needs the client's identity check first. Amounts in {cur || "the business currency"}; 0 uses the platform default.</p>
+      <div className="row">
+        <label>Standard check from<input aria-label="Standard check from" type="number" min={0} value={std} onChange={(e) => setStd(e.target.value)} /></label>
+        <label>Enhanced check from<input aria-label="Enhanced check from" type="number" min={0} value={enh} onChange={(e) => setEnh(e.target.value)} /></label>
+        <label><input type="checkbox" checked={kycOff} onChange={(e) => setKycOff(e.target.checked)} /> No identity checks</label>
+      </div>
+      <p />
+      <SaveButton onSave={async () => {
+        const msg = await save({
+          time_zone: zone,
+          kyc_config: {
+            ...kyc, disabled: kycOff,
+            standard_above_minor: Math.round(Number(std || 0) * 100),
+            enhanced_above_minor: Math.round(Number(enh || 0) * 100),
+          },
+        });
+        setBusinessZone(zone);
+        return msg;
+      }} />
+    </div>
+  );
+}
+
 export default function Settings() {
   const { tenant, error } = useTenant();
   const [alertPhones, setAlertPhones] = useState("");
@@ -227,6 +280,8 @@ export default function Settings() {
   return (
     <div>
       <h1>Settings — {tenant.name}</h1>
+
+      <BusinessBasics tenant={tenant} />
 
       <div className="card">
         <h2>Operator roster</h2>

@@ -5,6 +5,11 @@ package domain
 import (
 	"context"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -16,6 +21,11 @@ type ResolveResult struct {
 	Client     *model.Client `json:"client"`
 	Confidence float64       `json:"confidence"` // < 0.9 -> ask, never guess
 	IsNew      bool          `json:"is_new"`
+	// SharedContactWith: with ResolveInput.StrictName, the phone or e-mail
+	// already belonged to a client with a different name, so a new client
+	// was made instead of filing this under theirs. Staff can merge the two
+	// if they turn out to be the same person (audit BUG-04).
+	SharedContactWith *model.Client `json:"shared_contact_with,omitempty"`
 }
 
 // Resolve implements resolve_client: phone is the identity anchor for
@@ -33,6 +43,10 @@ type ResolveInput struct {
 	Name     string `json:"name"`
 	Locale   string `json:"locale,omitempty"`   // BCP-47, e.g. from navigator.language
 	Timezone string `json:"timezone,omitempty"` // IANA, e.g. from Intl.DateTimeFormat
+	// StrictName (public forms): a phone or e-mail match only counts when
+	// the name matches too. Anyone can type a phone number into a public
+	// form; it must not add trips to a stranger's history.
+	StrictName bool `json:"-"`
 }
 
 // ResolveV2 is Resolve plus registration context. New clients get
@@ -40,16 +54,25 @@ type ResolveInput struct {
 // from the phone calling code) and locale/timezone; existing clients are
 // backfilled when their record lacks them.
 func (svc *ClientService) ResolveV2(ctx context.Context, tenantID string, in ResolveInput) (*ResolveResult, error) {
+	var shared *model.Client
 	if in.Phone != "" {
 		if c, err := svc.s.Store.Clients().FindByPhone(ctx, tenantID, in.Phone); err == nil {
-			svc.backfillLocale(ctx, c, in)
-			return &ResolveResult{Client: c, Confidence: 0.99, IsNew: false}, nil
+			if !in.StrictName || SameName(c.FullName, in.Name) {
+				svc.backfillLocale(ctx, c, in)
+				return &ResolveResult{Client: c, Confidence: 0.99, IsNew: false}, nil
+			}
+			shared = c
 		}
 	}
 	if in.Email != "" {
 		if c, err := svc.s.Store.Clients().FindByEmail(ctx, tenantID, in.Email); err == nil {
-			svc.backfillLocale(ctx, c, in)
-			return &ResolveResult{Client: c, Confidence: 0.95, IsNew: false}, nil
+			if !in.StrictName || SameName(c.FullName, in.Name) {
+				svc.backfillLocale(ctx, c, in)
+				return &ResolveResult{Client: c, Confidence: 0.95, IsNew: false}, nil
+			}
+			if shared == nil {
+				shared = c
+			}
 		}
 	}
 	// New client: create a draft profile (progressive registration) with
@@ -65,7 +88,40 @@ func (svc *ClientService) ResolveV2(ctx context.Context, tenantID string, in Res
 	}
 	svc.recordRegistrationDefaults(ctx, tenantID, c.ID, c.Consent) // Phase 44 evidence genesis
 	svc.s.Events.Emit(ctx, tenantID, "client", c.ID, "client.created", map[string]any{"source": "resolve"})
-	return &ResolveResult{Client: c, Confidence: 0.5, IsNew: true}, nil
+	return &ResolveResult{Client: c, Confidence: 0.5, IsNew: true, SharedContactWith: shared}, nil
+}
+
+// SameName: two names belong to the same person for matching purposes when,
+// ignoring case, accents and punctuation, one's words are all in the other
+// ("Ines" matches "Inês Carvalho"). An empty name on either side matches,
+// so a record without a name is still found by its phone.
+func SameName(a, b string) bool {
+	ta, tb := nameWords(a), nameWords(b)
+	if len(ta) == 0 || len(tb) == 0 {
+		return true
+	}
+	if len(ta) > len(tb) {
+		ta, tb = tb, ta
+	}
+	have := map[string]bool{}
+	for _, w := range tb {
+		have[w] = true
+	}
+	for _, w := range ta {
+		if !have[w] {
+			return false
+		}
+	}
+	return true
+}
+
+func nameWords(s string) []string {
+	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	plain, _, err := transform.String(t, strings.ToLower(s))
+	if err != nil {
+		plain = strings.ToLower(s)
+	}
+	return strings.FieldsFunc(plain, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 // backfillLocale fills locale/timezone on an existing record when the

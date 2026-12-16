@@ -283,7 +283,7 @@ body.motion-full [data-reveal].in,body.motion-subtle [data-reveal].in{opacity:1;
 </div>
 <footer>
 {{.TenantName}} — {{.D.FooterTagline}}<br>
-<a href="{{.HomeURL}}">{{.TenantName}}</a> · <a href="{{.PartnersURL}}">{{.D.OurPartners}}</a> · <a href="{{.LinksURL}}">{{.D.BookNow}}</a>
+<a href="{{.HomeURL}}">{{.TenantName}}</a> · <a href="{{.PartnersURL}}">{{.D.OurPartners}}</a> · <a href="{{.LinksURL}}">{{.D.BookNow}}</a> · <a href="{{.PrivacyURL}}">Privacy</a> · <a href="{{.ContactURL}}">Contact</a>
 </footer>
 {{if ne .MotionLevel "none"}}<script>` + siteMotionJS + `</script>{{end}}
 </body>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { fmtDateTime } from "../time";
 
 // Phase 11 geo console: service-area CRUD, serviceability tester, partner
 // proximity — operator UI over the Phase 6 geo routes.
@@ -73,7 +74,7 @@ export default function Geo() {
             <tr key={a.id}>
               <td>{a.name}</td>
               <td>{a.polygon.length}</td>
-              <td>{new Date(a.created_at).toLocaleString()}</td>
+              <td>{fmtDateTime(a.created_at)}</td>
             </tr>
           ))}
           {areas.length === 0 && <tr><td colSpan={3}>No service areas defined yet.</td></tr>}

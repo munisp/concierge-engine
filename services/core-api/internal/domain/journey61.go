@@ -210,10 +210,14 @@ func (svc *JourneyService) notifyGroundAdjusted(ctx context.Context, tenantID st
 	if err != nil || c.Phone == "" {
 		return
 	}
+	loc := time.UTC
+	if t, terr := svc.s.Store.Tenants().Get(ctx, tenantID); terr == nil {
+		loc = TenantZone(t, "")
+	}
 	msg := fmt.Sprintf("%s update: %s now lands at %s (%+d min). Your pickup moves to %s.",
 		flight.FlightNumber, flight.FlightNumber,
-		flight.ActualStart.Format("15:04"), flight.DelayMinutes,
-		ground.ActualStart.Format("15:04"))
+		flight.ActualStart.In(loc).Format("15:04"), flight.DelayMinutes,
+		ground.ActualStart.In(loc).Format("15:04"))
 	payload := fmt.Sprintf(`{"to":%q,"body":%q,"context":"journey-adjust"}`, c.Phone, msg)
 	status, detail, _ := postToAdapter(ctx, svc.s.waURL, []byte(payload))
 	svc.s.Events.Emit(ctx, tenantID, "itinerary", ground.ID, "journey.rider_notified",

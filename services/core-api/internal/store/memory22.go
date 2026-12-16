@@ -29,6 +29,30 @@ func (s *memRequests) ForSource(_ context.Context, tenantID, partnerID string, l
 	return out, nil
 }
 
+func (s *memRequests) InStates(_ context.Context, tenantID string, states []model.RequestState, limit int) ([]model.ServiceRequest, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	out := []model.ServiceRequest{}
+	for _, r := range s.m.requests {
+		if r.TenantID != tenantID {
+			continue
+		}
+		for _, st := range states {
+			if r.State == st {
+				cp := *r
+				cp.Items = append([]model.ServiceItem(nil), r.Items...)
+				out = append(out, cp)
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 // SetSource reattributes a booking's demand channel (Phase 64 operator
 // reattribution). Tenant-checked like every other booking write.
 func (s *memBookings) SetSource(_ context.Context, tenantID, id, kind, partnerID string) error {

@@ -301,3 +301,14 @@ h1 + .muted { margin-top: -8px; margin-bottom: 16px; }
 .live-map-pulse { animation: live-map-pulse 1.8s ease-out infinite; transform-origin: center; transform-box: fill-box; }
 @keyframes live-map-pulse { from { transform: scale(.6); opacity: .5; } to { transform: scale(1.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .live-map-pulse { animation: none; } }
+
+/* Audit fixes (16 Dec 2026) */
+.warn { color: #8a5a00; font-size: 13px; }
+.readonly-note { border-left: 3px solid var(--accent); padding: 10px 14px; }
+/* BUG-18: on tablets and phones nothing may push the page sideways. Wide
+   tables and cards scroll inside themselves; long words and links wrap. */
+@media (max-width: 900px) {
+  .page { min-width: 0; overflow-wrap: anywhere; }
+  .page table { display: block; max-width: 100%; overflow-x: auto; }
+  .page .card { max-width: 100%; overflow-x: auto; }
+}

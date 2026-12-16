@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import Stats from "../components/Stats";
+import { fmtDateTime } from "../time";
 
 // Cases (Phase 4): next-generation case management on top of the CRM —
 // owner, priority, SLA clock, tasks, timeline, and AI assist with engine
@@ -260,7 +261,7 @@ export default function Cases() {
                 <td><span className={"badge prio-" + c.priority}>{c.priority}</span></td>
                 <td><span className={"badge state-" + c.state}>{c.state.replace(/_/g, " ").toLowerCase()}</span></td>
                 <td>
-                  {overdue(c) ? <span className="badge badge-bad">Overdue</span> : new Date(c.sla_due_at).toLocaleString()}
+                  {overdue(c) ? <span className="badge badge-bad">Overdue</span> : fmtDateTime(c.sla_due_at)}
                 </td>
                 <td><code>{c.triage_engine}</code></td>
               </tr>
@@ -324,7 +325,7 @@ export default function Cases() {
           </div>
           <ul>
             {notes.map((n) => (
-              <li key={n.id}><b>{n.author}</b>: {n.body} <i>({new Date(n.created_at).toLocaleString()})</i></li>
+              <li key={n.id}><b>{n.author}</b>: {n.body} <i>({fmtDateTime(n.created_at)})</i></li>
             ))}
           </ul>
 

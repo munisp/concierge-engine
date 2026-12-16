@@ -211,11 +211,17 @@ func (svc *GeoService) Geocode(ctx context.Context, query string) (*GeocodeResul
 		// fall through to gazetteer on any adapter failure
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
-	for key, ll := range gazetteer {
-		if q == key || strings.Contains(q, key) {
-			return &GeocodeResult{Lat: ll[0], Lng: ll[1],
-				Label: query, Source: "gazetteer"}, nil
+	// The longest matching name wins: "Lisbon Airport, Terminal 1" holds both "lisbon airport" and
+	// "lisbon", and map order used to pick either at random.
+	best := ""
+	for key := range gazetteer {
+		if (q == key || strings.Contains(q, key)) && len(key) > len(best) {
+			best = key
 		}
+	}
+	if best != "" {
+		ll := gazetteer[best]
+		return &GeocodeResult{Lat: ll[0], Lng: ll[1], Label: query, Source: "gazetteer"}, nil
 	}
 	return nil, httpx.ErrNotFound
 }

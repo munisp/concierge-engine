@@ -90,7 +90,7 @@ func (h *handlers) partnerDeskMe(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"partner_id": p.ID, "partner_name": p.Name, "kind": kind,
 		"monthly_account": p.BillToDesk, "has_location": p.Lat != 0 || p.Lng != 0,
-		"business_name": t.Name, "time_zone": siteZone(services).String(),
+		"business_name": t.Name, "time_zone": siteZone(t, services).String(),
 		"services": out,
 		// Bookings open once the business has vetted this partner (2026-12-15: everyone is vetted).
 		"can_book": p.Status == "VETTED", "status": p.Status,
@@ -176,7 +176,7 @@ func (h *handlers) partnerDeskBook(w http.ResponseWriter, r *http.Request) {
 	if svc == nil {
 		problems = append(problems, "service_id: choose one of the business's services")
 	}
-	loc := siteZone(services)
+	loc := siteZone(t, services)
 	when, perr := time.ParseInLocation("2006-01-02 15:04", in.Date+" "+in.Time, loc)
 	switch {
 	case perr != nil:

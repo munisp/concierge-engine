@@ -57,7 +57,10 @@ def test_ask_names_exactly_what_is_missing():
 
 
 def test_timezone_prefers_client_then_currency():
-    assert trip_intake.pick_timezone({"timezone": "Africa/Lagos"}, CATALOG) == "Africa/Lagos"
+    # The business's zone wins: the car runs where the business is, wherever the client's record says.
+    assert trip_intake.pick_timezone({"timezone": "Africa/Lagos"}, CATALOG) == "Europe/Lisbon"
+    assert trip_intake.pick_timezone({"timezone": "Africa/Lagos"}, CATALOG, "Europe/London") == "Europe/London"
+    assert trip_intake.pick_timezone({"timezone": "Africa/Lagos"}, [], "") == "Africa/Lagos"
     assert trip_intake.pick_timezone({}, CATALOG) == "Europe/Lisbon"
     assert trip_intake.pick_timezone({"timezone": "Not/AZone"}, [{"currency": "NGN"}]) == "Africa/Lagos"
 

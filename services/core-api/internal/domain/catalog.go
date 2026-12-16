@@ -23,7 +23,7 @@ func (svc *CatalogService) Add(ctx context.Context, c *model.CatalogService) (*m
 	// Phase 31: a card image must reference an existing tenant media row —
 	// dangling ids are rejected at write time, not discovered on the site.
 	if c.ImageID != "" {
-		if _, err := svc.s.Store.Media().Get(ctx, c.TenantID, c.ImageID); err != nil {
+		if md, err := svc.s.Store.Media().Get(ctx, c.TenantID, c.ImageID); err != nil || model.MediaPrivate(md.Kind) {
 			return nil, httpx.ErrValidation
 		}
 	}

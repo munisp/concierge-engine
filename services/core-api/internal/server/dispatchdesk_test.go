@@ -77,7 +77,7 @@ func TestSandboxPaymentConfirmsBookingForDispatch(t *testing.T) {
 	}
 }
 
-// A paid capture on a quote an operator already confirmed does not book twice.
+// An operator confirm before capture is refused; capture then books exactly once.
 func TestCaptureAfterManualConfirmBooksOnce(t *testing.T) {
 	env := newEnv(t)
 	env.do("POST", "/v1/catalog", env.tenantID, model.CatalogService{
@@ -98,8 +98,11 @@ func TestCaptureAfterManualConfirmBooksOnce(t *testing.T) {
 	env.do("POST", "/v1/requests/"+sr.ID+"/quote", env.tenantID, nil, http.StatusOK, &q)
 	var intent model.PaymentIntent
 	env.do("POST", "/v1/payments/links", env.tenantID, map[string]any{"quote_id": q.ID, "mode": "FULL", "idempotency_key": "desk-pay-2"}, http.StatusCreated, &intent)
-	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusCreated, nil)
+	// An operator can no longer confirm before the money is in (BUG-02)...
+	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusConflict, nil)
 	env.do("POST", "/v1/payments/sandbox/"+intent.ID+"/capture", env.tenantID, nil, http.StatusOK, nil)
+	// ...and a confirm after capture is a replay of the booking capture made.
+	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusCreated, nil)
 	var rows []domain.DispatchBooking
 	env.do("GET", "/v1/bookings", env.tenantID, nil, http.StatusOK, &rows)
 	if len(rows) != 1 {

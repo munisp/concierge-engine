@@ -42,7 +42,7 @@ func (s *memMedia) List(_ context.Context, tenantID string) ([]model.Media, erro
 	defer s.m.mu.RUnlock()
 	var out []model.Media
 	for _, md := range s.m.media {
-		if md.TenantID == tenantID && md.Kind != model.MediaKindSoundscape {
+		if md.TenantID == tenantID && !model.MediaPrivate(md.Kind) {
 			cp := *md
 			cp.Data = nil
 			out = append(out, cp)

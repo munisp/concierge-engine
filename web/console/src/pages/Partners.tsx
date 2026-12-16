@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api } from "../api";
+import { fmtDateTime } from "../time";
 
 // Partner network (Phase 2): directory, vetting, fill-rate KPI.
 
@@ -925,14 +926,14 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
                 <tr key={`pay-${p.id}`}>
                   <td colSpan={5} className="muted">
                     payment {minor(p.amount_minor)} {f.currency} via {p.method}
-                    {p.reference ? ` — ref ${p.reference}` : ""} — {new Date(p.received_at).toLocaleString()}
+                    {p.reference ? ` — ref ${p.reference}` : ""} — {fmtDateTime(p.received_at)}
                   </td>
                 </tr>
               ))}
               {openID === f.id && (f.deliveries ?? []).map((d) => (
                 <tr key={`del-${d.id}`}>
                   <td colSpan={5} className="muted">
-                    statement via {d.channel} — {d.status} — {new Date(d.created_at).toLocaleString()}
+                    statement via {d.channel} — {d.status} — {fmtDateTime(d.created_at)}
                   </td>
                 </tr>
               ))}
@@ -940,14 +941,14 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
                 <tr key={`cr-${c.id}`}>
                   <td colSpan={5} className="muted">
                     {c.kind} −{minor(c.amount_minor)} {f.currency}
-                    {c.reason ? ` — ${c.reason}` : ""} — {new Date(c.created_at).toLocaleString()}
+                    {c.reason ? ` — ${c.reason}` : ""} — {fmtDateTime(c.created_at)}
                   </td>
                 </tr>
               ))}
               {openID === f.id && (f.reminders ?? []).map((r) => (
                 <tr key={`rem-${r.n}`}>
                   <td colSpan={5} className="muted">
-                    reminder {r.n} via {r.channel} — {r.status} — {new Date(r.created_at).toLocaleString()}
+                    reminder {r.n} via {r.channel} — {r.status} — {fmtDateTime(r.created_at)}
                   </td>
                 </tr>
               ))}

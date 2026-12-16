@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, apiFetch, setTenantId } from "../api";
 import type { CatalogService, Quote, ServiceRequest } from "../types";
 import { money } from "../types";
+import { businessZone, fmtDateTime, msToZonedInput, zoneLabel, zonedInputToMs } from "../time";
 
 // Booking capture surface (M1/M3): instant-quote widget flow —
 // capture details -> service request -> instant quote -> payment link.
@@ -34,7 +35,12 @@ export default function Capture() {
   const [phone, setPhone] = useState(q0.get("phone") ?? "");
   const [pickup, setPickup] = useState(q0.get("pickup") ?? "");
   const [dropoff, setDropoff] = useState(q0.get("dropoff") ?? "");
-  const [pickupAt, setPickupAt] = useState(q0.get("pickup_at") ?? "");
+  // An ISO time with a zone or offset is shown in the business's zone; a bare "YYYY-MM-DDTHH:mm" is
+  // already a wall-clock time there.
+  const [pickupAt, setPickupAt] = useState(() => {
+    const v = q0.get("pickup_at") ?? "";
+    return /(Z|[+-]\d\d:?\d\d)$/.test(v) ? msToZonedInput(v) : v.slice(0, 16);
+  });
   const [passengers, setPassengers] = useState(1);
   const [vehicleClass, setVehicleClass] = useState("business");
   // Phase 79: real catalog service picker. A site CTA stamps
@@ -81,7 +87,7 @@ export default function Capture() {
   const [chatErr, setChatErr] = useState("");
 
   // Phase 79: pickup must be in the future (15 min grace for clock skew).
-  const pickupPast = pickupAt !== "" && new Date(pickupAt).getTime() < Date.now() - 15 * 60 * 1000;
+  const pickupPast = pickupAt !== "" && zonedInputToMs(pickupAt) < Date.now() - 15 * 60 * 1000;
   const canSubmit = !busy && !!name && !!phone && !!pickup && !!dropoff && !!pickupAt && !pickupPast;
 
   async function submit() {
@@ -93,7 +99,7 @@ export default function Capture() {
       const resolved = await api.post<{ client: { id: string } }>("/v1/clients/resolve", {
         phone, name,
         locale: navigator.language,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timezone: businessZone(),
       });
       setClientId(resolved.client.id);
       const acq = acquisitionParams();
@@ -114,7 +120,7 @@ export default function Capture() {
           ...(selectedService ? { attributes: { catalog_service_id: selectedService.id } } : {}),
           pickup_address: pickup,
           dropoff_address: dropoff,
-          pickup_at: Math.floor(new Date(pickupAt).getTime() / 1000),
+          pickup_at: Math.floor(zonedInputToMs(pickupAt) / 1000),
           passengers,
           vehicle_class: vehicleClass,
         }],
@@ -212,9 +218,9 @@ export default function Capture() {
         </div>
         <div className="row">
           <div>
-            <label>Pickup time</label>
+            <label>Pickup time ({zoneLabel()} time)</label>
             <input type="datetime-local" value={pickupAt}
-              min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+              min={msToZonedInput(Date.now())}
               onChange={(e) => setPickupAt(e.target.value)} />
             {pickupPast && <p className="error">Pickup time is in the past — pick a future time.</p>}
           </div>
@@ -263,7 +269,7 @@ export default function Capture() {
               {quote.tax_engine === "stripe-tax" ? " (calculated by Stripe Tax)" : ""}
             </p>
           ) : null}
-          <p className="muted">Valid until {new Date(quote.expires_at).toLocaleString()}</p>
+          <p className="muted">Valid until {fmtDateTime(quote.expires_at)}</p>
           {!paymentUrl && (
             <div className="row">
               <input placeholder="Promo code" value={promo} onChange={(e) => setPromo(e.target.value)} />

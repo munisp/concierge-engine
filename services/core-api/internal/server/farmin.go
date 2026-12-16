@@ -41,6 +41,25 @@ func (h *handlers) farmInItem(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	// Give LiveryOS the trip's end points when the booking has none, so it can price by distance.
+	if h.svc.Geo != nil {
+		for i := range sr.Items {
+			it := &sr.Items[i]
+			if it.ID != body.ItemID {
+				continue
+			}
+			if it.PickupLat == 0 && it.PickupLng == 0 && it.PickupAddress != "" {
+				if g, gerr := h.svc.Geo.Geocode(r.Context(), it.PickupAddress); gerr == nil {
+					it.PickupLat, it.PickupLng = g.Lat, g.Lng
+				}
+			}
+			if it.DropoffLat == 0 && it.DropoffLng == 0 && it.DropoffAddress != "" {
+				if g, gerr := h.svc.Geo.Geocode(r.Context(), it.DropoffAddress); gerr == nil {
+					it.DropoffLat, it.DropoffLng = g.Lat, g.Lng
+				}
+			}
+		}
+	}
 	rec, err := h.svc.FarmIn.FarmItem(r.Context(), tenant, sr, body.ItemID)
 	if err != nil {
 		httpx.WriteJSON(w, http.StatusBadRequest, map[string]string{

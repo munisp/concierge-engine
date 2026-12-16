@@ -324,7 +324,9 @@ class Orchestrator:
                    and c.get("auto_quotable", True)]
         if not catalog:
             return None  # nothing to quote from: the normal flow / a human answers
-        tz = trip_intake.pick_timezone(profile.get("client") or {}, catalog)
+        tenant = await self.tools.read(ctx.tenant_id, "/v1/tenant") or {}
+        tz = trip_intake.pick_timezone(profile.get("client") or {}, catalog,
+                                       str(tenant.get("time_zone") or "") if isinstance(tenant, dict) else "")
         client_texts = [m["body"] for m in msgs if m.get("author") == "CLIENT"]
         if not client_texts or client_texts[-1] != inbound_text:
             client_texts.append(inbound_text)

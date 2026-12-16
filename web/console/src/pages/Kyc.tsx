@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { fmtDate } from "../time";
 
 // Phase 47: KYC / identity verification queue. Operators work the manual
 // review lane here: open cases for clients, record document metadata (the
@@ -107,7 +108,7 @@ export default function Kyc() {
                 <td>{c.level}</td>
                 <td>{c.status}</td>
                 <td>{c.document_type ? `${c.document_type} (${c.document_ref})` : "—"}</td>
-                <td>{new Date(c.created_at).toLocaleDateString()}</td>
+                <td>{fmtDate(c.created_at)}</td>
                 <td>
                   {c.status === "PENDING" && (
                     <span className="row">

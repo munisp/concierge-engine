@@ -233,25 +233,18 @@ func (h *handlers) submitTrackReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	// Resolve the client anchor for this assignment.
-	assignments, err := h.svc.Store.Dispatch().ListAssignments(ctx, tenantID)
-	if err != nil {
-		httpx.WriteError(w, err)
+	// One review per trip. Sending it again returns the review on file with
+	// 200 OK, not 201 Created (audit BUG-13).
+	if prev, err := h.svc.Store.Reviews().GetByAssignment(ctx, tenantID, assignmentID); err == nil {
+		httpx.WriteJSON(w, http.StatusOK, prev)
 		return
 	}
+	// Resolve the client anchor: assignment -> booking -> request, three
+	// single-row reads (it used to list every assignment and booking of the
+	// business, audit BUG-15).
 	clientID := ""
-	for _, a := range assignments {
-		if a.ID != assignmentID {
-			continue
-		}
-		bookings, err := h.svc.Store.Bookings().List(ctx, tenantID)
-		if err != nil {
-			break
-		}
-		for _, b := range bookings {
-			if b.ID != a.BookingID {
-				continue
-			}
+	if bookingID, err := h.svc.Store.Dispatch().AssignmentBooking(ctx, tenantID, assignmentID); err == nil {
+		if b, err := h.svc.Store.Bookings().Get(ctx, tenantID, bookingID); err == nil {
 			if sr, err := h.svc.Store.Requests().Get(ctx, tenantID, b.RequestID); err == nil {
 				clientID = sr.ClientID
 			}

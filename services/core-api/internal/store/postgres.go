@@ -94,9 +94,9 @@ func (s pgTenants) Create(ctx context.Context, t *model.Tenant) error {
 	kycCfg, _ := json.Marshal(t.KycConfig)
 	modePresets := marshalModePresets(t.ModePresets)
 	_, err := s.p.db.ExecContext(ctx,
-		`INSERT INTO tenants (id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, mode_presets)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
-		t.ID, t.Slug, t.Name, t.Archetype, brand, pricing, sla, t.AutonomyDial, t.Tier2LimitMinor, taxCfg, payCfg, rewardCfg, outreachCfg, operatorCfg, dispatchCfg, lifecycleCfg, acqCfg, obCfg, siteCfg, retCfg, kycCfg, modePresets)
+		`INSERT INTO tenants (id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, time_zone, mode_presets)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+		t.ID, t.Slug, t.Name, t.Archetype, brand, pricing, sla, t.AutonomyDial, t.Tier2LimitMinor, taxCfg, payCfg, rewardCfg, outreachCfg, operatorCfg, dispatchCfg, lifecycleCfg, acqCfg, obCfg, siteCfg, retCfg, kycCfg, t.TimeZone, modePresets)
 	return err
 }
 
@@ -104,7 +104,7 @@ func (s pgTenants) scan(row *sql.Row) (*model.Tenant, error) {
 	var t model.Tenant
 	var brand, pricing, sla, taxCfg, payCfg, rewardCfg, outreachCfg, operatorCfg, dispatchCfg, lifecycleCfg, acqCfg, obCfg, siteCfg, retCfg, kycCfg, modePresets []byte
 	err := row.Scan(&t.ID, &t.Slug, &t.Name, &t.Archetype, &brand, &pricing, &sla,
-		&t.AutonomyDial, &t.Tier2LimitMinor, &taxCfg, &payCfg, &rewardCfg, &outreachCfg, &operatorCfg, &dispatchCfg, &lifecycleCfg, &acqCfg, &obCfg, &siteCfg, &retCfg, &kycCfg, &modePresets, &t.CreatedAt)
+		&t.AutonomyDial, &t.Tier2LimitMinor, &taxCfg, &payCfg, &rewardCfg, &outreachCfg, &operatorCfg, &dispatchCfg, &lifecycleCfg, &acqCfg, &obCfg, &siteCfg, &retCfg, &kycCfg, &t.TimeZone, &modePresets, &t.CreatedAt)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -129,13 +129,13 @@ func (s pgTenants) scan(row *sql.Row) (*model.Tenant, error) {
 
 func (s pgTenants) Get(ctx context.Context, tenantID string) (*model.Tenant, error) {
 	return s.scan(s.p.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, mode_presets, created_at
+		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, time_zone, mode_presets, created_at
 		 FROM tenants WHERE id = $1`, tenantID))
 }
 
 func (s pgTenants) GetBySlug(ctx context.Context, slug string) (*model.Tenant, error) {
 	return s.scan(s.p.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, mode_presets, created_at
+		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, time_zone, mode_presets, created_at
 		 FROM tenants WHERE slug = $1`, slug))
 }
 
@@ -143,7 +143,7 @@ func (s pgTenants) GetBySlug(ctx context.Context, slug string) (*model.Tenant, e
 // Host normalization (lowercase, port/www strip) happens in the caller.
 func (s pgTenants) GetByDomain(ctx context.Context, host string) (*model.Tenant, error) {
 	return s.scan(s.p.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, mode_presets, created_at
+		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, time_zone, mode_presets, created_at
 		 FROM tenants WHERE site_config->'custom_domains' ? $1`, host))
 }
 
@@ -165,8 +165,8 @@ func (s pgTenants) UpdateConfig(ctx context.Context, t *model.Tenant) error {
 	kycCfg, _ := json.Marshal(t.KycConfig)
 	modePresets := marshalModePresets(t.ModePresets)
 	res, err := s.p.db.ExecContext(ctx,
-		`UPDATE tenants SET name=$2, brand=$3, pricing_rules=$4, sla_config=$5, autonomy_dial=$6, tier2_limit_minor=$7, tax_config=$8, payment_config=$9, reward_program=$10, outreach_config=$11, operator_config=$12, dispatch_config=$13, lifecycle_config=$14, acquisition_config=$15, onboarding_config=$16, site_config=$17, retention_config=$18, kyc_config=$19, mode_presets=$20
-		 WHERE id=$1`, t.ID, t.Name, brand, pricing, sla, t.AutonomyDial, t.Tier2LimitMinor, taxCfg, payCfg, rewardCfg, outreachCfg, operatorCfg, dispatchCfg, lifecycleCfg, acqCfg, obCfg, siteCfg, retCfg, kycCfg, modePresets)
+		`UPDATE tenants SET name=$2, brand=$3, pricing_rules=$4, sla_config=$5, autonomy_dial=$6, tier2_limit_minor=$7, tax_config=$8, payment_config=$9, reward_program=$10, outreach_config=$11, operator_config=$12, dispatch_config=$13, lifecycle_config=$14, acquisition_config=$15, onboarding_config=$16, site_config=$17, retention_config=$18, kyc_config=$19, mode_presets=$20, time_zone=$21
+		 WHERE id=$1`, t.ID, t.Name, brand, pricing, sla, t.AutonomyDial, t.Tier2LimitMinor, taxCfg, payCfg, rewardCfg, outreachCfg, operatorCfg, dispatchCfg, lifecycleCfg, acqCfg, obCfg, siteCfg, retCfg, kycCfg, modePresets, t.TimeZone)
 	if err != nil {
 		return err
 	}
@@ -178,7 +178,7 @@ func (s pgTenants) UpdateConfig(ctx context.Context, t *model.Tenant) error {
 
 func (s pgTenants) List(ctx context.Context) ([]model.Tenant, error) {
 	rows, err := s.p.db.QueryContext(ctx,
-		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, mode_presets, created_at
+		`SELECT id, slug, name, archetype, brand, pricing_rules, sla_config, autonomy_dial, tier2_limit_minor, tax_config, payment_config, reward_program, outreach_config, operator_config, dispatch_config, lifecycle_config, acquisition_config, onboarding_config, site_config, retention_config, kyc_config, time_zone, mode_presets, created_at
 		 FROM tenants ORDER BY slug`)
 	if err != nil {
 		return nil, err
@@ -189,7 +189,7 @@ func (s pgTenants) List(ctx context.Context) ([]model.Tenant, error) {
 		var t model.Tenant
 		var brand, pricing, sla, taxCfg, payCfg, rewardCfg, outreachCfg, operatorCfg, dispatchCfg, lifecycleCfg, acqCfg, obCfg, siteCfg, retCfg, kycCfg, modePresets []byte
 		if err := rows.Scan(&t.ID, &t.Slug, &t.Name, &t.Archetype, &brand, &pricing, &sla,
-			&t.AutonomyDial, &t.Tier2LimitMinor, &taxCfg, &payCfg, &rewardCfg, &outreachCfg, &operatorCfg, &dispatchCfg, &lifecycleCfg, &acqCfg, &obCfg, &siteCfg, &retCfg, &kycCfg, &modePresets, &t.CreatedAt); err != nil {
+			&t.AutonomyDial, &t.Tier2LimitMinor, &taxCfg, &payCfg, &rewardCfg, &outreachCfg, &operatorCfg, &dispatchCfg, &lifecycleCfg, &acqCfg, &obCfg, &siteCfg, &retCfg, &kycCfg, &t.TimeZone, &modePresets, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(brand, &t.Brand)
@@ -310,7 +310,7 @@ func (s pgClients) FindByPhone(ctx context.Context, tenantID, phone string) (*mo
 	}
 	defer tx.Rollback()
 	c, err := s.scanClient(tx.QueryRowContext(ctx,
-		`SELECT `+clientCols+` FROM clients WHERE phone=$1 LIMIT 1`, phone))
+		`SELECT `+clientCols+` FROM clients WHERE phone=$1 ORDER BY created_at, id LIMIT 1`, phone))
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +324,7 @@ func (s pgClients) FindByEmail(ctx context.Context, tenantID, email string) (*mo
 	}
 	defer tx.Rollback()
 	c, err := s.scanClient(tx.QueryRowContext(ctx,
-		`SELECT `+clientCols+` FROM clients WHERE lower(email)=lower($1) LIMIT 1`, email))
+		`SELECT `+clientCols+` FROM clients WHERE lower(email)=lower($1) ORDER BY created_at, id LIMIT 1`, email))
 	if err != nil {
 		return nil, err
 	}
@@ -909,6 +909,20 @@ func (s pgDispatch) UpdateAssignmentStatus(ctx context.Context, tenantID, id, st
 	return tx.Commit()
 }
 
+func (s pgDispatch) AssignmentBooking(ctx context.Context, tenantID, assignmentID string) (string, error) {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var bookingID string
+	err = tx.QueryRowContext(ctx, `SELECT booking_id::text FROM assignments WHERE id::text=$1`, assignmentID).Scan(&bookingID)
+	if err == sql.ErrNoRows {
+		return "", httpx.ErrNotFound
+	}
+	return bookingID, err
+}
+
 func (s pgDispatch) ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error) {
 	tx, err := s.p.tenantTx(ctx, tenantID)
 	if err != nil {
@@ -1051,6 +1065,18 @@ func (s pgPayments) UpdateIntentState(ctx context.Context, tenantID, id, state, 
 		return httpx.ErrNotFound
 	}
 	return tx.Commit()
+}
+
+func (s pgPayments) QuoteCaptured(ctx context.Context, tenantID, quoteID string) (bool, error) {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var ok bool
+	err = tx.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM payment_intents WHERE quote_id=$1 AND state='CAPTURED')`, quoteID).Scan(&ok)
+	return ok, err
 }
 
 func (s pgPayments) AddPosting(ctx context.Context, lp *model.LedgerPosting) error {

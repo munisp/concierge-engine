@@ -1,10 +1,39 @@
 import { useEffect, useState } from "react";
 import { api, getTenantId } from "../api";
 import type { HandoffItem, Message } from "../types";
+import { fmtDateTime, fmtTime } from "../time";
 
 // Concierge console v0 (AI spec 5): thread view + handoff brief +
 // approve / edit / reject. The human replies as the tenant from the same
 // thread, then can hand back to the AI ("return to AI").
+// The AI's guardrails explain a held reply in engineer's terms
+// ("factuality: numeric claim '2027' not in tool outputs"). Staff see a
+// plain sentence; the raw text stays one click away (audit BUG-12).
+const PLAIN: [RegExp, (m: RegExpMatchArray) => string][] = [
+  [/factuality: numeric claim '([^']*)'/i, (m) => `The AI mentioned "${m[1]}" but couldn't check it against the booking system.`],
+  [/policy: availability guarantee/i, () => "The AI was about to promise availability you haven't confirmed."],
+  [/policy: refund promise/i, () => "The AI was about to promise a refund; a person has to confirm refunds."],
+  [/privacy: foreign conversation/i, () => "The reply mentioned another guest's conversation."],
+  [/schema: tool JSON leaked|tool JSON leaked/i, () => "The reply contained raw system data."],
+  [/internal jargon(?: leaked)?: (.*)/i, (m) => `The reply used internal wording ("${m[1]}").`],
+  [/emoji-slop/i, () => "The reply had too many emoji for your brand's tone."],
+  [/too long|over-long/i, () => "The reply was too long."],
+  [/empty reply/i, () => "The AI had no reply to give."],
+  [/escalation decision mismatch/i, () => "The AI wasn't sure whether to hand this to a person."],
+];
+
+export function plainReason(reason: string): string {
+  const parts = reason.split(/;\s*/).map((r) => r.trim()).filter(Boolean);
+  const out = parts.map((r) => {
+    for (const [re, say] of PLAIN) {
+      const m = r.match(re);
+      if (m) return say(m);
+    }
+    return "";
+  }).filter(Boolean);
+  return out.length ? Array.from(new Set(out)).join(" ") : reason;
+}
+
 export default function Console() {
   const [queue, setQueue] = useState<HandoffItem[]>([]);
   const [selected, setSelected] = useState<HandoffItem | null>(null);
@@ -62,8 +91,8 @@ export default function Console() {
           {queue.map((h) => (
             <div key={h.id} className="card" onClick={() => open(h)} style={{ cursor: "pointer" }}>
               <span className={`badge ${h.status}`}>{h.trigger}</span>{" "}
-              <strong>{h.reason}</strong>
-              <p className="muted">{new Date(h.created_at).toLocaleString()}</p>
+              <strong>{plainReason(h.reason)}</strong>
+              <p className="muted">{fmtDateTime(h.created_at)}</p>
             </div>
           ))}
         </div>
@@ -71,7 +100,10 @@ export default function Console() {
           {selected ? (
             <div className="card">
               <h2>Handoff brief</h2>
-              <p><strong>Trigger:</strong> {selected.trigger} · {selected.reason}</p>
+              <p><strong>Why a person is needed:</strong> {plainReason(selected.reason)}</p>
+              {plainReason(selected.reason) !== selected.reason && (
+                <details className="muted"><summary>Technical detail</summary>{selected.trigger} · {selected.reason}</details>
+              )}
               <p className="muted">{selected.brief.message_count} messages in thread</p>
               <ul>
                 {selected.brief.recent_messages.map((m, i) => <li key={i}>{m}</li>)}
@@ -80,7 +112,7 @@ export default function Console() {
               <div className="thread">
                 {timeline.map((m) => (
                   <div key={m.id} className={`msg ${m.author}`}>
-                    <div className="who">{m.author} · {new Date(m.sent_at).toLocaleTimeString()}</div>
+                    <div className="who">{m.author} · {fmtTime(m.sent_at)}</div>
                     <div>{m.body}</div>
                   </div>
                 ))}

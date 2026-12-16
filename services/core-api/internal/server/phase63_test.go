@@ -92,6 +92,7 @@ func TestDemandChannels63(t *testing.T) {
 	var quote model.Quote
 	env.do("POST", "/v1/requests/"+req.ID+"/quote", env.tenantID, nil, http.StatusOK, &quote)
 	var booking model.Booking
+	env.pay(quote.ID)
 	env.do("POST", "/v1/quotes/"+quote.ID+"/confirm", env.tenantID, nil, http.StatusCreated, &booking)
 	if booking.SourceKind != "hotel" || booking.SourcePartnerID != p.ID {
 		t.Fatalf("booking source: %+v", booking)
@@ -115,6 +116,7 @@ func TestDemandChannels63(t *testing.T) {
 	var dquote model.Quote
 	env.do("POST", "/v1/requests/"+dreq.ID+"/quote", env.tenantID, nil, http.StatusOK, &dquote)
 	var dbooking model.Booking
+	env.pay(dquote.ID)
 	env.do("POST", "/v1/quotes/"+dquote.ID+"/confirm", env.tenantID, nil, http.StatusCreated, &dbooking)
 	if dbooking.SourceKind != "direct" || dbooking.SourcePartnerID != "" {
 		t.Fatalf("direct booking source: %+v", dbooking)

@@ -6,6 +6,7 @@ package server
 //	GET  /v1/track/{token}/soundscape/audio    stream the rendered audio (track token)
 //	GET  /v1/bookings/{id}/soundscape          operator view (tenant API)
 //	POST /v1/bookings/{id}/soundscape          regenerate after a preference change (tenant API)
+//	POST /v1/track/{token}/soundscape          rider picks {"style": "soundtrack"|"song_about_me"} (track token)
 //
 // The track token IS the credential; degraded rows name their curated
 // fallback and ai_composed is false — nothing renders as composed when it
@@ -20,6 +21,7 @@ import (
 func (h *handlers) registerPhase59(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/track/{token}/soundscape", h.trackSoundscape)
 	mux.HandleFunc("GET /v1/track/{token}/soundscape/audio", h.trackSoundscapeAudio)
+	mux.HandleFunc("POST /v1/track/{token}/soundscape", h.trackRecompose)
 	mux.HandleFunc("GET /v1/bookings/{id}/soundscape", h.bookingSoundscape)
 	mux.HandleFunc("GET /v1/bookings/{id}/soundscape/audio", h.bookingSoundscapeAudio)
 	mux.HandleFunc("POST /v1/bookings/{id}/soundscape", h.regenSoundscape)
@@ -64,9 +66,40 @@ func (h *handlers) trackSoundscape(w http.ResponseWriter, r *http.Request) {
 	}
 	audioURL := ""
 	if v.HasAudio {
-		audioURL = "/v1/track/" + r.PathValue("token") + "/soundscape/audio"
+		audioURL = "/v1/track/" + r.PathValue("token") + "/soundscape/audio?v=" + v.Version
 	}
 	h.soundscapeJSON(w, http.StatusOK, v, audioURL)
+}
+
+// trackRecompose: the rider's "soundtrack / a song about my ride" switch. 202 with the new (composing) track.
+func (h *handlers) trackRecompose(w http.ResponseWriter, r *http.Request) {
+	tid, bookingID, err := h.trackBooking(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	_, clientID, err := h.trackClient(r)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	var body struct {
+		Style string `json:"style"`
+	}
+	if err := httpx.Decode(r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if _, err := h.svc.Music.RiderRecompose(r.Context(), tid, bookingID, clientID, body.Style); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	v, err := h.svc.Music.View(r.Context(), tid, bookingID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	h.soundscapeJSON(w, http.StatusAccepted, v, "")
 }
 
 func (h *handlers) trackSoundscapeAudio(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +128,7 @@ func (h *handlers) bookingSoundscape(w http.ResponseWriter, r *http.Request) {
 	}
 	audioURL := ""
 	if v.HasAudio {
-		audioURL = "/v1/bookings/" + r.PathValue("id") + "/soundscape/audio"
+		audioURL = "/v1/bookings/" + r.PathValue("id") + "/soundscape/audio?v=" + v.Version
 	}
 	h.soundscapeJSON(w, http.StatusOK, v, audioURL)
 }

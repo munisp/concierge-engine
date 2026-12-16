@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, getTenantId, setTenantId } from "./api";
-import { getSession, signOut } from "./auth";
+import { canWrite, getSession, signOut } from "./auth";
+import ReadOnlyGuard from "./ReadOnlyGuard";
+import { setBusinessZone } from "./time";
 import Admin from "./pages/Admin";
 import Aging from "./pages/Aging";
 import Capture from "./pages/Capture";
@@ -163,10 +165,26 @@ function PublicPage({ children }: { children: React.ReactNode }) {
   );
 }
 
+// The business's time zone, read once per load: every page shows and reads times in it.
+function useBusinessZone(enabled: boolean): boolean {
+  const [ready, setReady] = useState(!enabled);
+  useEffect(() => {
+    if (!enabled) return;
+    api.get<{ time_zone?: string }>("/v1/tenant")
+      .then((t) => setBusinessZone(t.time_zone))
+      .catch(() => {})
+      .finally(() => setReady(true));
+  }, [enabled]);
+  return ready;
+}
+
 export default function App() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]);
+  const isPublic = /^\/(track|chauffeur|partner)(\/|$)/.test(location.pathname);
+  const signedIn = getSession();
+  const zoneReady = useBusinessZone(!isPublic && !!signedIn && !signedIn.isPartner && !!getTenantId());
 
   if (location.pathname === "/track" || location.pathname.startsWith("/track/")) return <PublicPage><Track /></PublicPage>;
   if (location.pathname === "/chauffeur" || location.pathname.startsWith("/chauffeur/")) return <PublicPage><Chauffeur /></PublicPage>;
@@ -196,7 +214,10 @@ export default function App() {
           <SessionBar />
         </header>
         <main className="page">
-          {needsBusiness ? (
+          {session && !canWrite() && <ReadOnlyGuard />}
+          {!zoneReady ? (
+            <div className="card empty-state"><p className="muted">Loading…</p></div>
+          ) : needsBusiness ? (
             <div className="card empty-state">
               <h1>Choose a business</h1>
               <p className="muted">You are signed in as a platform admin. Pick the business to work in from the menu at the top right; every page then shows that business.</p>

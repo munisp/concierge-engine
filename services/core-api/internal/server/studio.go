@@ -160,7 +160,7 @@ func (h *handlers) studioExport(w http.ResponseWriter, r *http.Request) {
 	mediaName := map[string]string{}  // id -> zip name
 	for id := range mediaIDs {
 		md, err := h.svc.Store.Media().Get(r.Context(), t.ID, id)
-		if err != nil {
+		if err != nil || model.MediaPrivate(md.Kind) {
 			continue // dangling id: the template falls back, export skips
 		}
 		ext, ok := mediaExt[md.ContentType]

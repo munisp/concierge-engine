@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
+import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
 // (assignment / trip_status / geostamp events).
@@ -53,6 +54,184 @@ function money(minor: number, currency?: string) {
   try {
     return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "NGN" }).format(minor / 100);
   } catch { return `${(minor / 100).toFixed(2)} ${currency ?? ""}`; }
+}
+
+// Open requests (GET /v1/requests/open): priced or waiting for a price, not booked yet.
+// Website requests land here; before, nothing listed them (audit BUG-01).
+type OpenRequest = {
+  request_id: string;
+  state: string;
+  origin: "website" | "partner" | "staff" | "chat";
+  created_at: string;
+  client_id: string;
+  client_name?: string;
+  phone?: string;
+  email?: string;
+  pickup_address?: string;
+  dropoff_address?: string;
+  pickup_at?: number;
+  passengers?: number;
+  quote_id?: string;
+  total_minor?: number;
+  currency?: string;
+  // The form's phone or e-mail already belongs to this other client (audit BUG-04).
+  shared_contact_name?: string;
+};
+
+const ORIGIN_LABEL: Record<string, string> = {
+  website: "Website", partner: "Partner", staff: "Staff", chat: "Chat",
+};
+
+function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: string) => void }) {
+  const [rows, setRows] = useState<OpenRequest[] | null>(null);
+  const [links, setLinks] = useState<Record<string, { id: string; url: string; psp: string }>>({});
+  const [busy, setBusy] = useState("");
+  const [closing, setClosing] = useState("");
+
+  async function load() {
+    try {
+      setRows(await api.get<OpenRequest[]>("/v1/requests/open"));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(load, 30000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  // Same idempotency key as New booking, so one quote has one payment link wherever it was made.
+  async function paymentLink(r: OpenRequest) {
+    if (!r.quote_id) return;
+    setBusy(r.request_id);
+    try {
+      const i = await api.post<{ id: string; psp: string; hosted_url: string }>("/v1/payments/links",
+        { quote_id: r.quote_id, mode: "FULL", idempotency_key: `pay-${r.quote_id}` });
+      setLinks((prev) => ({ ...prev, [r.request_id]: { id: i.id, url: i.hosted_url, psp: i.psp } }));
+      try { await navigator.clipboard.writeText(i.hosted_url); } catch { /* clipboard optional */ }
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  // An unpriced request: price it from the catalog (instant), or it goes to the human-quote queue.
+  async function getPrice(r: OpenRequest) {
+    setBusy(r.request_id);
+    try {
+      const resp = await apiFetch(`/v1/requests/${r.request_id}/quote`, { method: "POST" });
+      if (resp.status === 202) onError("No instant price for this trip: it is waiting for a person to quote it.");
+      else if (!resp.ok) throw new Error(`price: ${resp.status} ${await resp.text()}`);
+      await load();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  // Close a request nobody will book (spam, duplicate, the guest changed plans).
+  async function close(r: OpenRequest) {
+    setBusy(r.request_id);
+    try {
+      await api.post(`/v1/requests/${r.request_id}/transition`, { to: "CANCELLED" });
+      setClosing("");
+      await load();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function testPayment(r: OpenRequest) {
+    const l = links[r.request_id];
+    if (!l) return;
+    setBusy(r.request_id);
+    try {
+      await api.post(`/v1/payments/sandbox/${l.id}/capture`, {});
+      await load();
+      onPaid();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  if (rows === null) return null;
+  return (
+    <div className="card desk" id="open-requests">
+      <h2>Waiting for payment ({rows.length})</h2>
+      <p className="muted">
+        Requests from the website, chat and staff that are not booked yet. Price any without a price, send the
+        guest the payment link, and close the ones nobody will book. Once a guest pays, the trip moves to
+        Bookings to dispatch.
+      </p>
+      {rows.length === 0 && <p className="muted">No open requests.</p>}
+      {rows.length > 0 && (
+        <div style={{ overflowX: "auto" }}>
+          <table>
+            <thead><tr><th>Guest</th><th>Trip</th><th>Pickup time</th><th>Price</th><th>From</th><th>Payment</th></tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const l = links[r.request_id];
+                return (
+                  <tr key={r.request_id}>
+                    <td>
+                      <strong>{r.client_name || "—"}</strong><br />
+                      <span className="muted">{[r.phone, r.email].filter(Boolean).join(" · ")}</span>
+                      {r.shared_contact_name !== undefined && (
+                        <p className="warn" style={{ margin: "4px 0 0" }}>
+                          ⚠ Same phone or e-mail as {r.shared_contact_name || "another client"}. Check it's the right guest;
+                          merge in Clients if it's the same person.
+                        </p>
+                      )}
+                    </td>
+                    <td>{r.pickup_address || "—"}<br /><span className="muted">→ {r.dropoff_address || "—"}</span></td>
+                    <td>{r.pickup_at ? fmtDateTime(r.pickup_at) : "—"}</td>
+                    <td>{r.quote_id && r.total_minor !== undefined ? money(r.total_minor, r.currency) : <span className="muted">No price yet</span>}</td>
+                    <td>{ORIGIN_LABEL[r.origin] ?? r.origin}<br /><span className="muted">{fmtDateTime(r.created_at)}</span></td>
+                    <td>
+                      {r.quote_id ? (
+                        <>
+                          <button disabled={busy === r.request_id} onClick={() => void paymentLink(r)}>Payment link</button>
+                          {l?.psp === "sandbox" && (
+                            <>{" "}<button className="secondary" disabled={busy === r.request_id}
+                              onClick={() => void testPayment(r)}>Record test payment</button></>
+                          )}
+                          {l && (
+                            <p className="muted" style={{ wordBreak: "break-all", margin: "6px 0 0" }}>
+                              Payment link (copied): {l.url}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <button disabled={busy === r.request_id} onClick={() => void getPrice(r)}>Get price</button>
+                      )}
+                      <div style={{ marginTop: 6 }}>
+                        {closing === r.request_id ? (
+                          <>
+                            <span className="muted">Close this request? </span>
+                            <button className="secondary small" disabled={busy === r.request_id} onClick={() => void close(r)}>Yes, close it</button>{" "}
+                            <button className="secondary small" onClick={() => setClosing("")}>Keep</button>
+                          </>
+                        ) : (
+                          <button className="secondary small" onClick={() => setClosing(r.request_id)}>Close</button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const BOOKINGS_PAGE = 200;
@@ -108,8 +287,8 @@ export default function Dispatch() {
     setError("");
     try {
       setAvail(await api.get<Availability[]>(
-        `/v1/dispatch/availability?from=${encodeURIComponent(new Date(availFrom).toISOString())}` +
-        `&to=${encodeURIComponent(new Date(availTo).toISOString())}`));
+        `/v1/dispatch/availability?from=${encodeURIComponent(new Date(zonedInputToMs(availFrom)).toISOString())}` +
+        `&to=${encodeURIComponent(new Date(zonedInputToMs(availTo)).toISOString())}`));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -280,6 +459,7 @@ export default function Dispatch() {
     <div>
       <h1>Dispatch board</h1>
       {error && <p className="error">{error}</p>}
+      <OpenRequests onPaid={() => void refresh()} onError={setError} />
       <div className="card desk">
         <h2>Bookings to dispatch ({waiting.length})</h2>
         {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}
@@ -291,7 +471,7 @@ export default function Dispatch() {
                 <tr key={b.id}>
                   <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span></td>
                   <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
-                  <td>{b.pickup_at ? new Date(b.pickup_at * 1000).toLocaleString() : "—"}</td>
+                  <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
                   <td>{money(b.total_minor, b.currency)}</td>
                   <td>
                     <div className="row">
@@ -342,7 +522,7 @@ export default function Dispatch() {
                 const l = b.liveryos!;
                 return (
                   <tr key={b.id}>
-                    <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? new Date(b.pickup_at * 1000).toLocaleString() : ""}</span></td>
+                    <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? fmtDateTime(b.pickup_at) : ""}</span></td>
                     <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
                     <td>{money(b.total_minor, b.currency)}</td>
                     <td>{money(l.amount_minor, l.currency)}
@@ -378,7 +558,7 @@ export default function Dispatch() {
                     <td>{r.label || r.fleet_resource_id.slice(0, 8)}</td>
                     <td>{r.free ? "free" : "busy"}</td>
                     <td>{r.busy.map((b) =>
-                      `${new Date(b.start_at).toLocaleString()} – ${new Date(b.end_at).toLocaleTimeString()}`
+                      `${fmtDateTime(b.start_at)} – ${fmtTime(b.end_at)}`
                     ).join("; ") || "—"}</td>
                   </tr>
                 ))}
@@ -458,7 +638,7 @@ export default function Dispatch() {
                 Car {carName(a.fleet_resource_id)} · Chauffeur {crewName(a.crew_member_id)}
                 {a.start_at && a.end_at && (
                   <>
-                    {" · "}{new Date(a.start_at).toLocaleString()} – {new Date(a.end_at).toLocaleTimeString()}
+                    {" · "}{fmtDateTime(a.start_at)} – {fmtTime(a.end_at)}
                   </>
                 )}
               </p>

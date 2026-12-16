@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { getSession, signOut } from "../auth";
+import { setBusinessZone } from "../time";
 
 type Service = { id: string; name: string; currency: string; from_minor: number };
 type Me = {
@@ -61,6 +62,7 @@ export default function PartnerDesk() {
         api.get<Ride[]>("/v1/partner/rides"),
         api.get<{ statements: Statement[] }>("/v1/partner/statements"),
       ]);
+      setBusinessZone(m.time_zone);
       setMe(m); setRides(r); setStatements(s.statements ?? []); setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load");

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, getTenantId, setTenantId } from "../api";
 import type { Tenant } from "../types";
-import { getSession } from "../auth";
+import { getSession, isOwner } from "../auth";
 
 // Tenant admin v0 (M8): brand, pricing rules, SLAs, autonomy dial.
 // The autonomy dial rises only on eval evidence (AI spec 7) — enforced by the API.
@@ -74,7 +74,8 @@ export default function Admin() {
               </div>
             </div>
             <p />
-            <button onClick={saveDial}>Save</button>
+            <button onClick={saveDial} disabled={!isOwner()}>Save</button>
+            {!isOwner() && <p className="muted">Only the business owner can change the AI autonomy dial.</p>}
             {message && <p className="muted">{message}</p>}
           </div>
         </>

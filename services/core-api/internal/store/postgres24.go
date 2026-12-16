@@ -14,6 +14,21 @@ import (
 // tenantTx; the partial index service_requests_source_partner_idx covers
 // this exact shape. Source columns ride along on every request read.
 func (s pgRequests) ForSource(ctx context.Context, tenantID, partnerID string, limit int) ([]model.ServiceRequest, error) {
+	return s.listWhere(ctx, tenantID, `source_partner_id = $1`, partnerID, limit)
+}
+
+// InStates lists requests in any of the given states (audit BUG-01 queue).
+func (s pgRequests) InStates(ctx context.Context, tenantID string, states []model.RequestState, limit int) ([]model.ServiceRequest, error) {
+	ss := make([]string, len(states))
+	for i, st := range states {
+		ss[i] = string(st)
+	}
+	return s.listWhere(ctx, tenantID, `state = ANY($1::text[])`, ss, limit)
+}
+
+// listWhere: requests matching one condition on $1, newest first, items
+// loaded in a single extra query.
+func (s pgRequests) listWhere(ctx context.Context, tenantID, where string, arg any, limit int) ([]model.ServiceRequest, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -25,8 +40,8 @@ func (s pgRequests) ForSource(ctx context.Context, tenantID, partnerID string, l
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, tenant_id, client_id, coalesce(conversation_id::text,''), state, version,
 		        idempotency_key, source_kind, coalesce(source_partner_id::text,''), created_at, updated_at
-		 FROM service_requests WHERE source_partner_id = $1
-		 ORDER BY created_at DESC LIMIT $2`, partnerID, limit)
+		 FROM service_requests WHERE `+where+`
+		 ORDER BY created_at DESC LIMIT $2`, arg, limit)
 	if err != nil {
 		return nil, err
 	}

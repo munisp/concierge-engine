@@ -18,3 +18,7 @@ __pycache__/
 # data
 lakehouse/
 *.parquet
+
+# QA evidence (screenshots, traces with live tokens) stays local
+qa-reports/evidence/
+*.tsbuildinfo

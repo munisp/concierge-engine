@@ -31,6 +31,8 @@ type PartnerPortalView struct {
 	// payable (with derived due date / days past due) and paid, with the
 	// verbatim reminders ledger.
 	Folios []PortalFolio `json:"folios,omitempty"`
+	// TimeZone: the business's zone; the portal shows every time in it.
+	TimeZone string `json:"time_zone"`
 }
 
 // PortalView builds the partner PWA payload. Suspended partners are locked
@@ -57,6 +59,7 @@ func (svc *PartnerOpsService) PortalView(ctx context.Context, tenantID, partnerI
 		kind = model.PartnerKindTourOperator
 	}
 	view := &PartnerPortalView{
+		TimeZone:    svc.s.ZoneName(ctx, tenantID),
 		PartnerName: p.Name, Verticals: p.Verticals, Kind: kind,
 		Assignments: assignments, Settlement: settlement,
 	}

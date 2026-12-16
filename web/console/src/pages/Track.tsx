@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import LiveMap, { type LatLng } from "../components/LiveMap";
+import { fmtDateTime, fmtTime, setBusinessZone } from "../time";
+import { PHOTO_TONES, shrinkPhoto } from "../photoSong";
 
 // Client journey tracking (Phase 25): the passenger's live view of their own
 // trip. The token IS the credential (HMAC-signed, carries tenant+assignment)
@@ -10,6 +12,7 @@ import LiveMap, { type LatLng } from "../components/LiveMap";
 type TrackPosition = { lat: number; lng: number; kind: string; at: string };
 
 type TrackView = {
+  time_zone?: string;
   assignment_id: string;
   status: string;
   pickup_address: string;
@@ -125,6 +128,7 @@ export default function Track() {
   const load = useCallback(async () => {
     try {
       const v = await tokenCall<TrackView>("GET", `/v1/track/${token}`);
+      setBusinessZone(v.time_zone);
       setView(v);
       if (v.position) {
         const p = { lat: v.position.lat, lng: v.position.lng };
@@ -175,7 +179,7 @@ export default function Track() {
             )}
             <p>
               <strong>Pickup:</strong> {view.pickup_address || "—"}
-              {view.pickup_at > 0 && <> at {new Date(view.pickup_at * 1000).toLocaleString()}</>}
+              {view.pickup_at > 0 && <> at {fmtDateTime(view.pickup_at)}</>}
             </p>
             {view.dropoff_address && <p><strong>Drop-off:</strong> {view.dropoff_address}</p>}
             {(view.vehicle_label || view.vehicle_class) && (
@@ -184,8 +188,8 @@ export default function Track() {
             {view.driver_name && <p><strong>Your chauffeur:</strong> {view.driver_name}</p>}
             {view.window_start && view.window_end && (
               <p className="muted">
-                Service window: {new Date(view.window_start).toLocaleString()} –{" "}
-                {new Date(view.window_end).toLocaleTimeString()}
+                Service window: {fmtDateTime(view.window_start)} –{" "}
+                {fmtTime(view.window_end)}
               </p>
             )}
           </div>
@@ -384,41 +388,190 @@ type SoundscapeView = {
   detail?: string;
   fallback_id?: string;
   has_audio: boolean;
+  sung?: boolean;
+  lyrics?: string;
+  version?: string;
+  has_photo?: boolean;
+  photo_by?: string;
+  tone?: string;
 };
+
+// 2026-12-16: the rider chooses an instrumental soundtrack (default) or "a song about my ride" — sung, with their
+// first name and trip in the lyrics (written by the music service). Switching composes a new track; the card polls
+// until it is ready and shows the lyrics under the player.
+const SONG_STYLES: { style: string; label: string }[] = [
+  { style: "soundtrack", label: "Soundtrack" },
+  { style: "song_about_me", label: "A song about my ride" },
+  { style: "photo", label: "📸 A song about me" },
+];
 
 function SoundscapeCard({ token }: { token: string }) {
   const [view, setView] = useState<SoundscapeView | null>(null);
   const [audioURL, setAudioURL] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [tone, setTone] = useState<"hype" | "roast">("hype");
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await tokenCall<{ soundscape: SoundscapeView; audio_url: string }>(
-          "GET", `/v1/track/${token}/soundscape`);
-        setView(r.soundscape);
-        setAudioURL(r.audio_url);
-      } catch {
-        // soundscape is a gift, not a guarantee — the journey view is the point
-      }
-    })();
+  const load = useCallback(async () => {
+    try {
+      const r = await tokenCall<{ soundscape: SoundscapeView; audio_url: string }>(
+        "GET", `/v1/track/${token}/soundscape`);
+      setView(r.soundscape);
+      setAudioURL(r.audio_url);
+      return r.soundscape;
+    } catch {
+      // soundscape is a gift, not a guarantee — the journey view is the point
+      return null;
+    }
   }, [token]);
 
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // While a track is being composed, check every 5 s (renders take 30-120 s).
+  useEffect(() => {
+    if (view?.status !== "RENDERING") return;
+    const id = setInterval(() => void load(), 5000);
+    return () => clearInterval(id);
+  }, [view?.status, load]);
+
+  async function choose(style: string) {
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await tokenCall<{ soundscape: SoundscapeView; audio_url: string }>(
+        "POST", `/v1/track/${token}/soundscape`, { style });
+      setView(r.soundscape);
+      setAudioURL("");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "could not change the music");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Photo song: the rider's selfie + the tone they picked. The photo stays with the song as its cover and is
+  // deleted with it after the ride.
+  async function sendPhoto(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const image_base64 = await shrinkPhoto(file);
+      const r = await tokenCall<{ soundscape: SoundscapeView; audio_url: string }>(
+        "POST", `/v1/track/${token}/soundscape/photo`, { tone, image_base64 });
+      setView(r.soundscape);
+      setAudioURL("");
+      setPhotoOpen(false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "could not send the photo");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!view || view.status === "NONE") return null;
+  const current = view.has_photo ? "photo" : view.sung ? "song_about_me" : "soundtrack";
+  const composing = view.status === "RENDERING";
   return (
     <div className="card" style={{ maxWidth: 480 }}>
       <h3>Your ride soundtrack</h3>
+      <div className="row" role="group" aria-label="Ride music" style={{ gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+        {SONG_STYLES.map((o) => {
+          // While the photo panel is open, the photo option is the one shown as chosen.
+          const on = !composing && (photoOpen ? o.style === "photo" : current === o.style);
+          return (
+            <button
+              key={o.style}
+              className={on ? "small" : "small secondary"}
+              aria-pressed={on}
+              disabled={busy || composing}
+              onClick={() => {
+                if (o.style === "photo") setPhotoOpen((p) => !p);
+                else {
+                  setPhotoOpen(false);
+                  if (current !== o.style || view.status !== "RENDERED") void choose(o.style);
+                }
+              }}
+            >
+              {on ? `✓ ${o.label}` : o.label}
+            </button>
+          );
+        })}
+      </div>
+      {photoOpen && !composing && (
+        <div className="card" style={{ background: "var(--surface-2, #f6f6f4)", marginBottom: 8 }}>
+          <p style={{ marginTop: 0 }}>
+            Take a selfie and the AI writes a short song about your look: your outfit, colours and vibe.
+          </p>
+          <div className="row" role="group" aria-label="Song tone" style={{ gap: 6, flexWrap: "wrap" }}>
+            {PHOTO_TONES.map((t) => (
+              <button
+                key={t.tone}
+                className={tone === t.tone ? "small" : "small secondary"}
+                aria-pressed={tone === t.tone}
+                title={t.hint}
+                onClick={() => setTone(t.tone)}
+              >
+                {tone === t.tone ? `✓ ${t.label}` : t.label}
+              </button>
+            ))}
+          </div>
+          <button className="small" style={{ marginTop: 8 }} disabled={busy} onClick={() => fileRef.current?.click()}>
+            {busy ? "Sending…" : "Take or choose a photo"}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            capture="user"
+            hidden
+            aria-label="Your photo"
+            onChange={(e) => {
+              void sendPhoto(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Only your clothes, colours and style go into the song. Never your body, age or anything personal.
+            The photo stays with the song as its cover and is deleted with it after your ride.
+          </p>
+        </div>
+      )}
       {view.status === "RENDERED" && audioURL ? (
         <>
+          {view.has_photo && (
+            <img
+              src={`/v1/track/${token}/soundscape/photo?v=${view.version ?? ""}`}
+              alt="Song cover: your photo"
+              style={{ width: 120, height: 120, objectFit: "cover", borderRadius: 12, float: "right", marginLeft: 12 }}
+            />
+          )}
           <p>
             <strong>{view.title || "Signature Ride"}</strong>
             {view.genre ? ` — ${view.genre}` : ""}
             {view.mood ? `, ${view.mood}` : ""}
           </p>
-          <audio controls preload="none" src={audioURL} style={{ width: "100%" }} />
+          <audio key={audioURL} controls preload="none" src={audioURL} style={{ width: "100%" }} />
           <p className="muted">
-            Composed by AI{view.provider ? ` (${view.provider})` : ""} from your
-            ride preferences, just for this journey.
+            {view.sung ? "Written and sung by AI" : "Composed by AI"}
+            {view.provider ? ` (${view.provider})` : ""}
+            {view.has_photo
+              ? ` from ${view.photo_by === "chauffeur" ? "the photo your chauffeur took" : "your photo"}` +
+                (view.tone === "roast" ? ", roast style" : ", hype style") + ", just for this journey."
+              : " from your ride preferences, just for this journey."}
           </p>
+          {view.sung && view.lyrics && (
+            <details open>
+              <summary>Lyrics</summary>
+              <p style={{ whiteSpace: "pre-line", lineHeight: 1.5 }}>
+                {view.lyrics.split("\n").filter((l) => !/^\[.*\]$/.test(l.trim())).join("\n")}
+              </p>
+            </details>
+          )}
         </>
       ) : view.status === "DEGRADED" && view.detail?.startsWith("rider-prefers") ? (
         <p className="muted">
@@ -430,8 +583,13 @@ function SoundscapeCard({ token }: { token: string }) {
           curated {view.genre || "lounge"} playlist ready instead.
         </p>
       ) : (
-        <p className="muted">Composing your soundtrack… check back shortly.</p>
+        <p className="muted">
+          {view.title?.startsWith("A song")
+            ? "Writing and recording your song… this takes a minute or two."
+            : "Composing your soundtrack… check back shortly."}
+        </p>
       )}
+      {err && <p className="error">{err}</p>}
     </div>
   );
 }
@@ -462,7 +620,7 @@ const LEG_KIND_LABELS: Record<string, string> = {
 
 function legTime(l: JourneyLeg): string {
   const t = l.actual_start || l.sched_start;
-  return t ? new Date(t).toLocaleString() : "";
+  return t ? fmtDateTime(t) : "";
 }
 
 function JourneyTimeline({ token }: { token: string }) {

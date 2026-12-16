@@ -59,6 +59,10 @@ type Tenant struct {
 	// totals at or above which a client must hold STANDARD / ENHANCED
 	// verification before their quote can confirm.
 	KycConfig KycConfig `json:"kyc_config"`
+	// TimeZone (2026-12-16): the IANA zone the business works in (e.g. "Europe/Lisbon"). Every time the
+	// console, the desks and the public pages show or read is in this zone, not the viewer's computer zone.
+	// "" = not set: domain.TenantZone falls back to the zone of the catalog currency.
+	TimeZone  string    `json:"time_zone"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

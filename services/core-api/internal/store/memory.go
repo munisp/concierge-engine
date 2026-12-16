@@ -287,26 +287,37 @@ func (s *memClients) FindByPhone(_ context.Context, tenantID, phone string) (*mo
 	s.m.mu.RLock()
 	defer s.m.mu.RUnlock()
 	want := normPhone(phone)
-	for _, c := range s.m.clients {
-		if c.TenantID == tenantID && c.Phone != "" && normPhone(c.Phone) == want {
-			cp := *c
-			return &cp, nil
+	return oldestClient(s.m.clients, func(c *model.Client) bool {
+		return c.TenantID == tenantID && c.Phone != "" && normPhone(c.Phone) == want
+	})
+}
+
+// oldestClient: the first-created match, like the Postgres store's ORDER BY created_at, id. Two clients can share a
+// phone or e-mail (a public form with a different name makes a new client); the original owner keeps the lookup.
+func oldestClient(all map[string]*model.Client, match func(*model.Client) bool) (*model.Client, error) {
+	var best *model.Client
+	for _, c := range all {
+		if !match(c) {
+			continue
+		}
+		if best == nil || c.CreatedAt.Before(best.CreatedAt) || (c.CreatedAt.Equal(best.CreatedAt) && c.ID < best.ID) {
+			best = c
 		}
 	}
-	return nil, httpx.ErrNotFound
+	if best == nil {
+		return nil, httpx.ErrNotFound
+	}
+	cp := *best
+	return &cp, nil
 }
 
 func (s *memClients) FindByEmail(_ context.Context, tenantID, email string) (*model.Client, error) {
 	s.m.mu.RLock()
 	defer s.m.mu.RUnlock()
 	want := strings.ToLower(strings.TrimSpace(email))
-	for _, c := range s.m.clients {
-		if c.TenantID == tenantID && c.Email != "" && strings.ToLower(c.Email) == want {
-			cp := *c
-			return &cp, nil
-		}
-	}
-	return nil, httpx.ErrNotFound
+	return oldestClient(s.m.clients, func(c *model.Client) bool {
+		return c.TenantID == tenantID && c.Email != "" && strings.ToLower(c.Email) == want
+	})
 }
 
 func (s *memClients) SavePreference(_ context.Context, p *model.Preference) error {
@@ -593,6 +604,16 @@ func (s *memDispatch) UpdateAssignmentStatus(_ context.Context, tenantID, id, st
 	return nil
 }
 
+func (s *memDispatch) AssignmentBooking(_ context.Context, tenantID, assignmentID string) (string, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	a, ok := s.m.assignments[assignmentID]
+	if !ok || a.TenantID != tenantID {
+		return "", httpx.ErrNotFound
+	}
+	return a.BookingID, nil
+}
+
 func (s *memDispatch) ListAssignments(_ context.Context, tenantID string) ([]model.Assignment, error) {
 	s.m.mu.RLock()
 	defer s.m.mu.RUnlock()
@@ -674,6 +695,17 @@ func (s *memPayments) UpdateIntentState(_ context.Context, tenantID, id, state, 
 		p.PSPRef = pspRef
 	}
 	return nil
+}
+
+func (s *memPayments) QuoteCaptured(_ context.Context, tenantID, quoteID string) (bool, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	for _, p := range s.m.intents {
+		if p.TenantID == tenantID && p.QuoteID == quoteID && p.State == "CAPTURED" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *memPayments) AddPosting(_ context.Context, p *model.LedgerPosting) error {

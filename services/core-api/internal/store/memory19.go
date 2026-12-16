@@ -110,7 +110,7 @@ func (s *memSoundscapes) DueForAudioRemoval(_ context.Context, tenantID string, 
 	defer s.m.mu.RUnlock()
 	var out []model.Soundscape
 	for _, sc := range s.m.soundscapes {
-		if sc.TenantID != tenantID || sc.Status != model.SoundscapeRendered {
+		if sc.TenantID != tenantID || (sc.Status != model.SoundscapeRendered && sc.PhotoMediaID == "") {
 			continue
 		}
 		var pickup int64

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { api } from "../api";
+import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
 
 // Phase 14 growth board: acquisition funnel (first-touch attributed),
 // client referral codes, and the proactive outreach composer with live
@@ -417,7 +418,7 @@ export default function Growth() {
       const o = await api.post<Send>("/v1/outreach/send", {
         client_id: oClient, purpose: oPurpose, body: oBody || undefined,
         template: oTemplate || undefined, template_id: oTemplateId || undefined,
-        scheduled_for: oWhen ? new Date(oWhen).toISOString() : undefined,
+        scheduled_for: oWhen ? new Date(zonedInputToMs(oWhen)).toISOString() : undefined,
         channel: oChannel,
         subject: oChannel === "email" ? oSubject || undefined : undefined,
         idempotency_key: `console-${Date.now()}`,
@@ -730,7 +731,7 @@ export default function Growth() {
                   <td><strong>{s.email}</strong></td>
                   <td>{s.reason}</td>
                   <td>{s.source_ref || "—"}</td>
-                  <td>{new Date(s.created_at).toLocaleDateString()}</td>
+                  <td>{fmtDate(s.created_at)}</td>
                   <td><button onClick={() => removeSuppression(s.email)}>Remove</button></td>
                 </tr>
               ))}
@@ -766,11 +767,11 @@ export default function Growth() {
                 <tbody>
                   {rewards.rewards.map((rw) => (
                     <tr key={rw.id}>
-                      <td>{new Date(rw.created_at).toLocaleString()}</td>
+                      <td>{fmtDateTime(rw.created_at)}</td>
                       <td>{rw.kind === "referee_welcome" ? "welcome credit" : "referral reward"}</td>
                       <td>{(rw.amount_minor / 100).toFixed(2)} {rw.currency}</td>
                       <td>{rw.state}</td>
-                      <td>{rw.expires_at ? new Date(rw.expires_at).toLocaleDateString() : "never"}</td>
+                      <td>{rw.expires_at ? fmtDate(rw.expires_at) : "never"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -813,7 +814,7 @@ export default function Growth() {
                   <td>{(pr.credit_minor / 100).toFixed(2)} {pr.currency}</td>
                   <td>{pr.max_redemptions || "∞"}</td>
                   <td>{pr.gift ? "gift voucher" : pr.switch_offer ? "switch offer" : "promo"}</td>
-                  <td>{pr.expires_at ? new Date(pr.expires_at).toLocaleDateString() : "never"}</td>
+                  <td>{pr.expires_at ? fmtDate(pr.expires_at) : "never"}</td>
                   <td>{pr.active ? "active" : "inactive"}</td>
                 </tr>
               ))}
@@ -899,7 +900,7 @@ export default function Growth() {
                   <td>{t.name}</td>
                   <td>{t.purpose}</td>
                   <td>{t.body.length > 60 ? t.body.slice(0, 60) + "…" : t.body}</td>
-                  <td>{new Date(t.updated_at).toLocaleDateString()}</td>
+                  <td>{fmtDate(t.updated_at)}</td>
                   <td><button onClick={() => void deleteTemplate(t.id)}>Delete</button></td>
                 </tr>
               ))}
@@ -926,9 +927,9 @@ export default function Growth() {
                 <div className="bubble-foot">
                   <span className={`chip chip-${s.status}`}>
                     {s.status}{s.status === "scheduled" && s.scheduled_for
-                      ? ` · ${new Date(s.scheduled_for).toLocaleString()}` : ""}
+                      ? ` · ${fmtDateTime(s.scheduled_for)}` : ""}
                   </span>
-                  {s.detail ? ` ${s.detail}` : ""} · {new Date(s.created_at).toLocaleString()}
+                  {s.detail ? ` ${s.detail}` : ""} · {fmtDateTime(s.created_at)}
                   {s.external_ref ? ` · ${s.external_ref.slice(0, 14)}` : ""}
                 </div>
               </div>
@@ -940,12 +941,12 @@ export default function Growth() {
             <tbody>
               {sends.map((s) => (
                 <tr key={s.id}>
-                  <td>{new Date(s.created_at).toLocaleString()}</td>
+                  <td>{fmtDateTime(s.created_at)}</td>
                   <td>{s.client_id.slice(0, 8)}</td>
                   <td>{s.channel || "whatsapp"}</td>
                   <td>{s.purpose}</td>
                   <td>{s.status}{s.status === "scheduled" && s.scheduled_for
-                    ? ` (${new Date(s.scheduled_for).toLocaleString()})` : ""}</td>
+                    ? ` (${fmtDateTime(s.scheduled_for)})` : ""}</td>
                   <td>{s.detail || "—"}</td>
                   <td>{s.external_ref ? s.external_ref.slice(0, 14) : "—"}</td>
                 </tr>

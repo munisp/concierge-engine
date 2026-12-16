@@ -294,10 +294,10 @@ func TestAnalyticsOverviewEndpoint30(t *testing.T) {
 	env.do("POST", "/v1/payments/links", env.tenantID, map[string]any{
 		"quote_id": q.ID, "mode": "FULL", "idempotency_key": "kpi-pay",
 	}, http.StatusCreated, &intent)
-	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusCreated, nil)
 	env.do("POST", "/v1/payments/webhooks/stripe", env.tenantID, map[string]string{
 		"intent_id": intent.ID, "event": "payment.captured", "psp_ref": "ch_kpi",
 	}, http.StatusOK, nil)
+	env.do("POST", "/v1/quotes/"+q.ID+"/confirm", env.tenantID, nil, http.StatusCreated, nil)
 
 	var o struct {
 		Days   int `json:"days"`

@@ -69,6 +69,9 @@ type RequestStore interface {
 	ForClient(ctx context.Context, tenantID, clientID string, limit int) ([]model.ServiceRequest, error)
 	// ForSource: demand one partner has sourced, newest first (Phase 63).
 	ForSource(ctx context.Context, tenantID, partnerID string, limit int) ([]model.ServiceRequest, error)
+	// InStates: requests in any of these states, newest first: the staff
+	// "waiting for payment" queue (audit BUG-01).
+	InStates(ctx context.Context, tenantID string, states []model.RequestState, limit int) ([]model.ServiceRequest, error)
 }
 
 type QuoteStore interface {
@@ -105,6 +108,9 @@ type DispatchStore interface {
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)
+	// AssignmentBooking: the booking one assignment serves (ErrNotFound for
+	// another business's assignment). One row, not the whole board.
+	AssignmentBooking(ctx context.Context, tenantID, assignmentID string) (string, error)
 	// AssignmentsForBookings: assignments on these bookings, oldest first, one query.
 	AssignmentsForBookings(ctx context.Context, tenantID string, bookingIDs []string) ([]model.Assignment, error)
 	// CountClientTrips (Phase 62): completed trips this client took with
@@ -134,6 +140,9 @@ type PaymentStore interface {
 	CreateIntent(ctx context.Context, p *model.PaymentIntent) error // idempotent on IdempotencyKey
 	GetIntent(ctx context.Context, tenantID, id string) (*model.PaymentIntent, error)
 	UpdateIntentState(ctx context.Context, tenantID, id, state, pspRef string) error
+	// QuoteCaptured reports whether any payment for this quote has been
+	// captured: the evidence an operator confirm must have (BUG-02).
+	QuoteCaptured(ctx context.Context, tenantID, quoteID string) (bool, error)
 	AddPosting(ctx context.Context, p *model.LedgerPosting) error // idempotent on IdempotencyKey
 	Postings(ctx context.Context, tenantID string) ([]model.LedgerPosting, error)
 	// UnpostedPostings: mirror rows that never reached TigerBeetle (empty

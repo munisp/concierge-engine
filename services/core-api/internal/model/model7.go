@@ -34,6 +34,8 @@ const (
 	// MediaKindSoundscape: a ride's rendered music (Phase 59). Served only through the rider's track link; never
 	// listed in the media library or served on the public site.
 	MediaKindSoundscape = "soundscape"
+	// MediaKindSoundscapePhoto: the rider's photo behind a photo song (cover art), deleted with the audio.
+	MediaKindSoundscapePhoto = "soundscape_photo"
 	MediaKindMisc       = "misc"
 )
 
@@ -49,4 +51,10 @@ var MediaContentTypes = map[string]bool{
 	"image/jpeg": true,
 	"image/png":  true,
 	"image/webp": true,
+}
+
+// MediaPrivate: a rider's song audio and photo belong to the rider. They are served only through the rider's
+// track link, never listed in the media library, used as a site or catalog image, or served by id.
+func MediaPrivate(kind string) bool {
+	return kind == MediaKindSoundscape || kind == MediaKindSoundscapePhoto
 }

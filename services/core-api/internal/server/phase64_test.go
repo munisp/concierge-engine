@@ -51,6 +51,7 @@ func TestChannelReattribution64(t *testing.T) {
 	var quote model.Quote
 	env.do("POST", "/v1/requests/"+req.ID+"/quote", env.tenantID, nil, http.StatusOK, &quote)
 	var booking model.Booking
+	env.pay(quote.ID)
 	env.do("POST", "/v1/quotes/"+quote.ID+"/confirm", env.tenantID, nil, http.StatusCreated, &booking)
 
 	// The operator learns the hotel sent this guest — reattribute.

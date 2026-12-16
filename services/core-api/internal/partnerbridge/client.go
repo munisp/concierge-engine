@@ -107,6 +107,12 @@ type QuoteRequest struct {
 	ServiceType   string `json:"service_type"`
 	Currency      string `json:"currency"`
 	CorrelationID string `json:"correlation_id"` // CE ServiceRequest id
+	// Optional (2026-12-16): where the trip starts and ends, when Concierge knows, so LiveryOS can price
+	// by distance. Absent = LiveryOS prices without distance.
+	PickupLat  *float64 `json:"pickup_lat,omitempty"`
+	PickupLng  *float64 `json:"pickup_lng,omitempty"`
+	DropoffLat *float64 `json:"dropoff_lat,omitempty"`
+	DropoffLng *float64 `json:"dropoff_lng,omitempty"`
 }
 
 // Quote is the supply-side answer. Amount is integer minor units.

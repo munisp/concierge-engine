@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"strings"
+	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -44,6 +45,20 @@ func (svc *TenantService) Create(ctx context.Context, t *model.Tenant) (*model.T
 	if t.ReferralFeePct == 0 {
 		t.ReferralFeePct = 0.10 // network default; 0 means "unset", not "free"
 	}
+	// 2026-12-16: a new business works in its currency's zone unless it says otherwise.
+	if t.TimeZone == "" {
+		t.TimeZone = CurrencyZones[strings.ToUpper(t.PricingRules.Currency)]
+	}
+	if !ValidTimeZone(t.TimeZone) {
+		return nil, httpx.ErrValidation
+	}
+	// Identity-check limits default to euro amounts (Phase 47); a naira business would otherwise need a
+	// check on every ride. Give it the same naira limits the demo businesses use.
+	if t.KycConfig.StandardAboveMinor == 0 && t.KycConfig.EnhancedAboveMinor == 0 {
+		if d, ok := kycCurrencyDefaults[strings.ToUpper(t.PricingRules.Currency)]; ok {
+			t.KycConfig.StandardAboveMinor, t.KycConfig.EnhancedAboveMinor = d[0], d[1]
+		}
+	}
 	t.CreatedAt = svc.s.Now()
 	if err := svc.s.Store.Tenants().Create(ctx, t); err != nil {
 		return nil, err
@@ -61,6 +76,9 @@ func (svc *TenantService) List(ctx context.Context) ([]model.Tenant, error) {
 }
 
 func (svc *TenantService) UpdateConfig(ctx context.Context, t *model.Tenant) (*model.Tenant, error) {
+	if !ValidTimeZone(t.TimeZone) {
+		return nil, httpx.ErrValidation
+	}
 	if err := svc.s.Store.Tenants().UpdateConfig(ctx, t); err != nil {
 		return nil, err
 	}
@@ -98,4 +116,59 @@ func defaultTier2LimitMinor(currency string) int64 {
 		return 75_000_000 // NGN 750,000
 	}
 	return 50_000
+}
+
+// CurrencyZones: the zone a business works in when it has not set one, from its currency.
+var CurrencyZones = map[string]string{
+	"NGN": "Africa/Lagos", "EUR": "Europe/Lisbon", "GBP": "Europe/London", "AED": "Asia/Dubai",
+	"GHS": "Africa/Accra", "KES": "Africa/Nairobi", "ZAR": "Africa/Johannesburg", "USD": "America/New_York",
+}
+
+// kycCurrencyDefaults: {standard, enhanced} identity-check limits in minor units for currencies where the
+// euro defaults make no sense. NGN: ₦15m / ₦150m.
+var kycCurrencyDefaults = map[string][2]int64{
+	"NGN": {1_500_000_000, 15_000_000_000},
+}
+
+// ValidTimeZone: "" (not set) or an IANA zone name this server knows.
+func ValidTimeZone(name string) bool {
+	if name == "" {
+		return true
+	}
+	if name == "Local" || len(name) > 64 {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
+}
+
+// TenantZone is the zone a business's times are shown and read in: its own setting, else the zone of
+// currency (its catalog's, or its pricing currency), else UTC.
+func TenantZone(t *model.Tenant, currency string) *time.Location {
+	names := []string{}
+	if t != nil {
+		names = append(names, t.TimeZone)
+	}
+	names = append(names, CurrencyZones[strings.ToUpper(currency)])
+	if t != nil {
+		names = append(names, CurrencyZones[strings.ToUpper(t.PricingRules.Currency)])
+	}
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if loc, err := time.LoadLocation(n); err == nil {
+			return loc
+		}
+	}
+	return time.UTC
+}
+
+// ZoneName is the IANA name of the business's zone (see TenantZone), for views that show times.
+func (s *Services) ZoneName(ctx context.Context, tenantID string) string {
+	t, err := s.Store.Tenants().Get(ctx, tenantID)
+	if err != nil {
+		return "UTC"
+	}
+	return TenantZone(t, "").String()
 }

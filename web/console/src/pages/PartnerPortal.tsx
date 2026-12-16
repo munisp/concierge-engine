@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { fmtDate, fmtDateTime, setBusinessZone } from "../time";
 
 // Partner portal (Phase 57): magic-link PWA for tour operators and DMCs.
 // The token IS the credential (HMAC-signed, carries tenant+partner) — no
@@ -75,6 +76,7 @@ type PortalFolio = {
 };
 
 type Portal = {
+  time_zone?: string;
   partner_name: string;
   verticals: string[];
   assignments: Assignment[];
@@ -117,12 +119,12 @@ function FolioRow({ f }: { f: PortalFolio }) {
           <strong>{f.state === "OPEN" ? "Accruing" : f.state}</strong>
           {f.state === "ISSUED" && f.due_at && (
             <span className="muted">
-              {" "}· due {new Date(f.due_at).toLocaleDateString()}
+              {" "}· due {fmtDate(f.due_at)}
               {f.overdue_days > 0 && <span className="error"> — {f.overdue_days}d overdue</span>}
             </span>
           )}
           {f.state === "SETTLED" && f.settled_at && (
-            <span className="muted"> · paid {new Date(f.settled_at).toLocaleDateString()}</span>
+            <span className="muted"> · paid {fmtDate(f.settled_at)}</span>
           )}
         </td>
         <td className="muted">{f.lines?.length ?? 0} line(s){open ? " ▾" : " ▸"}</td>
@@ -139,7 +141,7 @@ function FolioRow({ f }: { f: PortalFolio }) {
             {(f.reminders ?? []).map((r) => (
               <div key={r.n} className="muted" style={{ fontSize: 13 }}>
                 reminder {r.n} via {r.channel} — <strong>{r.status}</strong> —{" "}
-                {new Date(r.created_at).toLocaleString()}
+                {fmtDateTime(r.created_at)}
               </div>
             ))}
             {(f.lines ?? []).length === 0 && <span className="muted">No lines yet.</span>}
@@ -185,7 +187,9 @@ export default function PartnerPortal() {
       return;
     }
     try {
-      setView(await tokenCall<Portal>("GET", `/v1/portal/${encodeURIComponent(token)}`));
+      const pv = await tokenCall<Portal>("GET", `/v1/portal/${encodeURIComponent(token)}`);
+      setBusinessZone(pv.time_zone);
+      setView(pv);
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "portal unavailable");
@@ -240,7 +244,7 @@ export default function PartnerPortal() {
             <div key={a.id} className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
               <span>
                 Booking <code>{a.booking_id.slice(0, 8)}…</code>
-                {a.start_at && <> · {new Date(a.start_at).toLocaleString()}</>}
+                {a.start_at && <> · {fmtDateTime(a.start_at)}</>}
                 <PrefChips prefs={a.preferences} />
                 <PrepList tasks={a.prep_tasks} />
               </span>
@@ -271,7 +275,7 @@ export default function PartnerPortal() {
           {rest.map((a) => (
             <tr key={a.id}>
               <td><code>{a.booking_id.slice(0, 8)}…</code></td>
-              <td>{a.start_at ? new Date(a.start_at).toLocaleString() : "—"}</td>
+              <td>{a.start_at ? fmtDateTime(a.start_at) : "—"}</td>
               <td><strong>{STATUS_LABELS[a.status] ?? a.status}</strong></td>
             </tr>
           ))}
@@ -289,7 +293,7 @@ export default function PartnerPortal() {
                   <td>{r.guest_name || "—"}</td>
                   <td><code>{r.id.slice(0, 8)}…</code></td>
                   <td><strong>{r.state}</strong></td>
-                  <td>{new Date(r.created_at).toLocaleString()}</td>
+                  <td>{fmtDateTime(r.created_at)}</td>
                 </tr>
               ))}
             </tbody>

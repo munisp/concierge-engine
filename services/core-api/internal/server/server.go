@@ -5,6 +5,7 @@ package server
 import (
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -169,10 +170,12 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerPhase57(mux)
 	h.registerPhase58(mux)
 	h.registerPhase59(mux)
+	h.registerPhotoSong(mux)
 	h.registerPhase60(mux)
 	h.registerPhase61(mux)
 	h.registerPhase62(mux)
 	h.registerDispatchDesk(mux)
+	h.registerOpenRequests(mux)
 	h.registerPhase63(mux)
 	h.registerPartnerDesk(mux)
 	h.registerPhase64(mux)
@@ -243,6 +246,10 @@ func (h *handlers) getTenant(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if t.TimeZone == "" {
+		// Not set yet: show the zone the business is actually run in (its currency's).
+		t.TimeZone = domain.TenantZone(t, "").String()
+	}
 	httpx.WriteJSON(w, http.StatusOK, t)
 }
 
@@ -272,6 +279,7 @@ func (h *handlers) updateTenant(w http.ResponseWriter, r *http.Request) {
 		SiteConfig        *model.SiteConfig        `json:"site_config"`
 		RetentionConfig   *model.RetentionConfig   `json:"retention_config"`
 		KycConfig         *model.KycConfig         `json:"kyc_config"`
+		TimeZone          *string                  `json:"time_zone"`
 	}
 	if err := httpx.Decode(r, &patch); err != nil {
 		httpx.WriteError(w, err)
@@ -337,6 +345,9 @@ func (h *handlers) updateTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.KycConfig != nil {
 		t.KycConfig = *patch.KycConfig
+	}
+	if patch.TimeZone != nil {
+		t.TimeZone = strings.TrimSpace(*patch.TimeZone)
 	}
 	updated, err := h.svc.Tenants.UpdateConfig(r.Context(), t)
 	if err != nil {
@@ -539,7 +550,7 @@ func (h *handlers) latestQuote(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) confirmQuote(w http.ResponseWriter, r *http.Request) {
-	b, err := h.svc.Booking.Confirm(r.Context(), tenantOf(r), r.PathValue("id"))
+	b, err := h.svc.Booking.OperatorConfirm(r.Context(), tenantOf(r), r.PathValue("id"))
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
@@ -581,6 +592,19 @@ func (h *handlers) pspWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := httpx.Decode(r, &body); err != nil {
 		httpx.WriteError(w, err)
+		return
+	}
+	// This route takes a staff token, not a provider signature, so it may only
+	// move SANDBOX (test-money) payments. Real providers use their own signed
+	// routes (Stripe, Paystack). Without this any write-scope role could mark
+	// a real payment captured and confirm the booking (audit BUG-02).
+	intent, err := h.svc.Payments.GetIntent(r.Context(), tenantOf(r), body.IntentID)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if intent.PSP != "sandbox" {
+		httpx.WriteError(w, fmt.Errorf("%w: only sandbox payments can be updated here; real providers post to their signed webhook", httpx.ErrForbidden))
 		return
 	}
 	if err := h.svc.Payments.HandlePSPWebhook(r.Context(), tenantOf(r), body.IntentID, body.Event, body.PSPRef); err != nil {

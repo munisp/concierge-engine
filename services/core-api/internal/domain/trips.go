@@ -54,6 +54,8 @@ type TripView struct {
 	PrepTasks []string `json:"prep_tasks,omitempty"`
 	// Phase 61: journey context — the flight this trip meets, when linked.
 	Journey *JourneyContext `json:"journey,omitempty"`
+	// TimeZone: the business's zone; the page shows every time in it.
+	TimeZone string `json:"time_zone"`
 }
 
 // JourneyContext (Phase 61): the flight leg chained to this ground trip —
@@ -138,6 +140,7 @@ func (svc *TripService) View(ctx context.Context, token string) (*TripView, erro
 	}
 	view := &TripView{
 		AssignmentID: a.ID, Status: a.Status, AllowedNext: chauffeurNext(a.Status),
+		TimeZone: svc.s.ZoneName(ctx, tenantID),
 	}
 	// Join booking -> request -> first item for addresses/timing, client for
 	// the masked name. All best-effort: the trip renders even if a join fails.
@@ -326,6 +329,8 @@ type TrackView struct {
 	PickupPoint *TrackPoint `json:"pickup_point,omitempty"`
 	DistanceKm  *float64    `json:"distance_km,omitempty"`
 	EtaMinutes  *float64    `json:"eta_minutes,omitempty"`
+	// TimeZone: the business's zone; the page shows every time in it.
+	TimeZone string `json:"time_zone"`
 }
 
 type TrackPoint struct {
@@ -362,6 +367,7 @@ func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, er
 	}
 	view := &TrackView{
 		AssignmentID: a.ID, Status: a.Status, WindowStart: a.StartAt, WindowEnd: a.EndAt,
+		TimeZone: svc.s.ZoneName(ctx, tenantID),
 	}
 	// Join booking -> request -> first item for addresses/timing.
 	clientID := ""

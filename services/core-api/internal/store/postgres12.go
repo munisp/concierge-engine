@@ -73,7 +73,7 @@ func (s pgMedia) List(ctx context.Context, tenantID string) ([]model.Media, erro
 		`SELECT id, tenant_id, kind, content_type,
 		        COALESCE(NULLIF(size_bytes, 0), octet_length(data)),
 		        created_at, storage_key, storage_engine
-		 FROM tenant_media WHERE kind <> 'soundscape' ORDER BY created_at DESC`)
+		 FROM tenant_media WHERE kind NOT IN ('soundscape', 'soundscape_photo') ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { fmtDateTime } from "../time";
 
 // Integrations (Phase 3): public API keys + webhook subscriptions.
 // Secrets are shown once at creation — copy them immediately.
@@ -245,7 +246,7 @@ export default function Integrations() {
                 <td>
                   {s.active ? "active" : "paused"}
                   {s.secret_rotated_at &&
-                    ` · rotated ${new Date(s.secret_rotated_at).toLocaleString()} (both secrets sign during the window)`}
+                    ` · rotated ${fmtDateTime(s.secret_rotated_at)} (both secrets sign during the window)`}
                 </td>
                 <td>
                   <button onClick={() => void toggleHook(s.id, !s.active)}>
@@ -272,7 +273,7 @@ export default function Integrations() {
                 <td>{d.event_kind}</td>
                 <td>{d.attempts}</td>
                 <td>{d.last_status ?? d.last_error ?? "—"}</td>
-                <td>{d.delivered_at ? new Date(d.delivered_at).toLocaleString() : "pending"}</td>
+                <td>{d.delivered_at ? fmtDateTime(d.delivered_at) : "pending"}</td>
                 <td>
                   {!d.delivered_at && (
                     <button onClick={() => void replayDelivery(d.id)}>Replay</button>

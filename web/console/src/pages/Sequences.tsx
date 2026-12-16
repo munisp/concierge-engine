@@ -195,7 +195,7 @@ export default function Sequences() {
         </div>
 
         {/* canvas */}
-        <div style={{ flex: 1, minWidth: 420 }}>
+        <div style={{ flex: 1, minWidth: "min(420px, 100%)" }}>
           {!draft && <div className="card"><p className="muted">Select a sequence to open its canvas.</p></div>}
           {draft && (
             <>

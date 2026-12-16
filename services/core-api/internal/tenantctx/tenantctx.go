@@ -147,10 +147,28 @@ func scopeOK(r *http.Request, scopes []string) bool {
 	if strings.HasPrefix(r.URL.Path, "/v1/webhooks") && r.Method != http.MethodGet {
 		return has(scopes, "webhooks:manage")
 	}
+	// Owner-level actions (audit BUG-03, BUG-05): a client's full personal-data
+	// export and the AI autonomy dial. "webhooks:manage" is the owner scope
+	// (tenant-owner, platform-admin, or an owner-issued key).
+	if ownerOnly(r) {
+		return has(scopes, "webhooks:manage")
+	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return has(scopes, "read")
 	}
 	return has(scopes, "write")
+}
+
+// ownerOnly: routes that need the business owner, not just write access.
+func ownerOnly(r *http.Request) bool {
+	p := r.URL.Path
+	switch {
+	case r.Method == http.MethodPut && p == "/v1/tenant/autonomy":
+		return true
+	case r.Method == http.MethodGet && strings.HasPrefix(p, "/v1/clients/") && strings.HasSuffix(p, "/export"):
+		return true
+	}
+	return false
 }
 
 // scopeListHas reports whether scopes cover need ("write" implies "read").

@@ -27,7 +27,7 @@ type pgSoundscapes struct{ p *postgres }
 const soundscapeCols = `id, tenant_id, booking_id, client_id, status,
 	genre, language, mood, tempo_bpm, title, duration_seconds,
 	provider, ai_composed, detail, media_id, fallback_id,
-	idempotency_key, created_at, updated_at`
+	idempotency_key, created_at, updated_at, lyrics, photo_media_id, photo_by, tone`
 
 func (s pgSoundscapes) Create(ctx context.Context, sc *model.Soundscape) error {
 	tx, err := s.p.tenantTx(ctx, sc.TenantID)
@@ -37,11 +37,11 @@ func (s pgSoundscapes) Create(ctx context.Context, sc *model.Soundscape) error {
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO soundscapes (`+soundscapeCols+`)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
 		sc.ID, sc.TenantID, sc.BookingID, sc.ClientID, sc.Status,
 		sc.Genre, sc.Language, sc.Mood, sc.TempoBPM, sc.Title, sc.Duration,
 		sc.Provider, sc.AiComposed, sc.Detail, sc.MediaID, sc.FallbackID,
-		sc.IdempotencyKey, sc.CreatedAt, sc.UpdatedAt)
+		sc.IdempotencyKey, sc.CreatedAt, sc.UpdatedAt, sc.Lyrics, sc.PhotoMediaID, sc.PhotoBy, sc.Tone)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -57,7 +57,7 @@ func scanSoundscape(row interface{ Scan(...any) error }) (*model.Soundscape, err
 	err := row.Scan(&sc.ID, &sc.TenantID, &sc.BookingID, &sc.ClientID, &sc.Status,
 		&sc.Genre, &sc.Language, &sc.Mood, &sc.TempoBPM, &sc.Title, &sc.Duration,
 		&sc.Provider, &sc.AiComposed, &sc.Detail, &sc.MediaID, &sc.FallbackID,
-		&sc.IdempotencyKey, &sc.CreatedAt, &sc.UpdatedAt)
+		&sc.IdempotencyKey, &sc.CreatedAt, &sc.UpdatedAt, &sc.Lyrics, &sc.PhotoMediaID, &sc.PhotoBy, &sc.Tone)
 	if err != nil {
 		return nil, err
 	}
@@ -108,11 +108,12 @@ func (s pgSoundscapes) Update(ctx context.Context, sc *model.Soundscape) error {
 	res, err := tx.ExecContext(ctx,
 		`UPDATE soundscapes SET status=$3, genre=$4, language=$5, mood=$6,
 		 tempo_bpm=$7, title=$8, duration_seconds=$9, provider=$10,
-		 ai_composed=$11, detail=$12, media_id=$13, fallback_id=$14, updated_at=$15
+		 ai_composed=$11, detail=$12, media_id=$13, fallback_id=$14, updated_at=$15, lyrics=$16,
+		 photo_media_id=$17, photo_by=$18, tone=$19
 		 WHERE tenant_id=$1 AND id=$2`,
 		sc.TenantID, sc.ID, sc.Status, sc.Genre, sc.Language, sc.Mood,
 		sc.TempoBPM, sc.Title, sc.Duration, sc.Provider,
-		sc.AiComposed, sc.Detail, sc.MediaID, sc.FallbackID, sc.UpdatedAt)
+		sc.AiComposed, sc.Detail, sc.MediaID, sc.FallbackID, sc.UpdatedAt, sc.Lyrics, sc.PhotoMediaID, sc.PhotoBy, sc.Tone)
 	if err != nil {
 		return err
 	}
@@ -202,7 +203,7 @@ func (s pgSoundscapes) DueForAudioRemoval(ctx context.Context, tenantID string, 
 		   LEFT JOIN LATERAL (
 		     SELECT coalesce(nullif(i.payload->>'pickup_at','')::numeric, 0)::bigint AS pickup
 		       FROM service_items i WHERE i.request_id = b.request_id LIMIT 1) it ON true
-		   WHERE s.tenant_id = $1 AND s.status = 'RENDERED'
+		   WHERE s.tenant_id = $1 AND (s.status = 'RENDERED' OR s.photo_media_id <> '')
 		     AND CASE WHEN coalesce(it.pickup, 0) > 0 THEN to_timestamp(it.pickup) <= $2
 		              ELSE s.created_at <= $3 END
 		   ORDER BY s.updated_at LIMIT $4)

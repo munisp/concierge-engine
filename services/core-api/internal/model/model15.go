@@ -39,6 +39,12 @@ type Soundscape struct {
 	Detail     string `json:"detail,omitempty"`      // degrade/failure reason, verbatim
 	MediaID    string `json:"media_id,omitempty"`    // rendered audio asset (Media kind=soundscape)
 	FallbackID string `json:"fallback_id,omitempty"` // curated playlist key when DEGRADED
+	// Lyrics of a sung render ("a song about my ride", ride.song=song_about_me); "" = instrumental.
+	Lyrics string `json:"lyrics,omitempty"`
+	// Photo songs (2026-12-16): the rider's photo (cover art), who took it, and the tone asked for.
+	PhotoMediaID string `json:"-"`
+	PhotoBy      string `json:"photo_by,omitempty"` // rider | chauffeur
+	Tone         string `json:"tone,omitempty"`     // hype | roast
 	// IdempotencyKey "soundscape:{booking}" — one render per booking;
 	// regeneration mints a new row with a fresh key suffix.
 	IdempotencyKey string    `json:"-"`

@@ -230,8 +230,44 @@ func (svc *BookingService) QuoteRequest(ctx context.Context, tenantID, requestID
 	return q, true, nil
 }
 
+// OperatorConfirm is the staff route (POST /v1/quotes/{id}/confirm). It only
+// confirms a quote that is paid (a CAPTURED payment for it) or that bills a
+// partner on account (bill-to-desk); anything else must go through a payment
+// link. Before this check any write-scope role could confirm an unpaid trip
+// straight into dispatch (audit BUG-02). Confirming the quote of a booking
+// that already exists stays a harmless replay.
+func (svc *BookingService) OperatorConfirm(ctx context.Context, tenantID, quoteID string) (*model.Booking, error) {
+	q, err := svc.s.Store.Quotes().Get(ctx, tenantID, quoteID)
+	if err != nil {
+		return nil, err
+	}
+	if prev, err := svc.s.Store.Bookings().ForRequest(ctx, tenantID, q.RequestID); err == nil && prev.QuoteID == q.ID {
+		return prev, nil
+	}
+	paid, err := svc.s.Store.Payments().QuoteCaptured(ctx, tenantID, q.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !paid && !svc.billsPartnerOnAccount(ctx, tenantID, q.RequestID) {
+		return nil, fmt.Errorf("%w: payment_required: this quote has no captured payment; send the guest a payment link", httpx.ErrConflict)
+	}
+	return svc.Confirm(ctx, tenantID, quoteID)
+}
+
+// billsPartnerOnAccount: the request was sourced by a partner whose rides go
+// on a monthly folio (bill-to-desk), so no per-guest payment is due.
+func (svc *BookingService) billsPartnerOnAccount(ctx context.Context, tenantID, requestID string) bool {
+	req, err := svc.s.Store.Requests().Get(ctx, tenantID, requestID)
+	if err != nil || req.SourcePartnerID == "" {
+		return false
+	}
+	p, err := svc.s.Store.Partners().Get(ctx, tenantID, req.SourcePartnerID)
+	return err == nil && p.BillToDesk
+}
+
 // Confirm converts a paid/approved quote into a booking (one price, one
-// payment, one timeline).
+// payment, one timeline). Callers: payment capture, the partner desk (bill-to-desk)
+// and OperatorConfirm, which checks payment first.
 func (svc *BookingService) Confirm(ctx context.Context, tenantID, quoteID string) (*model.Booking, error) {
 	q, err := svc.s.Store.Quotes().Get(ctx, tenantID, quoteID)
 	if err != nil {

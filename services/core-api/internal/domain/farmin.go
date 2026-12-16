@@ -201,6 +201,10 @@ func (s *FarmInService) FarmItem(ctx context.Context, tenantID string,
 		ServiceType:   serviceType,
 		Currency:      currency,
 		CorrelationID: correlation,
+		PickupLat:     coord(item.PickupLat, item.PickupLng, true),
+		PickupLng:     coord(item.PickupLat, item.PickupLng, false),
+		DropoffLat:    coord(item.DropoffLat, item.DropoffLng, true),
+		DropoffLng:    coord(item.DropoffLat, item.DropoffLng, false),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("farmin: quote: %w", err)
@@ -373,4 +377,15 @@ func (s *FarmInService) DetailForItem(tenantID, requestID, itemID string) (*Farm
 		d.Status, d.VehiclePlate, d.InvoiceID = string(p.Status), p.VehiclePlate, p.InvoiceID
 	}
 	return d, true
+}
+
+// coord: one half of a known point (lat when wantLat), nil when the point is unknown (0,0 or out of range).
+func coord(lat, lng float64, wantLat bool) *float64 {
+	if (lat == 0 && lng == 0) || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return nil
+	}
+	if wantLat {
+		return &lat
+	}
+	return &lng
 }

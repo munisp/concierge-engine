@@ -97,3 +97,15 @@ export function signInAgain(): void {
 export function signOut(): void {
   void kc?.logout({ redirectUri: window.location.origin + "/" });
 }
+
+/** Roles that may change things (the server's "write" scope). True when sign-in is off. */
+export function canWrite(): boolean {
+  const r = session?.role;
+  return !r || !["viewer", "chauffeur"].includes(r);
+}
+
+/** Owner-level actions (AI autonomy dial, a client's full data export). True when sign-in is off. */
+export function isOwner(): boolean {
+  const r = session?.role;
+  return !r || r === "tenant-owner" || r === "platform-admin";
+}

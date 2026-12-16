@@ -40,22 +40,13 @@ var (
 	siteEmailRe = regexp.MustCompile(`^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,}$`)
 )
 
-// siteCurrencyZone: the zone a business works in, from its catalog currency. Core-api keeps no
-// time zone per business; the WhatsApp agent uses the same table.
-var siteCurrencyZone = map[string]string{
-	"NGN": "Africa/Lagos", "EUR": "Europe/Lisbon", "GBP": "Europe/London", "AED": "Asia/Dubai",
-	"GHS": "Africa/Accra", "KES": "Africa/Nairobi", "ZAR": "Africa/Johannesburg",
-}
-
-func siteZone(services []model.CatalogService) *time.Location {
+// siteZone: the zone a business works in (its own setting, else its catalog currency's zone).
+func siteZone(t *model.Tenant, services []model.CatalogService) *time.Location {
+	cur := ""
 	if len(services) > 0 {
-		if name, ok := siteCurrencyZone[strings.ToUpper(services[0].Currency)]; ok {
-			if loc, err := time.LoadLocation(name); err == nil {
-				return loc
-			}
-		}
+		cur = services[0].Currency
 	}
-	return time.UTC
+	return domain.TenantZone(t, cur)
 }
 
 type siteRequestForm struct {
@@ -65,20 +56,22 @@ type siteRequestForm struct {
 }
 
 type siteRequestView struct {
-	Tenant    string
-	HomeURL   string
-	Action    string
-	ThemeCSS  template.CSS
-	FontsURL  string
-	Services  []model.CatalogService
-	Form      siteRequestForm
-	Errors    []string
-	Started   string
-	Today     string
-	WhatsApp  string
-	Done      bool
-	Quote     string // "EUR 110.00" when the catalog priced it at once
-	Reference string
+	Tenant     string
+	HomeURL    string
+	Action     string
+	ThemeCSS   template.CSS
+	FontsURL   string
+	Services   []model.CatalogService
+	Form       siteRequestForm
+	Errors     []string
+	Started    string
+	Today      string
+	WhatsApp   string
+	Done       bool
+	Quote      string // "EUR 110.00" when the catalog priced it at once
+	Reference  string
+	PrivacyURL string
+	ContactURL string
 }
 
 func (h *handlers) siteRequestPage(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +154,7 @@ func (h *handlers) siteRequestSubmit(w http.ResponseWriter, r *http.Request) {
 	if svc == nil {
 		problems = append(problems, "Please choose a service.")
 	}
-	loc := siteZone(services)
+	loc := siteZone(t, services)
 	when, perr := time.ParseInLocation("2006-01-02 15:04", f.Date+" "+f.Time, loc)
 	switch {
 	case perr != nil:
@@ -180,7 +173,7 @@ func (h *handlers) siteRequestSubmit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	resolved, err := h.svc.Clients.ResolveV2(ctx, t.ID, domain.ResolveInput{
 		Phone: f.Phone, Email: f.Email, Name: f.Name, Locale: r.Header.Get("Accept-Language"),
-		Timezone: loc.String(),
+		Timezone: loc.String(), StrictName: true,
 	})
 	if err != nil {
 		h.siteRequestFailed(w, r, t, services, f, err)
@@ -207,15 +200,27 @@ func (h *handlers) siteRequestSubmit(w http.ResponseWriter, r *http.Request) {
 	if f.Notes != "" {
 		notes = f.Notes + "; " + notes
 	}
+	attrs := map[string]string{"catalog_service_id": svc.ID}
+	if sc := resolved.SharedContactWith; sc != nil {
+		// Same phone or e-mail as another client, different name: kept apart,
+		// flagged for staff (audit BUG-04).
+		attrs["shared_contact_client_id"], attrs["shared_contact_name"] = sc.ID, sc.FullName
+		_, _ = h.svc.Conversations.AppendMessage(ctx, &model.Message{
+			TenantID: t.ID, ConversationID: conv.ID, Author: "SYSTEM",
+			Body: fmt.Sprintf("Check this guest: the phone or e-mail on the form is already on file for %q. "+
+				"Filed as a separate client; merge them in Clients if it is the same person.", sc.FullName)})
+	}
 	sr, err := h.svc.Booking.CreateRequest(ctx, &model.ServiceRequest{
 		TenantID: t.ID, ClientID: clientID, ConversationID: conv.ID,
-		// One request per person, trip and minute: a double click or a refresh does not book twice.
+		// One request per person, trip and day: a double click, a refresh or the
+		// same form sent again later that day does not book twice (audit BUG-09).
+		// A new day starts a new request, so a guest can rebook after a cancellation.
 		IdempotencyKey: fmt.Sprintf("site:%s:%s:%d:%s", clientID, svc.ID, when.Unix(),
-			time.Now().UTC().Format("200601021504")),
+			time.Now().In(loc).Format("20060102")),
 		Items: []model.ServiceItem{{
 			Vertical: svc.Vertical, PickupAddress: f.Pickup, DropoffAddress: f.Dropoff,
 			PickupAt: when.Unix(), Passengers: f.Passengers, Notes: notes,
-			Attributes: map[string]string{"catalog_service_id": svc.ID},
+			Attributes: attrs,
 		}},
 	})
 	if err != nil {
@@ -271,8 +276,9 @@ func (h *handlers) renderSiteRequest(w http.ResponseWriter, r *http.Request, t *
 		Tenant: t.Name, HomeURL: p.HomeURL, ThemeCSS: p.ThemeCSS, FontsURL: p.FontsURL,
 		Action: h.siteBase(r, t.Slug) + "/request", Services: services, Form: f, Errors: problems,
 		Started: strconv.FormatInt(time.Now().Unix(), 10), WhatsApp: p.WhatsApp,
-		Today: time.Now().In(siteZone(services)).Format("2006-01-02"),
+		Today: time.Now().In(siteZone(t, services)).Format("2006-01-02"),
 		Done:  ref != "", Quote: quote, Reference: ref,
+		PrivacyURL: p.PrivacyURL, ContactURL: p.ContactURL,
 	}
 	if ref == "received" {
 		v.Reference = "" // spam guard: same page, nothing saved
@@ -362,4 +368,6 @@ button{font:inherit;font-weight:700;padding:14px;border:0;border-radius:var(--ra
 <p class="muted" style="margin:0;font-size:.88rem">We use your details only to arrange this trip.{{if .WhatsApp}} Prefer to chat? <a href="{{.WhatsApp}}">Message us on WhatsApp</a>.{{end}}</p>
 </form>
 {{end}}
-</main></body></html>`))
+</main>
+<p style="text-align:center;font-size:.85rem;padding:0 16px 24px"><a style="color:var(--muted)" href="{{.PrivacyURL}}">Privacy</a> · <a style="color:var(--muted)" href="{{.ContactURL}}">Contact</a></p>
+</body></html>`))

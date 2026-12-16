@@ -239,10 +239,13 @@ _CURRENCY_TZ = {"NGN": "Africa/Lagos", "EUR": "Europe/Lisbon", "GBP": "Europe/Lo
                 "ZAR": "Africa/Johannesburg"}
 
 
-def pick_timezone(client: dict[str, Any], catalog: list[dict[str, Any]]) -> str:
-    """The client's own zone if known, else the business's (from its catalog currency)."""
-    for tz in (str(client.get("timezone") or ""),
+def pick_timezone(client: dict[str, Any], catalog: list[dict[str, Any]], business_tz: str = "") -> str:
+    """The zone a trip's date and time are read in: the business's own (the car runs where the business
+    is), else its catalog currency's, else the client's, else the default. The client's zone came last
+    since 2026-12-16: a concierge in Lagos booking a Lisbon guest used to give that guest Lagos time."""
+    for tz in (business_tz,
                _CURRENCY_TZ.get(str(catalog[0].get("currency", "")).upper(), "") if catalog else "",
+               str(client.get("timezone") or ""),
                config.DEFAULT_TIMEZONE):
         try:
             if tz:

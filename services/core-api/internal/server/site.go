@@ -82,8 +82,9 @@ var siteReserved = map[string]bool{
 	"media": true, // Phase 31: public media serving
 	// Phase 35: acquisition pages
 	"airport": true, "routes": true, "gift": true,
-	"packs":   true, // Phase 55: industry pack landing pages
-	"request": true, // public booking request form
+	"packs":   true,                  // Phase 55: industry pack landing pages
+	"request": true,                  // public booking request form
+	"privacy": true, "contact": true, // QA BUG-07
 }
 
 // siteDispatch routes /site/{slug}/... manually: optional {locale} prefix,
@@ -147,6 +148,10 @@ func (h *handlers) siteDispatch(w http.ResponseWriter, r *http.Request) {
 		h.siteGift(w, r)
 	case len(segs) == 1 && segs[0] == "request":
 		h.siteRequestPage(w, r)
+	case len(segs) == 1 && segs[0] == "privacy":
+		h.siteLegal("privacy")(w, r)
+	case len(segs) == 1 && segs[0] == "contact":
+		h.siteLegal("contact")(w, r)
 	default:
 		httpx.WriteError(w, httpx.ErrNotFound)
 	}
@@ -286,6 +291,8 @@ type hrefAlt struct {
 }
 
 type sitePage struct {
+	PrivacyURL   string
+	ContactURL   string
 	Title        string
 	TenantName   string
 	Description  string
@@ -417,6 +424,8 @@ func (h *handlers) basePage(r *http.Request, t *model.Tenant, locale, ogPath str
 		HomeURL:      base + "/",
 		PartnersURL:  base + "/partners",
 		LinksURL:     base + "/links",
+		PrivacyURL:   h.siteBase(r, t.Slug) + "/privacy",
+		ContactURL:   h.siteBase(r, t.Slug) + "/contact",
 	}
 	if n, _ := t.Brand["whatsapp_number"].(string); n != "" {
 		p.WhatsApp = "https://wa.me/" + strings.TrimPrefix(strings.TrimSpace(n), "+")
@@ -482,7 +491,7 @@ func (h *handlers) liveMediaURL(ctx context.Context, tenantID, rawBase, id strin
 	if id == "" {
 		return ""
 	}
-	if _, err := h.svc.Store.Media().Get(ctx, tenantID, id); err != nil {
+	if md, err := h.svc.Store.Media().Get(ctx, tenantID, id); err != nil || model.MediaPrivate(md.Kind) {
 		return ""
 	}
 	return mediaURL(rawBase, id)

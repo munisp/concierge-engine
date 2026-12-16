@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { fmtDate } from "../time";
 
 // Phase 36: lead engine — pipeline board, capture form and conversion
 // actions for person / corporate / partner / event leads.
@@ -352,7 +353,7 @@ export default function Leads() {
                       {l.kind}{l.company ? ` · ${l.company}` : ""}
                       {l.event_type ? ` · ${l.event_type}${l.headcount ? ` (${l.headcount})` : ""}` : ""}
                     </div>
-                    <div className="muted">{l.source}{l.channel ? `/${l.channel}` : ""} · {new Date(l.created_at).toLocaleDateString()}</div>
+                    <div className="muted">{l.source}{l.channel ? `/${l.channel}` : ""} · {fmtDate(l.created_at)}</div>
                     {(l.contact_basis || l.list_source) && (
                       <div className="muted">
                         {l.contact_basis ? (BASIS_LABEL[l.contact_basis] ?? l.contact_basis) : ""}
@@ -396,7 +397,7 @@ export default function Leads() {
                   {l.list_source ? ` (${l.list_source})` : ""}
                 </td>
                 <td>{l.phone || l.email}</td>
-                <td>{new Date(l.created_at).toLocaleDateString()}</td>
+                <td>{fmtDate(l.created_at)}</td>
                 <td className="lead-actions">{leadActions(l)}</td>
               </tr>
             ))}

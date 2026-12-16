@@ -29,8 +29,9 @@ echo "quote: $QUOTE"
 
 echo "== payment link -> capture -> split settlement"
 INTENT=$(curl -sf "$API/v1/payments/links" "${H[@]}" -d "{\"quote_id\":\"$QUOTE\",\"mode\":\"FULL\",\"idempotency_key\":\"demo-pay-1\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
-curl -sf -X POST "$API/v1/quotes/$QUOTE/confirm" "${H[@]}" >/dev/null
 curl -sf "$API/v1/payments/webhooks/stripe" "${H[@]}" -d "{\"intent_id\":\"$INTENT\",\"event\":\"payment.captured\",\"psp_ref\":\"ch_demo\"}" >/dev/null
+# capture confirms the booking; confirming before payment is refused (409)
+curl -sf -X POST "$API/v1/quotes/$QUOTE/confirm" "${H[@]}" >/dev/null
 
 echo "== ledger postings (split settlement)"
 curl -sf "$API/v1/payments/postings" "${H[@]}" | python3 -m json.tool

@@ -1,0 +1,113 @@
+package server
+
+// Privacy and contact pages for every public site (QA BUG-07).
+//
+//	GET /site/{slug}/privacy   what the booking form collects, why, who sees it, how to ask for it
+//	GET /site/{slug}/contact   how to reach the business
+//
+// The privacy text is the platform's standard notice and only states what the
+// platform itself does with a booking request. It makes no promise about how
+// long a business keeps records: that is the business's call, so the page
+// tells the visitor to ask them. Contact details come from the brand settings
+// (whatsapp_number, plus optional contact_email, contact_phone, address).
+
+import (
+	"html/template"
+	"log"
+	"net/http"
+	"strings"
+
+	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/model"
+)
+
+type siteLegalView struct {
+	Kind       string // privacy | contact
+	Tenant     string
+	HomeURL    string
+	RequestURL string
+	PrivacyURL string
+	ContactURL string
+	ThemeCSS   template.CSS
+	FontsURL   string
+	WhatsApp   string
+	Email      string
+	Phone      string
+	Address    string
+}
+
+func brandString(t *model.Tenant, key string) string {
+	s, _ := t.Brand[key].(string)
+	return strings.TrimSpace(s)
+}
+
+func (h *handlers) siteLegal(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		t, _, _, err := h.siteData(r)
+		if err != nil {
+			httpx.WriteError(w, err)
+			return
+		}
+		p := h.basePage(r, t, defaultLocale(t), "/og.png")
+		base := h.siteBase(r, t.Slug)
+		v := siteLegalView{
+			Kind: kind, Tenant: t.Name, HomeURL: p.HomeURL,
+			RequestURL: base + "/request", PrivacyURL: base + "/privacy", ContactURL: base + "/contact",
+			ThemeCSS: p.ThemeCSS, FontsURL: p.FontsURL, WhatsApp: p.WhatsApp,
+			Email: brandString(t, "contact_email"), Phone: brandString(t, "contact_phone"),
+			Address: brandString(t, "address"),
+		}
+		if v.Email != "" && !siteEmailRe.MatchString(v.Email) {
+			v.Email = ""
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		if err := siteLegalTmpl.Execute(w, v); err != nil {
+			log.Printf("site %s page: %v", kind, err)
+		}
+	}
+}
+
+var siteLegalTmpl = template.Must(template.New("legal").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if eq .Kind "privacy"}}Privacy{{else}}Contact{{end}} | {{.Tenant}}</title>
+{{if .FontsURL}}<link rel="stylesheet" href="{{.FontsURL}}">{{end}}
+<style>
+:root{--ink:#0e1626;--accent:#c9a227;--muted:#5b6672;--surface:#faf9f6;--surface-raised:#fff;--on-accent:#0e1626;--hairline:#e3ddc9;--radius:8px;--font-main:Georgia,serif;--font-body:system-ui,-apple-system,sans-serif}
+{{.ThemeCSS}}
+*{box-sizing:border-box}body{margin:0;background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.55}
+.nav{display:flex;justify-content:space-between;align-items:center;padding:16px max(5vw,16px);background:var(--ink);color:#fff}
+.nav a{color:#fff;text-decoration:none;font-family:var(--font-main);font-size:1.2rem;letter-spacing:.06em}
+main{max-width:720px;margin:0 auto;padding:32px max(5vw,16px) 64px;overflow-wrap:anywhere}
+h1{font-family:var(--font-main);font-size:2.2rem;line-height:1.1;margin:0 0 16px}
+h2{font-family:var(--font-main);font-size:1.25rem;margin:28px 0 6px}
+.card{background:var(--surface-raised);border:1px solid var(--hairline);border-radius:var(--radius);padding:20px 24px;margin:0 0 12px}
+.muted{color:var(--muted)}
+.btn{display:inline-block;margin-top:16px;padding:12px 18px;border-radius:var(--radius);background:var(--accent);color:var(--on-accent);text-decoration:none;font-weight:700}
+footer{text-align:center;color:var(--muted);font-size:.85rem;padding:24px}footer a{color:var(--muted)}
+</style></head><body>
+<nav class="nav"><a href="{{.HomeURL}}">{{.Tenant}}</a></nav>
+<main>
+{{if eq .Kind "privacy"}}
+<h1>Privacy</h1>
+<p class="muted">How {{.Tenant}} uses the details you give when you ask for a booking.</p>
+<h2>What we collect</h2>
+<p>Your name, phone number, e-mail address if you give one, the pick-up and drop-off places, the date and time, the number of passengers and any notes you add. If you book by WhatsApp or chat, we keep the messages of that conversation.</p>
+<h2>Why</h2>
+<p>To price your trip, confirm it with you, send you a payment link, arrange your driver and look after you during and after the trip. We do not sell your details.</p>
+<h2>Who sees them</h2>
+<p>The {{.Tenant}} team, and the driver given your trip (they see your name, phone number and trip details). Payments are handled by the payment provider named on the payment page; we never see your full card number.</p>
+<h2>Your choices</h2>
+<p>You can ask {{.Tenant}} for a copy of your details, to correct them, or to delete them, and you can ask us to stop sending you offers at any time. Use the details on the <a href="{{.ContactURL}}">contact page</a>.</p>
+{{else}}
+<h1>Contact</h1>
+<p class="muted">How to reach {{.Tenant}}.</p>
+{{if .WhatsApp}}<div class="card"><strong>WhatsApp</strong><br><a href="{{.WhatsApp}}">Chat with us on WhatsApp</a></div>{{end}}
+{{if .Phone}}<div class="card"><strong>Phone</strong><br>{{.Phone}}</div>{{end}}
+{{if .Email}}<div class="card"><strong>E-mail</strong><br><a href="mailto:{{.Email}}">{{.Email}}</a></div>{{end}}
+{{if .Address}}<div class="card"><strong>Address</strong><br>{{.Address}}</div>{{end}}
+<div class="card"><strong>Booking</strong><br>Send a request and we will get back to you.<br><a class="btn" href="{{.RequestURL}}">Request a booking</a></div>
+{{end}}
+</main>
+<footer><a href="{{.HomeURL}}">{{.Tenant}}</a> · <a href="{{.PrivacyURL}}">Privacy</a> · <a href="{{.ContactURL}}">Contact</a></footer>
+</body></html>`))

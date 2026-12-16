@@ -23,12 +23,15 @@ import (
 var curatedPreferenceValues = map[string][]string{
 	"ride.conversation": {"quiet", "light", "chatty"},
 	"ride.mode":         {"focus", "relax", "family", "celebrate", "custom"},
-	"ride.route":        {"fastest", "scenic", "no_tolls"},
-	"ride.seat":         {"front_passenger", "rear_left", "rear_right"},
-	"ride.child_seat":   {"none", "infant", "toddler", "booster"},
-	"ride.luggage":      {"light", "standard", "heavy"},
-	"access.mobility":   {"none", "assistance", "wheelchair"},
-	"dining.dietary":    {"none", "vegetarian", "vegan", "halal", "kosher", "gluten_free"},
+	// 2026-12-16: the ride's AI music — an instrumental soundtrack (default) or a song sung about the ride, with
+	// the rider's first name and trip in its lyrics (opt-in: the name only goes into a song when chosen).
+	"ride.song":       {"soundtrack", "song_about_me"},
+	"ride.route":      {"fastest", "scenic", "no_tolls"},
+	"ride.seat":       {"front_passenger", "rear_left", "rear_right"},
+	"ride.child_seat": {"none", "infant", "toddler", "booster"},
+	"ride.luggage":    {"light", "standard", "heavy"},
+	"access.mobility": {"none", "assistance", "wheelchair"},
+	"dining.dietary":  {"none", "vegetarian", "vegan", "halal", "kosher", "gluten_free"},
 }
 
 // Free-text curated keys (bounded length instead of enum).
@@ -105,6 +108,7 @@ var partnerPreferenceKeys = []string{
 type RideProfile struct {
 	Mode         string `json:"mode,omitempty"`
 	Music        string `json:"music,omitempty"`
+	Song         string `json:"song,omitempty"`
 	MusicVolume  string `json:"music_volume,omitempty"`
 	TemperatureC string `json:"temperature_c,omitempty"`
 	Conversation string `json:"conversation,omitempty"`
@@ -138,6 +142,8 @@ func (svc *ClientService) RideProfile(ctx context.Context, tenantID, clientID st
 			rp.Mode = p.Value
 		case "ride.music":
 			rp.Music = p.Value
+		case "ride.song":
+			rp.Song = p.Value
 		case "ride.music_volume":
 			rp.MusicVolume = p.Value
 		case "ride.temperature_c":

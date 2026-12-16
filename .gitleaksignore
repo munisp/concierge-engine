@@ -11,3 +11,9 @@ a448875988fa1a24afe7b4deb41effa908fd950a:services/core-api/internal/store/pg_int
 # History retains the original diff, so the commit-scoped fingerprint is
 # ignored here.
 c0e7160958049ad248aad95224325bcc71d9f961:deploy/staging.env.example:generic-api-key:29
+# QA audit: S-01 sent a deliberately forged, unsigned ("alg: none") token claiming
+# platform-admin, written as a literal in a8dc9cd3. It never was a credential (no
+# signature; the API refuses it). The test now builds it at runtime; the
+# commit-scoped fingerprints are ignored here.
+a8dc9cd3d8e789d4edc9784a241149ddeccef795:tests/e2e-audit/05-security.spec.js:jwt:30
+a8dc9cd3d8e789d4edc9784a241149ddeccef795:tests/e2e-audit/05-security.spec.js:generic-api-key:30

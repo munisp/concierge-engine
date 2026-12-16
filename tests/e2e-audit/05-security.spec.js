@@ -27,7 +27,10 @@ test('S-01 no token: API refuses, even with a business id or a forged gateway he
   const plain = await api('GET', '/v1/clients?q=a');
   const withTenant = await api('GET', '/v1/clients?q=a', { tenant: REHEARSAL });
   const forged = await api('GET', '/v1/clients?q=a', { tenant: REHEARSAL, headers: { 'X-CE-Gateway': '1', 'X-Forwarded-For': '10.0.0.1' } });
-  const garbage = await api('GET', '/v1/clients?q=a', { auth: 'Bearer eyJhbGciOiJub25lIn0.eyJyb2xlIjoicGxhdGZvcm0tYWRtaW4ifQ.' });
+  // An unsigned ("alg: none") token claiming platform-admin, built here so no JWT-shaped literal sits in the repo.
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const unsigned = `${b64({ alg: 'none' })}.${b64({ role: 'platform-admin' })}.`;
+  const garbage = await api('GET', '/v1/clients?q=a', { auth: `Bearer ${unsigned}` });
   const res = { plain: plain.status, withTenant: withTenant.status, forged: forged.status, unsignedToken: garbage.status };
   const ok = Object.values(res).every((s) => s === 401 || s === 403);
   observe('security', ok ? 'pass' : 'bug', 'Unauthenticated / forged requests are refused', res);

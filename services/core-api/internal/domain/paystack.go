@@ -50,7 +50,7 @@ func (c *PaystackClient) Enabled() bool { return c != nil && c.key != "" }
 // InitializeTransaction mints a hosted payment page for an intent. The
 // intent id is the transaction reference — idempotent by construction
 // (Paystack dedupes on reference), and the signed webhook routes back on it.
-func (c *PaystackClient) InitializeTransaction(ctx context.Context, intent *model.PaymentIntent, email string, channels []string) (hostedURL, reference string, err error) {
+func (c *PaystackClient) InitializeTransaction(ctx context.Context, intent *model.PaymentIntent, email string, channels []string, returnURL string) (hostedURL, reference string, err error) {
 	if !c.Enabled() {
 		return "", "", ErrPaystackDisabled
 	}
@@ -58,7 +58,7 @@ func (c *PaystackClient) InitializeTransaction(ctx context.Context, intent *mode
 		"amount":       intent.AmountMinor, // already in kobo/minor units
 		"currency":     strings.ToUpper(intent.Currency),
 		"reference":    intent.ID,
-		"callback_url": "https://pay.concierge.engine/paystack/callback",
+		"callback_url": returnWith(returnURL, "https://pay.concierge.engine/paystack/callback", "payment=received"),
 		"metadata": map[string]string{
 			"tenant_id": intent.TenantID, "quote_id": intent.QuoteID, "intent_id": intent.ID,
 		},

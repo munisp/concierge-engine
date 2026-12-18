@@ -98,7 +98,7 @@ func TestStripeCheckoutSessionAgainstFakeAPI(t *testing.T) {
 		AmountMinor: 4500, Currency: "EUR", IdempotencyKey: "idem-1",
 	}
 	hostedURL, sessionID, err := c.CreateCheckoutSession(context.Background(), intent, "fr", "ada@example.com",
-		stripeChannelsFor("EUR"))
+		stripeChannelsFor("EUR"), "https://concierge.example/site/tejo/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +121,15 @@ func TestStripeCheckoutSessionAgainstFakeAPI(t *testing.T) {
 		gotForm.Get("metadata[intent_id]") != "pi-1" {
 		t.Fatalf("form fields wrong: %v", gotForm)
 	}
+	// The guest returns to the tenant's public site, never to a placeholder domain.
+	if gotForm.Get("success_url") != "https://concierge.example/site/tejo/?payment=received&session_id={CHECKOUT_SESSION_ID}" ||
+		gotForm.Get("cancel_url") != "https://concierge.example/site/tejo/?payment=cancelled" {
+		t.Fatalf("return URLs wrong: %q %q", gotForm.Get("success_url"), gotForm.Get("cancel_url"))
+	}
 
 	// Disabled client refuses live calls.
 	off := NewStripeClient("", "", "", time.Now)
-	if _, _, err := off.CreateCheckoutSession(context.Background(), intent, "", "", nil); err == nil {
+	if _, _, err := off.CreateCheckoutSession(context.Background(), intent, "", "", nil, ""); err == nil {
 		t.Fatal("disabled client attempted a live call")
 	}
 }

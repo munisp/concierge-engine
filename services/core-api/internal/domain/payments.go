@@ -135,8 +135,13 @@ func (svc *PaymentService) CreatePaymentLinkV2(ctx context.Context, tenantID str
 		}
 	}
 	var pc model.PaymentConfig
+	// After paying (or cancelling) on the provider's page the guest returns to the tenant's public site.
+	returnURL := ""
 	if t, err := svc.s.Store.Tenants().Get(ctx, tenantID); err == nil {
 		pc = t.PaymentConfig
+		if t.Slug != "" && svc.s.PublicBase() != "" {
+			returnURL = svc.s.PublicBase() + "/site/" + t.Slug + "/"
+		}
 	}
 	if in.PSP != "" && in.PSP != "stripe" && in.PSP != "paystack" {
 		return nil, fmt.Errorf("%w: unknown psp %q", httpx.ErrValidation, in.PSP)
@@ -174,7 +179,7 @@ func (svc *PaymentService) CreatePaymentLinkV2(ctx context.Context, tenantID str
 	case "stripe":
 		if svc.s.Stripe.Enabled() {
 			hostedURL, sessionID, err := svc.s.Stripe.CreateCheckoutSession(ctx, &charge, locale, email,
-				stripeChannelsFor(q.Currency))
+				stripeChannelsFor(q.Currency), returnURL)
 			if err != nil {
 				return nil, err
 			}
@@ -182,7 +187,7 @@ func (svc *PaymentService) CreatePaymentLinkV2(ctx context.Context, tenantID str
 		}
 	case "paystack":
 		if svc.s.Paystack.Enabled() {
-			hostedURL, reference, err := svc.s.Paystack.InitializeTransaction(ctx, &charge, email, in.Channels)
+			hostedURL, reference, err := svc.s.Paystack.InitializeTransaction(ctx, &charge, email, in.Channels, returnURL)
 			if err != nil {
 				return nil, err
 			}

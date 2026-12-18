@@ -70,14 +70,16 @@ func (c *StripeClient) WebhookSecret() string {
 // customer_email pre-fills and feeds Stripe receipts. Phase 16: methods
 // selects the market rails (iDEAL/SEPA/ACH/...); empty means card only.
 // SCA/3DS2 for EU cards is enforced by Checkout itself.
-func (c *StripeClient) CreateCheckoutSession(ctx context.Context, intent *model.PaymentIntent, locale, customerEmail string, methods []string) (hostedURL, sessionID string, err error) {
+// returnURL is where the guest lands after paying or cancelling (the tenant's public site); empty keeps the
+// historical placeholder so offline tests stay network-free.
+func (c *StripeClient) CreateCheckoutSession(ctx context.Context, intent *model.PaymentIntent, locale, customerEmail string, methods []string, returnURL string) (hostedURL, sessionID string, err error) {
 	if !c.Enabled() {
 		return "", "", ErrStripeDisabled
 	}
 	form := url.Values{
 		"mode":                                   {"payment"},
-		"success_url":                            {"https://pay.concierge.engine/success?session_id={CHECKOUT_SESSION_ID}"},
-		"cancel_url":                             {"https://pay.concierge.engine/cancel"},
+		"success_url":                            {returnWith(returnURL, "https://pay.concierge.engine/success", "payment=received&session_id={CHECKOUT_SESSION_ID}")},
+		"cancel_url":                             {returnWith(returnURL, "https://pay.concierge.engine/cancel", "payment=cancelled")},
 		"line_items[0][quantity]":                {"1"},
 		"line_items[0][price_data][currency]":    {strings.ToLower(intent.Currency)},
 		"line_items[0][price_data][unit_amount]": {strconv.FormatInt(intent.AmountMinor, 10)},
@@ -358,4 +360,19 @@ func (c *StripeClient) Refund(ctx context.Context, sessionID string) error {
 		return fmt.Errorf("stripe %d: %s", resp.StatusCode, string(raw[:min(len(raw), 300)]))
 	}
 	return nil
+}
+
+// returnWith appends query to returnURL, or returns fallback (the historical placeholder) when no return URL is known.
+func returnWith(returnURL, fallback, query string) string {
+	if returnURL == "" {
+		if strings.Contains(fallback, "/success") {
+			return fallback + "?session_id={CHECKOUT_SESSION_ID}"
+		}
+		return fallback
+	}
+	sep := "?"
+	if strings.Contains(returnURL, "?") {
+		sep = "&"
+	}
+	return returnURL + sep + query
 }

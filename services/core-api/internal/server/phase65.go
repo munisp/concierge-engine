@@ -5,7 +5,7 @@ package server
 //
 //	GET    /v1/partners/{id}/rate-cards
 //	PUT    /v1/partners/{id}/rate-cards           {vertical, kind, value, currency}
-//	DELETE /v1/partners/{id}/rate-cards/{vertical}
+//	DELETE /v1/partners/{id}/rate-cards/{vertical}?rule=<rule_key>  (no rule = the base card)
 
 import (
 	"net/http"
@@ -44,7 +44,7 @@ func (h *handlers) rateCardSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) rateCardDelete(w http.ResponseWriter, r *http.Request) {
-	if err := h.svc.RateCards.Delete(r.Context(), tenantOf(r), r.PathValue("id"), r.PathValue("vertical")); err != nil {
+	if err := h.svc.RateCards.Delete(r.Context(), tenantOf(r), r.PathValue("id"), r.PathValue("vertical"), r.URL.Query().Get("rule")); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -32,7 +33,7 @@ func (svc *RateCardService) Set(ctx context.Context, tenantID, partnerID string,
 		return nil, err // 404 on unknown/cross-tenant partner
 	}
 	in.Vertical = strings.TrimSpace(in.Vertical)
-	if in.Vertical == "" || !model.ValidRateCardKind(in.Kind) {
+	if in.Vertical == "" || !model.ValidRateCardKind(in.Kind) || !in.NormalizeConditions() {
 		return nil, httpx.ErrValidation
 	}
 	switch in.Kind {
@@ -51,6 +52,8 @@ func (svc *RateCardService) Set(ctx context.Context, tenantID, partnerID string,
 	c := &model.RateCard{
 		TenantID: tenantID, PartnerID: p.ID, Vertical: in.Vertical,
 		Kind: in.Kind, Value: in.Value, Currency: in.Currency,
+		VehicleClass: in.VehicleClass, ValidFrom: in.ValidFrom, ValidTo: in.ValidTo, Days: in.Days,
+		TimeFrom: in.TimeFrom, TimeTo: in.TimeTo, RuleKey: in.RuleKey,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := svc.s.Store.RateCards().Upsert(ctx, c); err != nil {
@@ -60,7 +63,7 @@ func (svc *RateCardService) Set(ctx context.Context, tenantID, partnerID string,
 		map[string]any{"partner_id": p.ID, "vertical": c.Vertical, "kind": c.Kind,
 			"value": c.Value, "currency": c.Currency})
 	svc.s.Audit.Log(ctx, tenantID, "operator", "channel.rate_card_set", "partner", p.ID,
-		map[string]any{"vertical": c.Vertical, "kind": c.Kind, "value": c.Value})
+		map[string]any{"vertical": c.Vertical, "kind": c.Kind, "value": c.Value, "currency": c.Currency, "rule": c.RuleKey})
 	return c, nil
 }
 
@@ -71,15 +74,15 @@ func (svc *RateCardService) List(ctx context.Context, tenantID, partnerID string
 	return svc.s.Store.RateCards().ListForPartner(ctx, tenantID, partnerID)
 }
 
-func (svc *RateCardService) Delete(ctx context.Context, tenantID, partnerID, vertical string) error {
+func (svc *RateCardService) Delete(ctx context.Context, tenantID, partnerID, vertical, rule string) error {
 	if _, err := svc.s.Store.Partners().Get(ctx, tenantID, partnerID); err != nil {
 		return err
 	}
-	if err := svc.s.Store.RateCards().Delete(ctx, tenantID, partnerID, vertical); err != nil {
+	if err := svc.s.Store.RateCards().Delete(ctx, tenantID, partnerID, vertical, rule); err != nil {
 		return err
 	}
 	svc.s.Audit.Log(ctx, tenantID, "operator", "channel.rate_card_deleted", "partner", partnerID,
-		map[string]any{"vertical": vertical})
+		map[string]any{"vertical": vertical, "rule": rule})
 	return nil
 }
 
@@ -102,9 +105,26 @@ func (svc *RateCardService) applyToQuote(ctx context.Context, tenantID string, r
 	if err != nil || len(cards) == 0 {
 		return nil, 0
 	}
-	byVertical := map[string]model.RateCard{}
-	for _, c := range cards {
-		byVertical[c.Vertical] = c
+	// The business's zone: a card's days and times are the business's, not the server's.
+	t, _ := svc.s.Store.Tenants().Get(ctx, tenantID)
+	loc := TenantZone(t, currency)
+	pick := func(item model.ServiceItem) (model.RateCard, bool) {
+		at := svc.s.Now().In(loc)
+		if item.PickupAt > 0 {
+			at = time.Unix(item.PickupAt, 0).In(loc)
+		}
+		var best model.RateCard
+		found := false
+		for _, c := range cards {
+			if c.Vertical != item.Vertical || !c.Matches(at, item.VehicleClass) {
+				continue
+			}
+			if !found || c.Specificity() > best.Specificity() ||
+				(c.Specificity() == best.Specificity() && c.UpdatedAt.After(best.UpdatedAt)) {
+				best, found = c, true
+			}
+		}
+		return best, found
 	}
 	// Per-item priced subtotal from the engine's lines.
 	subtotal := map[string]int64{}
@@ -116,7 +136,7 @@ func (svc *RateCardService) applyToQuote(ctx context.Context, tenantID string, r
 	var out []model.QuoteLine
 	var delta int64
 	for _, item := range r.Items {
-		card, ok := byVertical[item.Vertical]
+		card, ok := pick(item)
 		if !ok {
 			continue
 		}
@@ -150,7 +170,7 @@ func (svc *RateCardService) applyToQuote(ctx context.Context, tenantID string, r
 		delta += adj
 		svc.s.Events.Emit(ctx, tenantID, "service_request", r.ID, "channel.rate_card_applied",
 			map[string]any{"partner_id": p.ID, "vertical": item.Vertical, "kind": card.Kind,
-				"value": card.Value, "adjustment_minor": adj, "currency": currency})
+				"value": card.Value, "adjustment_minor": adj, "currency": currency, "rule": card.RuleKey})
 	}
 	return out, delta
 }

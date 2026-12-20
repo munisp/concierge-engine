@@ -356,7 +356,7 @@ type PartnerStore interface {
 type RateCardStore interface {
 	Upsert(ctx context.Context, c *model.RateCard) error
 	ListForPartner(ctx context.Context, tenantID, partnerID string) ([]model.RateCard, error)
-	Delete(ctx context.Context, tenantID, partnerID, vertical string) error // missing → ErrNotFound
+	Delete(ctx context.Context, tenantID, partnerID, vertical, rule string) error // missing → ErrNotFound
 }
 
 // FolioStore (Phase 66): bill-to-desk folios — one per

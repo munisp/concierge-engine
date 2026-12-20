@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
-import { api } from "../api";
+import { api, askChangeReason } from "../api";
 import { fmtDateTime } from "../time";
 import ExportCSV from "../components/ExportCSV";
 
@@ -264,13 +264,15 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
 
   async function add() {
     onError("");
+    const reason = askChangeReason("this partner's prices");
+    if (reason === null) return;
     try {
       await api.put(`/v1/partners/${partnerID}/rate-cards`, {
         vertical: vertical.trim(), kind, value: Number(value),
         currency: kind === "fixed_total" ? currency : undefined,
         vehicle_class: vehicleClass.trim(), days: days.join(","), time_from: timeFrom, time_to: timeTo,
         valid_from: validFrom, valid_to: validTo,
-      });
+      }, reason || undefined);
       setVertical(""); setValue(""); setVehicleClass(""); setDays([]); setTimeFrom(""); setTimeTo("");
       setValidFrom(""); setValidTo("");
       await load(partnerID);
@@ -278,8 +280,10 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
   }
 
   async function remove(c: RateCard) {
+    const reason = askChangeReason("this partner's prices");
+    if (reason === null) return;
     try {
-      await api.del(`/v1/partners/${partnerID}/rate-cards/${encodeURIComponent(c.vertical)}?rule=${encodeURIComponent(c.rule_key)}`);
+      await api.del(`/v1/partners/${partnerID}/rate-cards/${encodeURIComponent(c.vertical)}?rule=${encodeURIComponent(c.rule_key)}`, reason || undefined);
       await load(partnerID);
     } catch (e) { onError(String(e)); }
   }

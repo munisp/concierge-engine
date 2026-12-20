@@ -223,6 +223,9 @@ type PricingRules struct {
 	// Cancellation (DDPortugal BKG-08, 2026-12-21): the business's own cancellation and no-show policy.
 	// Unset = no fee is ever charged.
 	Cancellation *CancellationPolicy `json:"cancellation,omitempty"`
+	// RequireChangeReason (DDPortugal FIN-09): staff must give a reason to change a price (catalog prices,
+	// partner rate cards, these pricing rules) or to refund. Reasons are recorded whenever given.
+	RequireChangeReason bool `json:"require_change_reason,omitempty"`
 }
 
 // CancellationPolicy: cancelling a confirmed booking up to FreeHours before the first pickup costs nothing;

@@ -221,6 +221,10 @@ func (h *handlers) updateCatalogService(w http.ResponseWriter, r *http.Request) 
 		httpx.WriteError(w, err)
 		return
 	}
+	before := struct {
+		Currency                            string
+		BaseMinor, PerKMMinor, PerHourMinor int64
+	}{svc.Currency, svc.BaseMinor, svc.PerKMMinor, svc.PerHourMinor}
 	// Scalar fields: reject explicit empties/negatives on the keys the
 	// create path requires, so an update cannot push the record into a
 	// state Add would refuse.
@@ -286,9 +290,25 @@ func (h *handlers) updateCatalogService(w http.ResponseWriter, r *http.Request) 
 		}
 		svc.ImageID = *body.ImageID
 	}
+	// DDPortugal FIN-09: a price change needs a reason when the business requires one.
+	type prices struct {
+		Currency                            string
+		BaseMinor, PerKMMinor, PerHourMinor int64
+	}
+	after := prices{svc.Currency, svc.BaseMinor, svc.PerKMMinor, svc.PerHourMinor}
+	reason, priceChanged := "", after != before
+	if priceChanged {
+		var ok bool
+		if reason, ok = h.checkReason(w, r); !ok {
+			return
+		}
+	}
 	if err := h.svc.Store.Catalog().Update(r.Context(), svc); err != nil {
 		httpx.WriteError(w, err)
 		return
+	}
+	if priceChanged {
+		h.logPrice(r, "catalog_price", "catalog_service", svc.ID, reason, before, after)
 	}
 	httpx.WriteJSON(w, http.StatusOK, svc)
 }

@@ -16,11 +16,13 @@ export function setTenantId(id: string, force = false): void {
   localStorage.setItem(TENANT_KEY, id);
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, reason?: string): Promise<T> {
   const resp = await fetch(path, {
     method,
     headers: {
       ...(await authHeaders()),
+      // DDPortugal FIN-09: why a price changed (URL-encoded so accents survive the header).
+      ...(reason ? { "X-Change-Reason": encodeURIComponent(reason) } : {}),
       "Content-Type": "application/json",
       // Used only for in-cluster calls and the platform-admin role; a signed-in
       // business user's business always comes from their token.
@@ -48,6 +50,12 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return resp;
 }
 
+/** DDPortugal FIN-09: ask staff why a price is changing. null = they cancelled. */
+export function askChangeReason(what: string): string | null {
+  const r = window.prompt(`Reason for changing ${what} (kept in the price-change log):`, "");
+  return r === null ? null : r.trim();
+}
+
 /** Opens a binary API response (zip, PNG, PDF) as a download or in a new tab. */
 export async function openApiFile(path: string, downloadName?: string): Promise<void> {
   const resp = await apiFetch(path);
@@ -63,9 +71,9 @@ export async function openApiFile(path: string, downloadName?: string): Promise<
 export const api = {
   get: <T>(path: string) => call<T>("GET", path),
   post: <T>(path: string, body?: unknown) => call<T>("POST", path, body ?? {}),
-  put: <T>(path: string, body: unknown) => call<T>("PUT", path, body),
+  put: <T>(path: string, body: unknown, reason?: string) => call<T>("PUT", path, body, reason),
   patch: <T>(path: string, body: unknown) => call<T>("PATCH", path, body),
-  del: (path: string) => call<void>("DELETE", path),
+  del: (path: string, reason?: string) => call<void>("DELETE", path, undefined, reason),
 };
 
 /** What dispatchStream returns: the part of EventSource the console uses. */

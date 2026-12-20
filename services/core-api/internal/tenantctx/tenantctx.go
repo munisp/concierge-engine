@@ -33,6 +33,21 @@ func FromContext(ctx context.Context) string {
 	return v
 }
 
+type ctxActorKey struct{}
+
+// WithActor / Actor (DDPortugal FIN-09): who is acting — the signed-in user's e-mail (else their id), or
+// "api-key". Recorded on price changes.
+func WithActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, ctxActorKey{}, actor)
+}
+
+func Actor(ctx context.Context) string {
+	if v, _ := ctx.Value(ctxActorKey{}).(string); v != "" {
+		return v
+	}
+	return "system"
+}
+
 func WithTenant(ctx context.Context, tenantID string) context.Context {
 	return context.WithValue(ctx, ctxKey{}, tenantID)
 }
@@ -261,6 +276,11 @@ func Middleware(next http.Handler) http.Handler {
 					}
 					ctx := WithTenant(r.Context(), tenant)
 					ctx = context.WithValue(ctx, ctxScopesKey{}, scopes)
+					if claims.Email != "" {
+						ctx = WithActor(ctx, claims.Email)
+					} else {
+						ctx = WithActor(ctx, claims.Subject)
+					}
 					ctx = rbac.WithRole(ctx, claims.PrimaryRole())
 					next.ServeHTTP(w, r.WithContext(ctx))
 					return
@@ -294,6 +314,7 @@ func Middleware(next http.Handler) http.Handler {
 						return
 					}
 					ctx := context.WithValue(WithTenant(r.Context(), tid), ctxScopesKey{}, scopes)
+					ctx = WithActor(ctx, "api-key")
 					ctx = context.WithValue(ctx, ctxPartnerKey{}, partnerID)
 					next.ServeHTTP(w, r.WithContext(ctx))
 					return

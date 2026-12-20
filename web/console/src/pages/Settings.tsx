@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, getTenantId } from "../api";
+import { api, askChangeReason, getTenantId } from "../api";
 import type { Tenant } from "../types";
 import { fmtDateTime, setBusinessZone } from "../time";
 import ExportCSV from "../components/ExportCSV";
@@ -188,6 +188,40 @@ function BusinessBasics({ tenant }: { tenant: Tenant }) {
   );
 }
 
+// Price-change log (DDPortugal FIN-09): who changed which price, from what to what, and why.
+type PriceChange = { actor: string; action: string; resource: string; resource_id: string; at: string;
+  detail?: { reason?: string; before?: unknown; after?: unknown } };
+const CHANGE_WORDS: Record<string, string> = { "price.catalog_price": "Service price", "price.rate_card": "Partner rate card",
+  "price.rate_card_removed": "Partner rate card removed", "price.pricing_rules": "Pricing rules", "price.refund": "Refund" };
+
+function PriceChangeLog() {
+  const [rows, setRows] = useState<PriceChange[]>([]);
+  useEffect(() => { void api.get<PriceChange[]>("/v1/price-changes").then(setRows).catch(() => setRows([])); }, []);
+  const short = (v: unknown) => (v === undefined || v === null ? "—" : JSON.stringify(v).slice(0, 120));
+  return (
+    <div className="card">
+      <h2>Price-change log</h2>
+      {rows.length === 0 ? <p className="muted">No price changes yet.</p> : (
+        <table>
+          <thead><tr><th>When</th><th>Who</th><th>What</th><th>Before</th><th>After</th><th>Reason</th></tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td>{fmtDateTime(r.at)}</td>
+                <td>{r.actor}</td>
+                <td>{CHANGE_WORDS[r.action] ?? r.action}</td>
+                <td><code>{short(r.detail?.before)}</code></td>
+                <td><code>{short(r.detail?.after)}</code></td>
+                <td>{r.detail?.reason || <span className="muted">none given</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 // Cancellation and no-show fees (DDPortugal BKG-08, 2026-12-21). Nothing is charged until a policy is set.
 type Charge = { booking_id: string; kind: string; fee_minor: number; booking_minor: number; currency: string;
   hours_to_pickup: number; billed_to: string; created_at: string };
@@ -201,6 +235,7 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
   const [latePct, setLatePct] = useState(String(p?.late_fee_pct ?? 50));
   const [noShowPct, setNoShowPct] = useState(String(p?.no_show_fee_pct ?? 100));
   const [charges, setCharges] = useState<Charge[]>([]);
+  const [needReason, setNeedReason] = useState(tenant.pricing_rules?.require_change_reason ?? false);
   useEffect(() => { void api.get<Charge[]>("/v1/cancellations").then(setCharges).catch(() => setCharges([])); }, []);
   const money = (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}`;
   return (
@@ -221,11 +256,18 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
         </div>
       )}
       <p />
-      <SaveButton onSave={() => save({
-        pricing_rules: { ...tenant.pricing_rules, cancellation: on ? {
-          free_hours: Number(freeHours || 0), late_fee_pct: Number(latePct || 0), no_show_fee_pct: Number(noShowPct || 0),
-        } : undefined },
-      })} />
+      <label><input type="checkbox" checked={needReason} onChange={(e) => setNeedReason(e.target.checked)} /> Staff must give a reason for every price change and refund</label>
+      <p />
+      <SaveButton onSave={async () => {
+        const reason = askChangeReason("the pricing rules");
+        if (reason === null) return "not saved";
+        await api.put("/v1/tenant", {
+          pricing_rules: { ...tenant.pricing_rules, require_change_reason: needReason, cancellation: on ? {
+            free_hours: Number(freeHours || 0), late_fee_pct: Number(latePct || 0), no_show_fee_pct: Number(noShowPct || 0),
+          } : undefined },
+        }, reason || undefined);
+        return "saved";
+      }} />
       <h3>Recent charges <ExportCSV list="cancellations" label="CSV" /></h3>
       {charges.length === 0 ? <p className="muted">None yet.</p> : (
         <table>
@@ -353,6 +395,7 @@ export default function Settings() {
 
       <BusinessBasics tenant={tenant} />
       <CancellationCard tenant={tenant} />
+      <PriceChangeLog />
 
       <div className="card">
         <h2>Operator roster</h2>

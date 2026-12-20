@@ -36,7 +36,8 @@ export interface Tenant {
   };
   outreach_config?: { marketing_cap_7d?: number };
   operator_config?: { alert_phones?: string[] };
-  dispatch_config?: { turnaround_minutes?: number; default_duration_minutes?: number; tracking_link_hours?: number; ack_within_minutes?: number };
+  dispatch_config?: { turnaround_minutes?: number; default_duration_minutes?: number; tracking_link_hours?: number; ack_within_minutes?: number;
+    duplicate_window_minutes?: number; duplicate_check_off?: boolean };
   lifecycle_config?: { disabled?: boolean; post_trip_hours?: number; win_back_days?: number; lead_nudge_days?: number };
   retention_config?: { disabled?: boolean; geo_stamps_days?: number; message_bodies_days?: number; attribution_days?: number };
   time_zone?: string;
@@ -63,6 +64,7 @@ export interface ServiceItem {
 
 export interface ServiceRequest {
   id: string;
+  possible_duplicate_of?: string[]; // DDPortugal CHN-04
   tenant_id: string;
   client_id: string;
   state: string;

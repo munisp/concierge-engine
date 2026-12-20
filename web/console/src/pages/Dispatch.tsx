@@ -82,6 +82,51 @@ const ORIGIN_LABEL: Record<string, string> = {
   website: "Website", partner: "Partner", staff: "Staff", chat: "Chat",
 };
 
+// DDPortugal CHN-04: the same guest booked twice for about the same time. Staff decide; nothing is blocked.
+type DupPair = { client_id: string; request_a: string; request_b: string; state_a: string; state_b: string;
+  pickup_at: number; pickup_address: string; source_a: string; source_b: string };
+
+function PossibleDuplicates({ onError }: { onError: (m: string) => void }) {
+  const [rows, setRows] = useState<DupPair[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const load = () => void api.get<DupPair[]>("/v1/requests/duplicates").then(setRows).catch(() => setRows([]));
+  useEffect(load, []);
+  async function cancel(id: string) {
+    try {
+      await api.post(`/v1/requests/${id}/transition`, { to: "CANCELLED" });
+      load();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const shown = rows.filter((r) => !dismissed.includes(r.request_a + r.request_b));
+  if (shown.length === 0) return null;
+  const words = (state: string, source: string) => `${state.toLowerCase().replace(/_/g, " ")}, ${source || "direct"}`;
+  return (
+    <div className="card desk">
+      <h2>Possible double bookings ({shown.length})</h2>
+      <p className="muted">The same guest has two bookings for about the same time and place. Cancel one if it is a mistake.</p>
+      <table>
+        <thead><tr><th>Pick-up</th><th>Where</th><th>First booking</th><th>Second booking</th><th></th></tr></thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr key={r.request_a + r.request_b}>
+              <td>{r.pickup_at ? fmtDateTime(r.pickup_at) : "—"}</td>
+              <td>{r.pickup_address}</td>
+              <td>{r.request_a.slice(0, 8)} ({words(r.state_a, r.source_a)})</td>
+              <td>{r.request_b.slice(0, 8)} ({words(r.state_b, r.source_b)})</td>
+              <td className="row" style={{ gap: 6 }}>
+                <button className="secondary" onClick={() => void cancel(r.request_b)}>Cancel the second</button>
+                <button className="secondary" onClick={() => setDismissed([...dismissed, r.request_a + r.request_b])}>Both are real</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 // DDPortugal DSP-07: jobs the business's own chauffeurs have not confirmed yet, overdue first.
 type Awaiting = { assignment_id: string; booking_id: string; crew_member_id: string; assigned_at: string;
   start_at?: string; minutes_waiting: number; overdue: boolean };
@@ -496,6 +541,7 @@ export default function Dispatch() {
       {error && <p className="error">{error}</p>}
       <OpenRequests onPaid={() => void refresh()} onError={setError} />
       <AwaitingChauffeur crewName={crewName} />
+      <PossibleDuplicates onError={setError} />
       <div className="card desk">
         <h2>Bookings to dispatch ({waiting.length})</h2>
         {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}

@@ -79,6 +79,10 @@ type DispatchConfig struct {
 	// AckWithinMinutes (DDPortugal DSP-07): an in-house chauffeur should confirm a job within this many
 	// minutes of being given it; later, the dispatch board flags it. 0 = 30 minutes.
 	AckWithinMinutes int `json:"ack_within_minutes,omitempty"`
+	// Duplicate warning (DDPortugal CHN-04): two live requests of one client with pick-ups this many minutes
+	// apart or less are flagged (never blocked). 0 = 120 minutes; DuplicateCheckOff switches the warning off.
+	DuplicateWindowMinutes int  `json:"duplicate_window_minutes,omitempty"`
+	DuplicateCheckOff      bool `json:"duplicate_check_off,omitempty"`
 }
 
 // LifecycleConfig is the tenant's always-on client-engagement posture
@@ -613,6 +617,9 @@ type ServiceRequest struct {
 	IdempotencyKey  string    `json:"-"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
+	// PossibleDuplicateOf (DDPortugal CHN-04): worked out when the request is created, not stored — the
+	// client's other live requests with a pick-up close to this one's.
+	PossibleDuplicateOf []string `json:"possible_duplicate_of,omitempty"`
 }
 
 type QuoteLine struct {

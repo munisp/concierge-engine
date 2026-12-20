@@ -73,6 +73,7 @@ export default function Capture() {
   const [intentPsp, setIntentPsp] = useState("");
   const [paidBooking, setPaidBooking] = useState("");
   const [error, setError] = useState("");
+  const [dupWarn, setDupWarn] = useState("");
   const [busy, setBusy] = useState(false);
   // Phase 20: promo redemption + reward credit visibility.
   const [clientId, setClientId] = useState("");
@@ -125,6 +126,9 @@ export default function Capture() {
           vehicle_class: vehicleClass,
         }],
       });
+      setDupWarn(sr.possible_duplicate_of?.length
+        ? `This guest already has ${sr.possible_duplicate_of.length === 1 ? "a booking" : `${sr.possible_duplicate_of.length} bookings`} for about the same time and place. Check it is not a double booking (see the dispatch board).`
+        : "");
       const resp = await apiFetch(`/v1/requests/${sr.id}/quote`, { method: "POST" });
       if (resp.status === 202) {
         setError("This itinerary needs a human quote — a concierge will reply within the hour.");
@@ -254,6 +258,7 @@ export default function Capture() {
           Get instant quote
         </button>
         {error && <p className="error">{error}</p>}
+        {dupWarn && <p className="error" role="status">{dupWarn}</p>}
       </div>
 
       {quote && (

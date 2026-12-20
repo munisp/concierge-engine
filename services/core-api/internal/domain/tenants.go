@@ -89,6 +89,9 @@ func (svc *TenantService) UpdateConfig(ctx context.Context, t *model.Tenant) (*m
 	if m := t.DispatchConfig.AckWithinMinutes; m < 0 || m > 24*60 {
 		return nil, httpx.ErrValidation // DDPortugal DSP-07
 	}
+	if m := t.DispatchConfig.DuplicateWindowMinutes; m < 0 || m > 7*24*60 {
+		return nil, httpx.ErrValidation // DDPortugal CHN-04
+	}
 	if err := svc.s.Store.Tenants().UpdateConfig(ctx, t); err != nil {
 		return nil, err
 	}

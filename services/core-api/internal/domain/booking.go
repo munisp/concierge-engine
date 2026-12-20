@@ -79,6 +79,7 @@ func (svc *BookingService) CreateRequest(ctx context.Context, r *model.ServiceRe
 	}
 	svc.s.Events.Emit(ctx, r.TenantID, "service_request", r.ID, "request.created",
 		map[string]any{"state": string(r.State), "items": len(r.Items)})
+	svc.flagDuplicates(ctx, r) // DDPortugal CHN-04: warn, never block
 	// Phase 14: inherit first-touch channel/campaign so the funnel attributes
 	// demand to the acquisition source, not just the conversation.
 	svc.s.TrackInherited(ctx, &model.AttributionEvent{

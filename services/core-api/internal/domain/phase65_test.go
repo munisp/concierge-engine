@@ -246,7 +246,7 @@ func TestRateCardConditions(t *testing.T) {
 		}
 	}
 	v := "CHAUFFEUR_POINT_TO_POINT"
-	set(model.RateCard{Vertical: v, Kind: model.RateCardPctDiscount, Value: 10})                            // base
+	set(model.RateCard{Vertical: v, Kind: model.RateCardPctDiscount, Value: 10})                           // base
 	set(model.RateCard{Vertical: v, Kind: model.RateCardPctDiscount, Value: 20, Days: wd, ValidFrom: day}) // more specific
 	set(model.RateCard{Vertical: v, Kind: model.RateCardPctDiscount, Value: 30, ValidTo: "2020-01-31"})    // ended
 	cards, _ := s.RateCards.List(ctx, tenantID, hotel.ID)

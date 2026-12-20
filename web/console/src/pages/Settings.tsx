@@ -255,6 +255,8 @@ export default function Settings() {
   const [duration, setDuration] = useState(120);
   const [trackHours, setTrackHours] = useState(48);
   const [ackMins, setAckMins] = useState(30);
+  const [dupMins, setDupMins] = useState(120);
+  const [dupOff, setDupOff] = useState(false);
   const [taxEngine, setTaxEngine] = useState("");
   const [taxCountry, setTaxCountry] = useState("");
   const [vatBP, setVatBP] = useState(0);
@@ -300,6 +302,8 @@ export default function Settings() {
     setTurnaround(tenant.dispatch_config?.turnaround_minutes ?? 30);
     setTrackHours(tenant.dispatch_config?.tracking_link_hours || 48);
     setAckMins(tenant.dispatch_config?.ack_within_minutes || 30);
+    setDupMins(tenant.dispatch_config?.duplicate_window_minutes || 120);
+    setDupOff(tenant.dispatch_config?.duplicate_check_off ?? false);
     setDuration(tenant.dispatch_config?.default_duration_minutes ?? 120);
     setTaxEngine(tenant.tax_config?.engine ?? "");
     setTaxCountry(tenant.tax_config?.country ?? "");
@@ -384,9 +388,14 @@ export default function Settings() {
         <label>Own chauffeurs should confirm a job within (minutes)</label>
         <input type="number" min={1} max={1440} value={ackMins} aria-label="Confirm within minutes"
           onChange={(e) => setAckMins(Number(e.target.value))} />
+        <label>Warn about a possible double booking when one guest's pick-ups are within (minutes)</label>
+        <input type="number" min={1} max={10080} value={dupMins} aria-label="Double booking window minutes"
+          onChange={(e) => setDupMins(Number(e.target.value))} />
+        <label><input type="checkbox" checked={dupOff} onChange={(e) => setDupOff(e.target.checked)} /> No double-booking warnings</label>
         <p />
         <SaveButton onSave={() => save({
-          dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration, tracking_link_hours: trackHours, ack_within_minutes: ackMins },
+          dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration, tracking_link_hours: trackHours, ack_within_minutes: ackMins,
+            duplicate_window_minutes: dupMins, duplicate_check_off: dupOff },
         })} />
       </div>
 

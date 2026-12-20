@@ -351,6 +351,13 @@ type PartnerStore interface {
 	Update(ctx context.Context, p *model.Partner) error
 }
 
+// CancellationStore (DDPortugal BKG-08): one charge per booking; Create refuses a second (ErrConflict).
+type CancellationStore interface {
+	Create(ctx context.Context, c *model.CancellationCharge) error
+	Get(ctx context.Context, tenantID, bookingID string) (*model.CancellationCharge, error)
+	List(ctx context.Context, tenantID string) ([]model.CancellationCharge, error)
+}
+
 // RateCardStore (Phase 65): negotiated per-partner, per-vertical pricing.
 // Keyed by (tenant, partner, vertical) — upsert is the write path.
 type RateCardStore interface {
@@ -640,6 +647,7 @@ type Store interface {
 	Itineraries() ItineraryStore
 	ChauffeurLinks() ChauffeurLinkStore
 	RateCards() RateCardStore
+	Cancellations() CancellationStore
 	Folios() FolioStore
 	// DeviceStore (Gap 4): push token registry.
 	Devices() DeviceStore

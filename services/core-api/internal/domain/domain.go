@@ -100,6 +100,7 @@ type Services struct {
 	Journeys      *JourneyService
 	Channels      *ChannelService
 	RateCards     *RateCardService
+	Cancellations *CancellationService
 	Folios        *FolioService
 	// PayoutCallbackSecret authenticates adapter payout callbacks (Phase 48).
 	PayoutCallbackSecret string
@@ -202,6 +203,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Journeys = &JourneyService{s: s}
 	s.Channels = &ChannelService{s: s}
 	s.RateCards = &RateCardService{s: s}
+	s.Cancellations = &CancellationService{s: s}
 	s.Folios = &FolioService{s: s}
 	// Gap 2: search — nil when unconfigured.
 	if deps.OpenSearchURL != "" {

@@ -134,6 +134,9 @@ func (svc *BookingService) Transition(ctx context.Context, tenantID, id string, 
 	}
 	svc.s.Events.Emit(ctx, tenantID, "service_request", r.ID, "request.state_changed",
 		map[string]any{"from": string(from), "to": string(to)})
+	if to == model.StateCancelled && from == model.StateConfirmed {
+		svc.s.Cancellations.Record(ctx, tenantID, r.ID, false) // DDPortugal BKG-08
+	}
 	return r, nil
 }
 

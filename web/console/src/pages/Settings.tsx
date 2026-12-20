@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, getTenantId } from "../api";
 import type { Tenant } from "../types";
-import { setBusinessZone } from "../time";
+import { fmtDateTime, setBusinessZone } from "../time";
 
 // Tenant settings (Phase 24): every config object that was API-only now has
 // an editor. Each card PUTs ONLY its own object — the API applies patches
@@ -187,6 +187,67 @@ function BusinessBasics({ tenant }: { tenant: Tenant }) {
   );
 }
 
+// Cancellation and no-show fees (DDPortugal BKG-08, 2026-12-21). Nothing is charged until a policy is set.
+type Charge = { booking_id: string; kind: string; fee_minor: number; booking_minor: number; currency: string;
+  hours_to_pickup: number; billed_to: string; created_at: string };
+const KIND_WORDS: Record<string, string> = { late_cancellation: "Late cancellation", free_cancellation: "Free cancellation", no_show: "No-show" };
+const BILLED_WORDS: Record<string, string> = { partner_statement: "On the partner's statement", card: "Keep from card payment; refund the rest", none: "Nothing to charge" };
+
+function CancellationCard({ tenant }: { tenant: Tenant }) {
+  const p = tenant.pricing_rules?.cancellation;
+  const [on, setOn] = useState(!!p);
+  const [freeHours, setFreeHours] = useState(String(p?.free_hours ?? 24));
+  const [latePct, setLatePct] = useState(String(p?.late_fee_pct ?? 50));
+  const [noShowPct, setNoShowPct] = useState(String(p?.no_show_fee_pct ?? 100));
+  const [charges, setCharges] = useState<Charge[]>([]);
+  useEffect(() => { void api.get<Charge[]>("/v1/cancellations").then(setCharges).catch(() => setCharges([])); }, []);
+  const money = (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}`;
+  return (
+    <div className="card">
+      <h2>Cancellation and no-show fees</h2>
+      <p className="muted">
+        A confirmed booking cancelled before the free window ends costs nothing. Cancelled later, it costs the late
+        fee; a passenger who does not show costs the no-show fee. Fees are a share of the booking total. Hotel and
+        agency bookings on the partner's statement are changed to the fee; for card payments the fee is shown so
+        you can refund the rest.
+      </p>
+      <label><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> Charge cancellation fees</label>
+      {on && (
+        <div className="row">
+          <label>Free until (hours before pickup)<input aria-label="Free hours" type="number" min={0} max={720} value={freeHours} onChange={(e) => setFreeHours(e.target.value)} /></label>
+          <label>Late fee %<input aria-label="Late fee percent" type="number" min={0} max={100} value={latePct} onChange={(e) => setLatePct(e.target.value)} /></label>
+          <label>No-show fee %<input aria-label="No-show fee percent" type="number" min={0} max={100} value={noShowPct} onChange={(e) => setNoShowPct(e.target.value)} /></label>
+        </div>
+      )}
+      <p />
+      <SaveButton onSave={() => save({
+        pricing_rules: { ...tenant.pricing_rules, cancellation: on ? {
+          free_hours: Number(freeHours || 0), late_fee_pct: Number(latePct || 0), no_show_fee_pct: Number(noShowPct || 0),
+        } : undefined },
+      })} />
+      <h3>Recent charges</h3>
+      {charges.length === 0 ? <p className="muted">None yet.</p> : (
+        <table>
+          <thead><tr><th>When</th><th>Booking</th><th>Type</th><th>Hours to pickup</th><th>Booking total</th><th>Fee</th><th>Billed</th></tr></thead>
+          <tbody>
+            {charges.map((c) => (
+              <tr key={c.booking_id}>
+                <td>{fmtDateTime(c.created_at)}</td>
+                <td>{c.booking_id.slice(0, 8)}</td>
+                <td>{KIND_WORDS[c.kind] ?? c.kind}</td>
+                <td>{c.hours_to_pickup}</td>
+                <td>{money(c.booking_minor, c.currency)}</td>
+                <td>{money(c.fee_minor, c.currency)}</td>
+                <td>{BILLED_WORDS[c.billed_to] ?? c.billed_to}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 export default function Settings() {
   const { tenant, error } = useTenant();
   const [alertPhones, setAlertPhones] = useState("");
@@ -282,6 +343,7 @@ export default function Settings() {
       <h1>Settings — {tenant.name}</h1>
 
       <BusinessBasics tenant={tenant} />
+      <CancellationCard tenant={tenant} />
 
       <div className="card">
         <h2>Operator roster</h2>

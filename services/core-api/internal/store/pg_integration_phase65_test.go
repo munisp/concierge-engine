@@ -63,18 +63,43 @@ func TestPGRateCards65(t *testing.T) {
 	if got, err := s.RateCards().ListForPartner(ctx, other, hotel.ID); err != nil || len(got) != 0 {
 		t.Fatalf("cross-tenant list: %+v %v", got, err)
 	}
-	if err := s.RateCards().Delete(ctx, other, hotel.ID, "CHAUFFEUR_POINT_TO_POINT"); err != httpx.ErrNotFound {
+	if err := s.RateCards().Delete(ctx, other, hotel.ID, "CHAUFFEUR_POINT_TO_POINT", ""); err != httpx.ErrNotFound {
 		t.Fatalf("cross-tenant delete: %v", err)
 	}
 
 	// Delete: real then missing.
-	if err := s.RateCards().Delete(ctx, tenant, hotel.ID, "CHAUFFEUR_POINT_TO_POINT"); err != nil {
+	if err := s.RateCards().Delete(ctx, tenant, hotel.ID, "CHAUFFEUR_POINT_TO_POINT", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RateCards().Delete(ctx, tenant, hotel.ID, "CHAUFFEUR_POINT_TO_POINT"); err != httpx.ErrNotFound {
+	if err := s.RateCards().Delete(ctx, tenant, hotel.ID, "CHAUFFEUR_POINT_TO_POINT", ""); err != httpx.ErrNotFound {
 		t.Fatalf("delete missing: %v", err)
 	}
 	if got, _ := s.RateCards().ListForPartner(ctx, tenant, hotel.ID); len(got) != 1 {
 		t.Fatalf("after delete: %+v", got)
+	}
+}
+
+// DDPortugal BKG-08: cancellation charges — one per booking, RLS per tenant.
+func TestPGCancellations(t *testing.T) {
+	s := pgTestStore(t)
+	ctx := context.Background()
+	tid := pgTenant(t, s, "pg-cx-a")
+	c := &model.CancellationCharge{TenantID: tid, BookingID: "6f1c2a40-0000-4000-8000-000000000001",
+		RequestID: "6f1c2a40-0000-4000-8000-000000000002", Kind: model.CancelKindLate, BookingMinor: 9000,
+		FeePct: 50, FeeMinor: 4500, Currency: "EUR", HoursToPickup: 3.5, Policy: "p", BilledTo: "card",
+		CreatedAt: time.Now().UTC()}
+	if err := s.Cancellations().Create(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Cancellations().Create(ctx, c); err != httpx.ErrConflict {
+		t.Fatalf("second charge: %v", err)
+	}
+	got, err := s.Cancellations().Get(ctx, tid, c.BookingID)
+	if err != nil || got.FeeMinor != 4500 || got.Kind != model.CancelKindLate {
+		t.Fatalf("get: %+v %v", got, err)
+	}
+	other := pgTenant(t, s, "pg-cx-b")
+	if l, _ := s.Cancellations().List(ctx, other); len(l) != 0 {
+		t.Fatalf("cross-tenant: %+v", l)
 	}
 }

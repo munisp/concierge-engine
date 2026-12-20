@@ -4,7 +4,8 @@ export interface Tenant {
   name: string;
   archetype: string;
   autonomy_dial: number;
-  pricing_rules: { currency: string; deposit_pct: number; platform_fee_pct: number };
+  pricing_rules: { currency: string; deposit_pct: number; platform_fee_pct: number;
+    cancellation?: { free_hours: number; late_fee_pct: number; no_show_fee_pct: number } };
   sla_config?: { quote_sla_seconds: number; case_sla_hours?: Record<string, number> };
   tax_config?: { engine?: string; country?: string; vat_rate_bp?: number; prices_include_tax?: boolean };
   payment_config?: { disable_stripe?: boolean; disable_paystack?: boolean };

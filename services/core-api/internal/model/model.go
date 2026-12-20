@@ -210,6 +210,17 @@ type PricingRules struct {
 	// folios — days after issue before the statement is overdue and the
 	// dunning cadence starts. 0 = platform default (14).
 	FolioTermsDays int `json:"folio_terms_days,omitempty"`
+	// Cancellation (DDPortugal BKG-08, 2026-12-21): the business's own cancellation and no-show policy.
+	// Unset = no fee is ever charged.
+	Cancellation *CancellationPolicy `json:"cancellation,omitempty"`
+}
+
+// CancellationPolicy: cancelling a confirmed booking up to FreeHours before the first pickup costs nothing;
+// later it costs LateFeePct of the booking total. A passenger who does not show costs NoShowFeePct.
+type CancellationPolicy struct {
+	FreeHours    int `json:"free_hours"`
+	LateFeePct   int `json:"late_fee_pct"`    // 0–100
+	NoShowFeePct int `json:"no_show_fee_pct"` // 0–100
 }
 
 // FolioTerms resolves the tenant's bill-to-desk payment terms in days

@@ -368,6 +368,11 @@ func (svc *DispatchService) UpdateStatus(ctx context.Context, tenantID, assignme
 	})
 	// Phase 35 (O12): client journey notification — service lane, advisory.
 	svc.s.journeyNotify(ctx, tenantID, current, status)
+	if status == "NO_SHOW" { // DDPortugal BKG-08: the no-show fee, under the business's policy
+		if b, err := svc.s.Store.Bookings().Get(ctx, tenantID, current.BookingID); err == nil {
+			svc.s.Cancellations.Record(ctx, tenantID, b.RequestID, true)
+		}
+	}
 	return nil
 }
 

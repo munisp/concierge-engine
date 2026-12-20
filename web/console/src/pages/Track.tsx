@@ -13,6 +13,8 @@ type TrackPosition = { lat: number; lng: number; kind: string; at: string };
 
 type TrackView = {
   time_zone?: string;
+  expired?: boolean;
+  expires_at?: string;
   assignment_id: string;
   status: string;
   pickup_address: string;
@@ -161,7 +163,11 @@ export default function Track() {
       <h1>Track your journey</h1>
       {error && <p className="error">{error}</p>}
       {!view && !error && <p className="muted">Loading…</p>}
-      {view && (
+      {view?.expired && (
+        <div className="card"><h2>This tracking link has expired</h2>
+          <p className="muted">The trip is over, so its details are no longer shown here. Contact the business if you need anything about it.</p></div>
+      )}
+      {view && !view.expired && (
         <>
           <div className="card">
             <h2>{cancelled ? STEP_LABELS[view.status] : (STEP_LABELS[view.status] ?? view.status)}</h2>

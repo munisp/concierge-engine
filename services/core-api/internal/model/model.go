@@ -73,6 +73,9 @@ type Tenant struct {
 type DispatchConfig struct {
 	TurnaroundMinutes      int `json:"turnaround_minutes,omitempty"`
 	DefaultDurationMinutes int `json:"default_duration_minutes,omitempty"`
+	// TrackingLinkHours (DDPortugal TRK-04): how long the guest's tracking link stays open after the trip's
+	// window ends. 0 = 48 hours. Once the trip is over the car's position is never shown again.
+	TrackingLinkHours int `json:"tracking_link_hours,omitempty"`
 }
 
 // LifecycleConfig is the tenant's always-on client-engagement posture

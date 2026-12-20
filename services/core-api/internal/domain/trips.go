@@ -331,6 +331,33 @@ type TrackView struct {
 	EtaMinutes  *float64    `json:"eta_minutes,omitempty"`
 	// TimeZone: the business's zone; the page shows every time in it.
 	TimeZone string `json:"time_zone"`
+	// Expired (DDPortugal TRK-04): the link is past its open period — the page shows only that, no trip details.
+	Expired   bool      `json:"expired,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+}
+
+// DefaultTrackingLinkHours: how long a tracking link stays open after the trip window ends, unless the
+// business sets its own (dispatch_config.tracking_link_hours).
+const DefaultTrackingLinkHours = 48
+
+// trackingExpiry: when the link for this trip closes; zero when the trip has no window to count from.
+func (svc *TripService) trackingExpiry(ctx context.Context, tenantID string, a *model.Assignment) time.Time {
+	end := a.EndAt
+	if end.IsZero() {
+		end = a.StartAt
+	}
+	if end.IsZero() {
+		return time.Time{}
+	}
+	hours := DefaultTrackingLinkHours
+	if t, err := svc.s.Store.Tenants().Get(ctx, tenantID); err == nil && t.DispatchConfig.TrackingLinkHours > 0 {
+		hours = t.DispatchConfig.TrackingLinkHours
+	}
+	return end.Add(time.Duration(hours) * time.Hour)
+}
+
+func tripOver(status string) bool {
+	return status == "COMPLETED_TRIP" || status == "NO_SHOW" || status == "CANCELLED_TRIP"
 }
 
 type TrackPoint struct {
@@ -368,6 +395,12 @@ func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, er
 	view := &TrackView{
 		AssignmentID: a.ID, Status: a.Status, WindowStart: a.StartAt, WindowEnd: a.EndAt,
 		TimeZone: svc.s.ZoneName(ctx, tenantID),
+	}
+	if exp := svc.trackingExpiry(ctx, tenantID, a); !exp.IsZero() {
+		view.ExpiresAt = exp
+		if svc.s.Now().After(exp) {
+			return &TrackView{AssignmentID: a.ID, Status: a.Status, TimeZone: view.TimeZone, Expired: true, ExpiresAt: exp}, nil
+		}
 	}
 	// Join booking -> request -> first item for addresses/timing.
 	clientID := ""
@@ -421,7 +454,8 @@ func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, er
 		}
 	}
 	// Latest position, best-effort (nil until the first stamp).
-	if g, err := svc.s.Store.Dispatch().LatestGeoStamp(ctx, tenantID, a.ID); err == nil && g != nil {
+	// DDPortugal TRK-04: once the trip is over, the car's position is no longer shared.
+	if g, err := svc.s.Store.Dispatch().LatestGeoStamp(ctx, tenantID, a.ID); err == nil && g != nil && !tripOver(a.Status) {
 		view.Position = &TrackPosition{Lat: g.Lat, Lng: g.Lng, Kind: g.Kind, At: g.At}
 		coming := a.Status == "ASSIGNED" || a.Status == "EN_ROUTE_TO_PICKUP"
 		if coming && view.PickupPoint != nil {

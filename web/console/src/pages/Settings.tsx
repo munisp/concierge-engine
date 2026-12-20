@@ -253,6 +253,7 @@ export default function Settings() {
   const [alertPhones, setAlertPhones] = useState("");
   const [turnaround, setTurnaround] = useState(30);
   const [duration, setDuration] = useState(120);
+  const [trackHours, setTrackHours] = useState(48);
   const [taxEngine, setTaxEngine] = useState("");
   const [taxCountry, setTaxCountry] = useState("");
   const [vatBP, setVatBP] = useState(0);
@@ -296,6 +297,7 @@ export default function Settings() {
     if (!tenant || loaded) return;
     setAlertPhones((tenant.operator_config?.alert_phones ?? []).join(", "));
     setTurnaround(tenant.dispatch_config?.turnaround_minutes ?? 30);
+    setTrackHours(tenant.dispatch_config?.tracking_link_hours || 48);
     setDuration(tenant.dispatch_config?.default_duration_minutes ?? 120);
     setTaxEngine(tenant.tax_config?.engine ?? "");
     setTaxCountry(tenant.tax_config?.country ?? "");
@@ -374,9 +376,12 @@ export default function Settings() {
         <label>Default service duration (minutes)</label>
         <input type="number" value={duration}
           onChange={(e) => setDuration(Number(e.target.value))} />
+        <label>Guest tracking link stays open after the trip (hours)</label>
+        <input type="number" min={1} max={2160} value={trackHours} aria-label="Tracking link hours"
+          onChange={(e) => setTrackHours(Number(e.target.value))} />
         <p />
         <SaveButton onSave={() => save({
-          dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration },
+          dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration, tracking_link_hours: trackHours },
         })} />
       </div>
 

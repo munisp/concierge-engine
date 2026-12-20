@@ -46,6 +46,7 @@ type memory struct {
 	chauffLinks   map[string]*model.ChauffeurLink    // tenant/client/crew (Phase 62)
 	rateCards     map[string]*model.RateCard         // tenant/partner/vertical (Phase 65)
 	cancellations map[string]*model.CancellationCharge
+	tripAcks      map[string]*model.TripAck
 	folios        map[string]*model.Folio            // tenant/partner/period/currency (Phase 66)
 	spend         map[string]*model.CampaignSpend    // tenantID/id (Phase 40)
 	spendIdem     map[string]string                  // tenant/key → spend id
@@ -113,6 +114,7 @@ func NewMemory() Store {
 		chauffLinks:   map[string]*model.ChauffeurLink{},
 		rateCards:     map[string]*model.RateCard{},
 		cancellations: map[string]*model.CancellationCharge{},
+		tripAcks:      map[string]*model.TripAck{},
 		folios:        map[string]*model.Folio{},
 		spend:         map[string]*model.CampaignSpend{},
 		spendIdem:     map[string]string{},

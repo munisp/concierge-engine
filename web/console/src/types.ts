@@ -36,7 +36,7 @@ export interface Tenant {
   };
   outreach_config?: { marketing_cap_7d?: number };
   operator_config?: { alert_phones?: string[] };
-  dispatch_config?: { turnaround_minutes?: number; default_duration_minutes?: number; tracking_link_hours?: number };
+  dispatch_config?: { turnaround_minutes?: number; default_duration_minutes?: number; tracking_link_hours?: number; ack_within_minutes?: number };
   lifecycle_config?: { disabled?: boolean; post_trip_hours?: number; win_back_days?: number; lead_nudge_days?: number };
   retention_config?: { disabled?: boolean; geo_stamps_days?: number; message_bodies_days?: number; attribution_days?: number };
   time_zone?: string;

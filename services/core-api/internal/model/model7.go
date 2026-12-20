@@ -36,7 +36,7 @@ const (
 	MediaKindSoundscape = "soundscape"
 	// MediaKindSoundscapePhoto: the rider's photo behind a photo song (cover art), deleted with the audio.
 	MediaKindSoundscapePhoto = "soundscape_photo"
-	MediaKindMisc       = "misc"
+	MediaKindMisc            = "misc"
 )
 
 // MaxMediaBytes caps a single upload (decoded). 8 MB covers high-quality

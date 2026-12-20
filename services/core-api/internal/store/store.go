@@ -351,6 +351,13 @@ type PartnerStore interface {
 	Update(ctx context.Context, p *model.Partner) error
 }
 
+// TripAckStore (DDPortugal DSP-07): one confirmation per assignment; Create refuses a second (ErrConflict).
+type TripAckStore interface {
+	Create(ctx context.Context, a *model.TripAck) error
+	Get(ctx context.Context, tenantID, assignmentID string) (*model.TripAck, error)
+	List(ctx context.Context, tenantID string) ([]model.TripAck, error)
+}
+
 // CancellationStore (DDPortugal BKG-08): one charge per booking; Create refuses a second (ErrConflict).
 type CancellationStore interface {
 	Create(ctx context.Context, c *model.CancellationCharge) error
@@ -648,6 +655,7 @@ type Store interface {
 	ChauffeurLinks() ChauffeurLinkStore
 	RateCards() RateCardStore
 	Cancellations() CancellationStore
+	TripAcks() TripAckStore
 	Folios() FolioStore
 	// DeviceStore (Gap 4): push token registry.
 	Devices() DeviceStore

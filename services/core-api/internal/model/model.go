@@ -76,6 +76,9 @@ type DispatchConfig struct {
 	// TrackingLinkHours (DDPortugal TRK-04): how long the guest's tracking link stays open after the trip's
 	// window ends. 0 = 48 hours. Once the trip is over the car's position is never shown again.
 	TrackingLinkHours int `json:"tracking_link_hours,omitempty"`
+	// AckWithinMinutes (DDPortugal DSP-07): an in-house chauffeur should confirm a job within this many
+	// minutes of being given it; later, the dispatch board flags it. 0 = 30 minutes.
+	AckWithinMinutes int `json:"ack_within_minutes,omitempty"`
 }
 
 // LifecycleConfig is the tenant's always-on client-engagement posture

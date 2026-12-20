@@ -86,6 +86,9 @@ func (svc *TenantService) UpdateConfig(ctx context.Context, t *model.Tenant) (*m
 	if h := t.DispatchConfig.TrackingLinkHours; h < 0 || h > 24*90 {
 		return nil, httpx.ErrValidation // DDPortugal TRK-04
 	}
+	if m := t.DispatchConfig.AckWithinMinutes; m < 0 || m > 24*60 {
+		return nil, httpx.ErrValidation // DDPortugal DSP-07
+	}
 	if err := svc.s.Store.Tenants().UpdateConfig(ctx, t); err != nil {
 		return nil, err
 	}

@@ -82,6 +82,41 @@ const ORIGIN_LABEL: Record<string, string> = {
   website: "Website", partner: "Partner", staff: "Staff", chat: "Chat",
 };
 
+// DDPortugal DSP-07: jobs the business's own chauffeurs have not confirmed yet, overdue first.
+type Awaiting = { assignment_id: string; booking_id: string; crew_member_id: string; assigned_at: string;
+  start_at?: string; minutes_waiting: number; overdue: boolean };
+
+function AwaitingChauffeur({ crewName }: { crewName: (id?: string) => string }) {
+  const [rows, setRows] = useState<Awaiting[]>([]);
+  useEffect(() => {
+    const get = () => void api.get<Awaiting[]>("/v1/dispatch/unacknowledged").then(setRows).catch(() => setRows([]));
+    get();
+    const t = setInterval(get, 60_000);
+    return () => clearInterval(t);
+  }, []);
+  if (rows.length === 0) return null;
+  const late = rows.filter((r) => r.overdue).length;
+  return (
+    <div className="card desk">
+      <h2>Waiting for the chauffeur to confirm ({rows.length}{late ? `, ${late} late` : ""})</h2>
+      <table>
+        <thead><tr><th>Chauffeur</th><th>Booking</th><th>Starts</th><th>Given</th><th></th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.assignment_id}>
+              <td>{crewName(r.crew_member_id)}</td>
+              <td>{r.booking_id.slice(0, 8)}</td>
+              <td>{r.start_at ? fmtDateTime(r.start_at) : "—"}</td>
+              <td>{r.minutes_waiting} min ago</td>
+              <td>{r.overdue ? <span className="badge" style={{ background: "#c0392b", color: "#fff" }}>Late — call them</span> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: string) => void }) {
   const [rows, setRows] = useState<OpenRequest[] | null>(null);
   const [links, setLinks] = useState<Record<string, { id: string; url: string; psp: string }>>({});
@@ -460,6 +495,7 @@ export default function Dispatch() {
       <h1>Dispatch board</h1>
       {error && <p className="error">{error}</p>}
       <OpenRequests onPaid={() => void refresh()} onError={setError} />
+      <AwaitingChauffeur crewName={crewName} />
       <div className="card desk">
         <h2>Bookings to dispatch ({waiting.length})</h2>
         {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}

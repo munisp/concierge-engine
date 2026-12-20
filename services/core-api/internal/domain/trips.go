@@ -35,6 +35,8 @@ func NewTripService(s *Services, secret string) *TripService {
 // TripView is the privacy-minimized chauffeur view: no client PII beyond a
 // masked name, no pricing, no payment data.
 type TripView struct {
+	// Acknowledged (DDPortugal DSP-07): the chauffeur has confirmed the job.
+	Acknowledged bool     `json:"acknowledged"`
 	AssignmentID string   `json:"assignment_id"`
 	Status       string   `json:"status"`
 	AllowedNext  []string `json:"allowed_next"`
@@ -142,6 +144,9 @@ func (svc *TripService) View(ctx context.Context, token string) (*TripView, erro
 		AssignmentID: a.ID, Status: a.Status, AllowedNext: chauffeurNext(a.Status),
 		TimeZone: svc.s.ZoneName(ctx, tenantID),
 	}
+	if _, err := svc.s.Store.TripAcks().Get(ctx, tenantID, a.ID); err == nil || a.Status != "ASSIGNED" {
+		view.Acknowledged = true
+	}
 	// Join booking -> request -> first item for addresses/timing, client for
 	// the masked name. All best-effort: the trip renders even if a join fails.
 	if b, err := svc.s.Store.Bookings().Get(ctx, tenantID, a.BookingID); err == nil {
@@ -195,7 +200,13 @@ func (svc *TripService) Advance(ctx context.Context, token, status string) error
 	if err != nil {
 		return err
 	}
-	return svc.s.Dispatch.UpdateStatus(ctx, tenantID, assignmentID, status)
+	if err := svc.s.Dispatch.UpdateStatus(ctx, tenantID, assignmentID, status); err != nil {
+		return err
+	}
+	if status == "EN_ROUTE_TO_PICKUP" { // starting the trip confirms it (DDPortugal DSP-07)
+		_, _ = svc.s.Dispatch.acknowledge(ctx, tenantID, assignmentID, "trip_started")
+	}
+	return nil
 }
 
 // Stamp records a chauffeur geostamp via token.

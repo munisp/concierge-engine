@@ -254,6 +254,7 @@ export default function Settings() {
   const [turnaround, setTurnaround] = useState(30);
   const [duration, setDuration] = useState(120);
   const [trackHours, setTrackHours] = useState(48);
+  const [ackMins, setAckMins] = useState(30);
   const [taxEngine, setTaxEngine] = useState("");
   const [taxCountry, setTaxCountry] = useState("");
   const [vatBP, setVatBP] = useState(0);
@@ -298,6 +299,7 @@ export default function Settings() {
     setAlertPhones((tenant.operator_config?.alert_phones ?? []).join(", "));
     setTurnaround(tenant.dispatch_config?.turnaround_minutes ?? 30);
     setTrackHours(tenant.dispatch_config?.tracking_link_hours || 48);
+    setAckMins(tenant.dispatch_config?.ack_within_minutes || 30);
     setDuration(tenant.dispatch_config?.default_duration_minutes ?? 120);
     setTaxEngine(tenant.tax_config?.engine ?? "");
     setTaxCountry(tenant.tax_config?.country ?? "");
@@ -379,9 +381,12 @@ export default function Settings() {
         <label>Guest tracking link stays open after the trip (hours)</label>
         <input type="number" min={1} max={2160} value={trackHours} aria-label="Tracking link hours"
           onChange={(e) => setTrackHours(Number(e.target.value))} />
+        <label>Own chauffeurs should confirm a job within (minutes)</label>
+        <input type="number" min={1} max={1440} value={ackMins} aria-label="Confirm within minutes"
+          onChange={(e) => setAckMins(Number(e.target.value))} />
         <p />
         <SaveButton onSave={() => save({
-          dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration, tracking_link_hours: trackHours },
+          dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration, tracking_link_hours: trackHours, ack_within_minutes: ackMins },
         })} />
       </div>
 

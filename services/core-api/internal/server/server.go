@@ -183,6 +183,7 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerCancellations(mux)
 	h.registerTripAcks(mux)
 	h.registerDuplicates(mux)
+	h.registerExportCSV(mux)
 	h.registerPhase66(mux)
 	h.registerPhase67(mux)
 	h.registerPhase70(mux)

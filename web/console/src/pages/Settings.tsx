@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, getTenantId } from "../api";
 import type { Tenant } from "../types";
 import { fmtDateTime, setBusinessZone } from "../time";
+import ExportCSV from "../components/ExportCSV";
 
 // Tenant settings (Phase 24): every config object that was API-only now has
 // an editor. Each card PUTs ONLY its own object — the API applies patches
@@ -225,7 +226,7 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
           free_hours: Number(freeHours || 0), late_fee_pct: Number(latePct || 0), no_show_fee_pct: Number(noShowPct || 0),
         } : undefined },
       })} />
-      <h3>Recent charges</h3>
+      <h3>Recent charges <ExportCSV list="cancellations" label="CSV" /></h3>
       {charges.length === 0 ? <p className="muted">None yet.</p> : (
         <table>
           <thead><tr><th>When</th><th>Booking</th><th>Type</th><th>Hours to pickup</th><th>Booking total</th><th>Fee</th><th>Billed</th></tr></thead>

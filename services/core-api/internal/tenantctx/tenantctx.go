@@ -167,6 +167,8 @@ func ownerOnly(r *http.Request) bool {
 		return true
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/v1/clients/") && strings.HasSuffix(p, "/export"):
 		return true
+	case r.Method == http.MethodGet && strings.HasPrefix(p, "/v1/export/"): // DDPortugal CRM-05/NFR-11
+		return true
 	}
 	return false
 }

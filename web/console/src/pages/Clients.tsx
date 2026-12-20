@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { isOwner } from "../auth";
 import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
+import ExportCSV from "../components/ExportCSV";
 
 // Phase 15 CRM console: client search, profile enrichment, consent
 // management, the 360 view, and duplicate merge.
@@ -180,6 +181,7 @@ export default function Clients() {
   return (
     <div>
       <h1>Clients</h1>
+      <p><ExportCSV list="clients" label="Export all clients (CSV)" /></p>
       {err && <p className="error">{err}</p>}
       {msg && <p className="ok">{msg}</p>}
 

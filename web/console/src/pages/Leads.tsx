@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDate } from "../time";
+import ExportCSV from "../components/ExportCSV";
 
 // Phase 36: lead engine — pipeline board, capture form and conversion
 // actions for person / corporate / partner / event leads.
@@ -232,6 +233,7 @@ export default function Leads() {
   return (
     <section>
       <h1>Leads</h1>
+      <p><ExportCSV list="leads" label="Export leads (CSV)" /></p>
       {error && <p className="error">{error}</p>}
 
       {pipeline && (

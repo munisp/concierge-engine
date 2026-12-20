@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import ExportCSV from "../components/ExportCSV";
 
 // Partner network (Phase 2): directory, vetting, fill-rate KPI.
 
@@ -123,6 +124,7 @@ export default function Partners() {
   return (
     <section>
       <h1>Partner network</h1>
+      <p><ExportCSV list="partners" label="Export partners (CSV)" /></p>
       {metrics && (
         <Stats items={[
           { label: "Fill rate", value: `${(metrics.fill_rate * 100).toFixed(0)}%` },

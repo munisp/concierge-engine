@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
+import ExportCSV from "../components/ExportCSV";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
 // (assignment / trip_status / geostamp events).
@@ -538,6 +539,7 @@ export default function Dispatch() {
   return (
     <div>
       <h1>Dispatch board</h1>
+      <p><ExportCSV list="bookings" label="Export bookings (CSV)" /></p>
       {error && <p className="error">{error}</p>}
       <OpenRequests onPaid={() => void refresh()} onError={setError} />
       <AwaitingChauffeur crewName={crewName} />

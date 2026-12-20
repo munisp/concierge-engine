@@ -396,6 +396,13 @@ export default function Settings() {
       <BusinessBasics tenant={tenant} />
       <CancellationCard tenant={tenant} />
       <PriceChangeLog />
+      <div className="card">
+        <h2>Download all your business data</h2>
+        <p className="muted">One zip file with a spreadsheet (CSV) for each list — clients, bookings, trips, fleet, chauffeurs,
+          partners, statements, payouts, reviews and more — and your settings. Secrets such as API keys are left out.
+          Only the business owner can download it.</p>
+        <ExportCSV list="all" label="Download everything (zip)" />
+      </div>
 
       <div className="card">
         <h2>Operator roster</h2>

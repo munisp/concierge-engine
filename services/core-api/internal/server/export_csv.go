@@ -23,6 +23,7 @@ import (
 const exportRowLimit = 50000
 
 func (h *handlers) registerExportCSV(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/export/all", h.exportAll) // DDPortugal NFR-11
 	mux.HandleFunc("GET /v1/export/{list}", h.exportCSV)
 }
 

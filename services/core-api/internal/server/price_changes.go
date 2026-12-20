@@ -39,6 +39,8 @@ func (h *handlers) logPrice(r *http.Request, kind, resource, id, reason string, 
 	h.svc.LogPriceChange(r.Context(), tenantOf(r), tenantctx.Actor(r.Context()), kind, resource, id, reason, before, after)
 }
 
+func actorOf(r *http.Request) string { return tenantctx.Actor(r.Context()) }
+
 func (h *handlers) priceChanges(w http.ResponseWriter, r *http.Request) {
 	out, err := h.svc.PriceChanges(r.Context(), tenantOf(r))
 	if err != nil {

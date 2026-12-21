@@ -184,6 +184,13 @@ func (svc *DispatchService) Assign(ctx context.Context, a *model.Assignment) (*m
 	if err := svc.gateConflicts(ctx, a); err != nil {
 		return nil, err
 	}
+	// DDPortugal fleet: expiries, time off the road, shifts and working limits — warn or block per settings.
+	if warns, block := svc.s.Fleet.CheckAssign(ctx, a); block {
+		return nil, fmt.Errorf("%w: %s", httpx.ErrConflict, strings.Join(warns, "; "))
+	} else if len(warns) > 0 {
+		a.Warnings = warns
+		svc.s.Events.Emit(ctx, a.TenantID, "assignment", a.ID, "assignment.fleet_warning", map[string]any{"booking_id": a.BookingID, "warnings": warns})
+	}
 	// Phase 62: record how this chauffeur was chosen (score + reasons).
 	svc.recordMatch(ctx, a)
 	if err := svc.s.Store.Dispatch().CreateAssignment(ctx, a); err != nil {
@@ -378,6 +385,7 @@ func (svc *DispatchService) UpdateStatus(ctx context.Context, tenantID, assignme
 	if err := svc.s.Store.Dispatch().UpdateAssignmentStatus(ctx, tenantID, assignmentID, status); err != nil {
 		return err
 	}
+	svc.s.Fleet.LogStatus(ctx, tenantID, current, status) // DDPortugal DSP-08: when it happened
 	svc.s.Events.Emit(ctx, tenantID, "assignment", assignmentID, "trip.status_changed",
 		map[string]any{"from": current.Status, "to": status, "booking_id": current.BookingID})
 	svc.broadcast(tenantID, "trip_status", map[string]any{

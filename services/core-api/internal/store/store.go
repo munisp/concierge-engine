@@ -362,6 +362,20 @@ type MoneyStore interface {
 	Delete(ctx context.Context, tenantID, id string) error
 }
 
+// FleetStore (DDPortugal fleet release): vehicle/chauffeur records, shifts and the trip log.
+// Empty filters list everything; zero times leave that end of the window open.
+type FleetStore interface {
+	AddRecord(ctx context.Context, r *model.FleetRecord) error
+	Records(ctx context.Context, tenantID, subjectKind, subjectID string) ([]model.FleetRecord, error)
+	GetRecord(ctx context.Context, tenantID, id string) (*model.FleetRecord, error)
+	DeleteRecord(ctx context.Context, tenantID, id string) error
+	AddShift(ctx context.Context, s *model.Shift) error
+	Shifts(ctx context.Context, tenantID, crewID string, from, to time.Time) ([]model.Shift, error)
+	DeleteShift(ctx context.Context, tenantID, id string) error
+	AddLog(ctx context.Context, e *model.TripLogEntry) error
+	Log(ctx context.Context, tenantID string, assignmentIDs []string) ([]model.TripLogEntry, error) // nil = every trip
+}
+
 // SettingsStore: one JSON document per business per name. Get returns ErrNotFound when never set.
 type SettingsStore interface {
 	Get(ctx context.Context, tenantID, name string) ([]byte, error)
@@ -687,6 +701,7 @@ type Store interface {
 	TripAcks() TripAckStore
 	Notices() NoticeStore
 	Money() MoneyStore
+	Fleet() FleetStore
 	Settings() SettingsStore
 	Folios() FolioStore
 	// DeviceStore (Gap 4): push token registry.

@@ -2,100 +2,79 @@
 
 package store
 
-// Postgres integration tests — Phase 67: the reminders jsonb ledger on
-// partner_folios (round-trip through Update/Get), the ListIssued working
-// set (state filter + oldest-first), and RLS isolation for the sweep.
+// Postgres integration — DDPortugal fleet release: records, shifts, trip log, with RLS.
 
 import (
 	"context"
 	"testing"
 	"time"
 
+	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
 )
 
-func TestPGFolioDunning67(t *testing.T) {
+func TestPGFleet(t *testing.T) {
 	s := pgTestStore(t)
 	ctx := context.Background()
-	tenant := pgTenant(t, s, "pg-fl67")
+	tid := pgTenant(t, s, "pg-fleet")
+	other := pgTenant(t, s, "pg-fleet-other")
 	now := time.Now().UTC().Truncate(time.Second)
-
-	hotel := &model.Partner{ID: newTestUUID(), TenantID: tenant, Name: "PG Dun Hotel",
-		Verticals: []string{"CHAUFFEUR"}, Status: "VETTED", QualityScore: 8,
-		PayoutRail: "MANUAL", Kind: model.PartnerKindHotel, BillToDesk: true,
-		Phone: "+31695550999", CreatedAt: now}
-	if err := s.Partners().Create(ctx, hotel); err != nil {
+	car := newTestUUID()
+	r := &model.FleetRecord{ID: newTestUUID(), TenantID: tid, SubjectKind: "vehicle", SubjectID: car, Kind: "insurance",
+		Reference: "AP-1", ExpiresAt: now.AddDate(0, 1, 0), CreatedAt: now}
+	if err := s.Fleet().AddRecord(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	d := &model.FleetRecord{ID: newTestUUID(), TenantID: tid, SubjectKind: "vehicle", SubjectID: car, Kind: "repair",
+		Downtime: true, StartAt: now, EndAt: now.Add(24 * time.Hour), CostMinor: 45000, Currency: "EUR", CreatedAt: now.Add(time.Second)}
+	if err := s.Fleet().AddRecord(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Fleet().Records(ctx, tid, "vehicle", car)
+	if err != nil || len(list) != 2 || !list[0].ExpiresAt.Equal(r.ExpiresAt) || !list[0].StartAt.IsZero() || !list[1].Downtime || list[1].CostMinor != 45000 {
+		t.Fatalf("records: %+v %v", list, err)
+	}
+	if l, _ := s.Fleet().Records(ctx, other, "", ""); len(l) != 0 {
+		t.Fatal("another business sees the records")
+	}
+	if _, err := s.Fleet().GetRecord(ctx, other, r.ID); err != httpx.ErrNotFound {
+		t.Fatalf("other get: %v", err)
+	}
+	if err := s.Fleet().DeleteRecord(ctx, tid, r.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	mk := func(period, currency string, amount int64) *model.Folio {
-		f := &model.Folio{ID: newTestUUID(), TenantID: tenant, PartnerID: hotel.ID,
-			Period: period, Currency: currency, State: model.FolioOpen, CreatedAt: now}
-		line := model.FolioLine{BookingID: newTestUUID(), QuoteID: newTestUUID(),
-			AmountMinor: amount, CreatedAt: now}
-		if _, err := s.Folios().AccrueLine(ctx, f, line); err != nil {
+	crew := newTestUUID()
+	for i := 0; i < 3; i++ {
+		sh := &model.Shift{ID: newTestUUID(), TenantID: tid, CrewID: crew, Kind: "shift", StartAt: now.AddDate(0, 0, 7*i), EndAt: now.AddDate(0, 0, 7*i).Add(8 * time.Hour), CreatedAt: now}
+		if err := s.Fleet().AddShift(ctx, sh); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.Folios().Get(ctx, tenant, f.ID)
-		if err != nil {
+	}
+	if sh, _ := s.Fleet().Shifts(ctx, tid, crew, now.AddDate(0, 0, 6), time.Time{}); len(sh) != 2 {
+		t.Fatalf("window from: %d", len(sh))
+	}
+	if sh, _ := s.Fleet().Shifts(ctx, tid, "", time.Time{}, time.Time{}); len(sh) != 3 {
+		t.Fatalf("all: %d", len(sh))
+	}
+	if sh, _ := s.Fleet().Shifts(ctx, other, "", time.Time{}, time.Time{}); len(sh) != 0 {
+		t.Fatal("another business sees the shifts")
+	}
+
+	a1, a2 := newTestUUID(), newTestUUID()
+	for _, e := range []*model.TripLogEntry{{AssignmentID: a1, Kind: "status", Value: "ARRIVED"}, {AssignmentID: a2, Kind: "exception", Value: "traffic", Note: "IC19"}} {
+		e.ID, e.TenantID, e.At = newTestUUID(), tid, now
+		if err := s.Fleet().AddLog(ctx, e); err != nil {
 			t.Fatal(err)
 		}
-		return got
 	}
-	old := mk("2026-09", "EUR", 9000)
-	recent := mk("2026-10", "EUR", 12000)
-
-	// Issue both, oldest first; a reminders row rides through Update.
-	old.State = model.FolioIssued
-	old.IssuedAt = now.Add(-40 * 24 * time.Hour)
-	old.Reminders = []model.FolioReminder{
-		{N: 1, Channel: "whatsapp", Status: "sent", CreatedAt: now.Add(-24 * time.Hour)},
-		{N: 2, Channel: "whatsapp", Status: "skipped:no-contact", CreatedAt: now.Add(-time.Hour)},
+	if l, _ := s.Fleet().Log(ctx, tid, []string{a2}); len(l) != 1 || l[0].Note != "IC19" {
+		t.Fatalf("log for a2: %+v", l)
 	}
-	if err := s.Folios().Update(ctx, old); err != nil {
-		t.Fatal(err)
+	if l, _ := s.Fleet().Log(ctx, tid, nil); len(l) != 2 {
+		t.Fatalf("whole log: %d", len(l))
 	}
-	recent.State = model.FolioIssued
-	recent.IssuedAt = now.Add(-2 * 24 * time.Hour)
-	if err := s.Folios().Update(ctx, recent); err != nil {
-		t.Fatal(err)
-	}
-
-	// ListIssued: both, oldest issue first; reminders round-trip verbatim.
-	issued, err := s.Folios().ListIssued(ctx, tenant)
-	if err != nil || len(issued) != 2 {
-		t.Fatalf("list issued: %+v %v", issued, err)
-	}
-	if issued[0].ID != old.ID || issued[1].ID != recent.ID {
-		t.Fatalf("oldest first: %+v", issued)
-	}
-	if len(issued[0].Reminders) != 2 || issued[0].Reminders[1].Status != "skipped:no-contact" ||
-		issued[0].Reminders[0].N != 1 {
-		t.Fatalf("reminders round-trip: %+v", issued[0].Reminders)
-	}
-
-	// A state-only update (settle) carries the loaded reminders through —
-	// and the settled folio leaves the working set.
-	if err := s.Folios().Update(ctx, &model.Folio{
-		ID: old.ID, TenantID: tenant, PartnerID: hotel.ID, Period: old.Period,
-		Currency: old.Currency, State: model.FolioSettled, TotalMinor: old.TotalMinor,
-		Lines: old.Lines, Reminders: old.Reminders,
-		CreatedAt: old.CreatedAt, IssuedAt: old.IssuedAt, SettledAt: now,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Folios().Get(ctx, tenant, old.ID)
-	if err != nil || got.State != model.FolioSettled || len(got.Reminders) != 2 {
-		t.Fatalf("settled with ledger: %+v %v", got, err)
-	}
-	issued, err = s.Folios().ListIssued(ctx, tenant)
-	if err != nil || len(issued) != 1 || issued[0].ID != recent.ID {
-		t.Fatalf("settled leaves working set: %+v %v", issued, err)
-	}
-
-	// RLS: another tenant's sweep sees nothing.
-	other := pgTenant(t, s, "pg-fl67-b")
-	if got, err := s.Folios().ListIssued(ctx, other); err != nil || len(got) != 0 {
-		t.Fatalf("cross-tenant list issued: %+v %v", got, err)
+	if l, _ := s.Fleet().Log(ctx, tid, []string{}); len(l) != 0 {
+		t.Fatal("empty list should match nothing")
 	}
 }

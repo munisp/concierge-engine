@@ -49,8 +49,11 @@ type memory struct {
 	tripAcks       map[string]*model.TripAck
 	noticeSettings map[string]*model.NoticeSettings
 	bookingNotices map[string]*model.BookingNotice
-	money          map[string]*model.MoneyEntry       // tenant/id
-	settings       map[string][]byte                  // tenant/name
+	money          map[string]*model.MoneyEntry // tenant/id
+	settings       map[string][]byte            // tenant/name
+	fleetRecords   map[string]*model.FleetRecord
+	shifts         map[string]*model.Shift
+	tripLog        []model.TripLogEntry
 	folios         map[string]*model.Folio            // tenant/partner/period/currency (Phase 66)
 	spend          map[string]*model.CampaignSpend    // tenantID/id (Phase 40)
 	spendIdem      map[string]string                  // tenant/key → spend id
@@ -123,6 +126,8 @@ func NewMemory() Store {
 		bookingNotices: map[string]*model.BookingNotice{},
 		money:          map[string]*model.MoneyEntry{},
 		settings:       map[string][]byte{},
+		fleetRecords:   map[string]*model.FleetRecord{},
+		shifts:         map[string]*model.Shift{},
 		folios:         map[string]*model.Folio{},
 		spend:          map[string]*model.CampaignSpend{},
 		spendIdem:      map[string]string{},

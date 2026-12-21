@@ -1363,5 +1363,7 @@
 "Records & expiries ": "Registos e validades",
 "Time off the road": "Tempo fora de serviço",
 "Charge waiting time automatically when the guest boards (uses the waiting price and free minutes on the Profit page)": "Cobrar o tempo de espera automaticamente quando o cliente embarca (usa o preço de espera e os minutos grátis da página Lucro)",
-"Times come from the chauffeur's link (set off, arrived, guest on board, dropped off). Utilisation and hours use each job's planned window.": "Os horários vêm da ligação do motorista (partida, chegada, cliente a bordo, entrega). A utilização e as horas usam o período planeado de cada serviço."
+"Times come from the chauffeur's link (set off, arrived, guest on board, dropped off). Utilisation and hours use each job's planned window.": "Os horários vêm da ligação do motorista (partida, chegada, cliente a bordo, entrega). A utilização e as horas usam o período planeado de cada serviço.",
+"Hide vehicles and chauffeurs with nothing this week": "Ocultar veículos e motoristas sem nada esta semana",
+"Nothing planned this week.": "Nada planeado esta semana."
 }

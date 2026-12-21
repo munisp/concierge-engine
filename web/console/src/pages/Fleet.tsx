@@ -59,6 +59,9 @@ function WeekView({ week, setWeek, cal }: { week: string; setWeek: (w: string) =
     return { left: `${((s - start) / (end - start)) * 100}%`, width: `${Math.max(0.4, ((e - s) / (end - start)) * 100)}%` };
   };
   const visible = (b: Block) => Date.parse(b.end_at) > start && Date.parse(b.start_at) < end;
+  const [busyOnly, setBusyOnly] = useState((cal?.rows.length ?? 0) > 15);
+  const busy = new Set((cal?.blocks ?? []).filter(visible).map((b) => b.row));
+  const rows = (cal?.rows ?? []).filter((r) => !busyOnly || busy.has(r.id));
   return (
     <div className="card">
       <div className="row" style={{ gap: 6, alignItems: "center" }}>
@@ -66,13 +69,15 @@ function WeekView({ week, setWeek, cal }: { week: string; setWeek: (w: string) =
         <strong>{fmtDate(start)} – {fmtDate(end - 1)}</strong>
         <button className="secondary small" onClick={() => setWeek(addDays(week, 7))}>Next week →</button>
         <button className="secondary small" onClick={() => setWeek(mondayOf(today()))}>This week</button>
+        <label className="desk-check"><input type="checkbox" checked={busyOnly} onChange={(e) => setBusyOnly(e.target.checked)} /> Hide vehicles and chauffeurs with nothing this week</label>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", marginTop: 8, fontSize: 13 }}>
         <div />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
           {days.map((d) => <div key={d} className="muted" style={{ borderLeft: "1px solid #ddd", padding: "2px 4px" }}>{fmtDate(zonedInputToMs(`${d}T12:00`))}</div>)}
         </div>
-        {(cal?.rows ?? []).map((r) => (
+        {rows.length === 0 && <div className="muted" style={{ gridColumn: "1 / span 2", padding: 8 }}>Nothing planned this week.</div>}
+        {rows.map((r) => (
           <div key={r.id} style={{ display: "contents" }}>
             <div style={{ padding: "6px 4px", borderTop: "1px solid #eee" }}>{r.kind === "vehicle" ? "🚘 " : "👤 "}{r.label}</div>
             <div style={{ position: "relative", height: 30, borderTop: "1px solid #eee",

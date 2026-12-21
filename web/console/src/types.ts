@@ -5,7 +5,7 @@ export interface Tenant {
   archetype: string;
   autonomy_dial: number;
   pricing_rules: { currency: string; deposit_pct: number; platform_fee_pct: number;
-    cancellation?: { free_hours: number; late_fee_pct: number; no_show_fee_pct: number };
+    cancellation?: { free_hours: number; late_fee_pct: number; no_show_fee_pct: number; tiers?: { within_hours: number; fee_pct: number }[] };
     require_change_reason?: boolean };
   sla_config?: { quote_sla_seconds: number; case_sla_hours?: Record<string, number> };
   tax_config?: { engine?: string; country?: string; vat_rate_bp?: number; prices_include_tax?: boolean };
@@ -150,6 +150,7 @@ export interface FleetResource {
   id: string;
   kind: string;
   label: string;
+  plate?: string;
   partner_id?: string;
   quality_score: number;
   active: boolean;
@@ -158,6 +159,7 @@ export interface FleetResource {
 export interface CrewMember {
   id: string;
   full_name: string;
+  phone?: string;
   certificates: string[];
   languages?: string[]; // Phase 62 BCP-47
   styles?: string[]; // Phase 62 ride.conversation enum

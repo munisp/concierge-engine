@@ -126,6 +126,7 @@ function BookForm({ me, onBooked }: { me: Me; onBooked: () => void }) {
   const blank = {
     guest_name: "", guest_phone: "", guest_email: "", room: "", from_here: hotel && me.has_location,
     pickup: "", dropoff: "", date: "", time: "", passengers: "1", service_id: me.services[0]?.id ?? "", notes: "",
+    flight_number: "", client_reference: "", child_seat: "",
   };
   const [f, setF] = useState(blank);
   const [key, setKey] = useState(() => crypto.randomUUID());
@@ -200,7 +201,12 @@ function BookForm({ me, onBooked }: { me: Me; onBooked: () => void }) {
           </select>
         </label>
       </div>
-      <label>Notes for the driver<textarea name="notes" rows={2} value={f.notes} onChange={set("notes")} placeholder="Flight number, child seat, luggage…" /></label>
+      <div className="desk-grid">
+        <label>Flight number<input name="flight_number" value={f.flight_number} onChange={set("flight_number")} placeholder="optional, e.g. TP1234" /></label>
+        {hotel && <label>Booking reference<input name="client_reference" value={f.client_reference} onChange={set("client_reference")} placeholder="optional" /></label>}
+        <label>Child seat<input name="child_seat" value={f.child_seat} onChange={set("child_seat")} placeholder="optional, e.g. 1 booster seat" /></label>
+      </div>
+      <label>Notes for the driver<textarea name="notes" rows={2} value={f.notes} onChange={set("notes")} placeholder="Luggage, meeting point…" /></label>
       {problem && <p className="error">{problem}</p>}
       <p className="muted">Times are {me.business_name}'s local time ({me.time_zone.replace("_", " ")}).</p>
       <button type="submit" disabled={busy}>{busy ? "Booking…" : "Book the car"}</button>

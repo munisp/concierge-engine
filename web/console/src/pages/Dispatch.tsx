@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
+import GuestEmails from "../components/GuestEmails";
 import ExportCSV from "../components/ExportCSV";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
@@ -389,6 +390,18 @@ export default function Dispatch() {
     }
   }
 
+  // DDPortugal guest e-mails: the plate and the chauffeur's phone go to the guest with the chauffeur's details.
+  async function setPlate(id: string, cur?: string) {
+    const v = window.prompt("Licence plate (sent to the guest with the chauffeur's details):", cur ?? "");
+    if (v === null) return;
+    try { await api.put(`/v1/dispatch/fleet/${id}/plate`, { plate: v }); await refresh(); } catch (e) { setError(String(e)); }
+  }
+  async function setPhone(id: string, cur?: string) {
+    const v = window.prompt("Chauffeur's phone, with country code (sent to the guest with the chauffeur's details):", cur ?? "+351 ");
+    if (v === null) return;
+    try { await api.put(`/v1/dispatch/crew/${id}/phone`, { phone: v.trim() === "+351" ? "" : v }); await refresh(); } catch (e) { setError(String(e)); }
+  }
+
   async function addFleet() {
     setError("");
     try {
@@ -553,7 +566,8 @@ export default function Dispatch() {
             <tbody>
               {waiting.map((b) => (
                 <tr key={b.id}>
-                  <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span></td>
+                  <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
+                    <GuestEmails bookingID={b.id} onError={setError} /></td>
                   <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
                   <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
                   <td>{money(b.total_minor, b.currency)}</td>
@@ -659,6 +673,8 @@ export default function Dispatch() {
             {fleet.map((f) => (
               <p key={f.id} className="muted" style={{ margin: "2px 0" }}>
                 <strong>{f.label}</strong> · {f.kind}{!f.active && " · inactive"}
+                {" · "}{f.plate ? <>plate {f.plate} </> : <>no plate </>}
+                <button className="secondary small" onClick={() => void setPlate(f.id, f.plate)}>Set plate</button>
               </p>
             ))}
             <div className="row">
@@ -683,6 +699,8 @@ export default function Dispatch() {
                 {c.languages?.length ? ` · speaks ${c.languages.join(", ")}` : ""}
                 {c.styles?.length ? ` · ${c.styles.join("/")} style` : ""}
                 {!c.active && " · inactive"}
+                {" · "}{c.phone || "no phone"}{" "}
+                <button className="secondary small" onClick={() => void setPhone(c.id, c.phone)}>Set phone</button>
                 {" · "}
                 {c.vetted
                   ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
@@ -739,6 +757,7 @@ export default function Dispatch() {
               <button onClick={() => clientLink(a)}>Client link</button>{" "}
               <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
               <SoundtrackButton bookingID={a.booking_id} onError={setError} />
+              <GuestEmails bookingID={a.booking_id} onError={setError} />
               {!a.crew_member_id && (
                 <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
               )}

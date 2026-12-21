@@ -188,6 +188,60 @@ function BusinessBasics({ tenant }: { tenant: Tenant }) {
   );
 }
 
+// Guest e-mails (DDPortugal, 2026-12-21): booking confirmation, chauffeur details before pickup, cancellation.
+type NoticeSettings = {
+  enabled: boolean; confirmation_off?: boolean; chauffeur_off?: boolean; cancellation_off?: boolean;
+  chauffeur_hours_before?: number; copy_to?: string; reply_to?: string; contact_phone?: string; default_lang?: string;
+  terms?: Record<string, string>; ground_rules?: Record<string, string>;
+};
+
+function GuestEmailSettings() {
+  const [s, setS] = useState<NoticeSettings | null>(null);
+  useEffect(() => { void api.get<NoticeSettings>("/v1/notice-settings").then(setS).catch(() => setS({ enabled: false })); }, []);
+  if (!s) return null;
+  const set = (patch: Partial<NoticeSettings>) => setS({ ...s, ...patch });
+  const text = (field: "terms" | "ground_rules", lang: string, v: string) => set({ [field]: { ...(s[field] ?? {}), [lang]: v } });
+  return (
+    <div className="card">
+      <h2>Guest e-mails</h2>
+      <p className="muted">Sent automatically to the guest, the booking's billing contact and the partner who booked, with a copy
+        to your inbox: a confirmation when a booking is confirmed, the chauffeur's details (name, phone, car, plate) before pickup
+        — and again if the chauffeur changes — and a confirmation when a booking is cancelled, with any fee. In Portuguese for
+        guests whose language is Portuguese. Staff can preview and resend them from the dispatch board.</p>
+      <label><input type="checkbox" checked={s.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Send guest e-mails</label>
+      <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
+        <label><input type="checkbox" checked={!s.confirmation_off} onChange={(e) => set({ confirmation_off: !e.target.checked })} /> Booking confirmation</label>
+        <label><input type="checkbox" checked={!s.chauffeur_off} onChange={(e) => set({ chauffeur_off: !e.target.checked })} /> Chauffeur details</label>
+        <label><input type="checkbox" checked={!s.cancellation_off} onChange={(e) => set({ cancellation_off: !e.target.checked })} /> Cancellation</label>
+      </div>
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <label>Chauffeur details sent (hours before pickup)<input type="number" min={1} max={168} aria-label="Chauffeur e-mail hours"
+          value={s.chauffeur_hours_before || 24} onChange={(e) => set({ chauffeur_hours_before: Number(e.target.value) })} /></label>
+        <label>Copy every e-mail to<input type="email" placeholder="info@yourcompany.com" value={s.copy_to ?? ""} onChange={(e) => set({ copy_to: e.target.value.trim() })} /></label>
+        <label>Guests reply to<input type="email" placeholder="info@yourcompany.com" value={s.reply_to ?? ""} onChange={(e) => set({ reply_to: e.target.value.trim() })} /></label>
+        <label>Phone for urgent matters<input placeholder="+351 9…" value={s.contact_phone ?? ""} onChange={(e) => set({ contact_phone: e.target.value })} /></label>
+        <label>Language when the guest's is unknown
+          <select value={s.default_lang || "en"} onChange={(e) => set({ default_lang: e.target.value })}>
+            <option value="en">English</option><option value="pt">Português</option>
+          </select></label>
+      </div>
+      <h3>Terms &amp; conditions (confirmation and cancellation e-mails)</h3>
+      <p className="muted">Leave a blank line between paragraphs.</p>
+      <div className="row" style={{ alignItems: "stretch" }}>
+        <label style={{ flex: 1 }}>English<textarea rows={8} value={s.terms?.en ?? ""} onChange={(e) => text("terms", "en", e.target.value)} /></label>
+        <label style={{ flex: 1 }}>Português<textarea rows={8} value={s.terms?.pt ?? ""} onChange={(e) => text("terms", "pt", e.target.value)} /></label>
+      </div>
+      <h3>Ground rules (chauffeur e-mail)</h3>
+      <div className="row" style={{ alignItems: "stretch" }}>
+        <label style={{ flex: 1 }}>English<textarea rows={5} value={s.ground_rules?.en ?? ""} onChange={(e) => text("ground_rules", "en", e.target.value)} /></label>
+        <label style={{ flex: 1 }}>Português<textarea rows={5} value={s.ground_rules?.pt ?? ""} onChange={(e) => text("ground_rules", "pt", e.target.value)} /></label>
+      </div>
+      <p />
+      <SaveButton onSave={async () => { setS(await api.put<NoticeSettings>("/v1/notice-settings", s)); return "saved"; }} />
+    </div>
+  );
+}
+
 // Price-change log (DDPortugal FIN-09): who changed which price, from what to what, and why.
 type PriceChange = { actor: string; action: string; resource: string; resource_id: string; at: string;
   detail?: { reason?: string; before?: unknown; after?: unknown } };
@@ -234,6 +288,9 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
   const [freeHours, setFreeHours] = useState(String(p?.free_hours ?? 24));
   const [latePct, setLatePct] = useState(String(p?.late_fee_pct ?? 50));
   const [noShowPct, setNoShowPct] = useState(String(p?.no_show_fee_pct ?? 100));
+  // Fee steps (DDPortugal: free before 48 h, 50% from 48 h to 24 h, 100% under 24 h). When set they replace the single late fee.
+  const [tiers, setTiers] = useState<{ within_hours: string; fee_pct: string }[]>(
+    (p?.tiers ?? []).map((t) => ({ within_hours: String(t.within_hours), fee_pct: String(t.fee_pct) })));
   const [charges, setCharges] = useState<Charge[]>([]);
   const [needReason, setNeedReason] = useState(tenant.pricing_rules?.require_change_reason ?? false);
   useEffect(() => { void api.get<Charge[]>("/v1/cancellations").then(setCharges).catch(() => setCharges([])); }, []);
@@ -255,6 +312,26 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
           <label>No-show fee %<input aria-label="No-show fee percent" type="number" min={0} max={100} value={noShowPct} onChange={(e) => setNoShowPct(e.target.value)} /></label>
         </div>
       )}
+      {on && (
+        <div>
+          <h3>Fee steps (optional)</h3>
+          <p className="muted">For several steps, e.g. 50% under 48 hours and 100% under 24 hours. When there are steps, they are used
+            instead of the single late fee above; earlier than every step is free.</p>
+          {tiers.map((t, i) => (
+            <div className="row" key={i} style={{ alignItems: "center", gap: 6 }}>
+              <span>Cancelled less than</span>
+              <input aria-label="Hours before pickup" type="number" min={1} max={2160} style={{ width: 90 }} value={t.within_hours}
+                onChange={(e) => setTiers(tiers.map((x, j) => (j === i ? { ...x, within_hours: e.target.value } : x)))} />
+              <span>hours before pickup costs</span>
+              <input aria-label="Fee percent" type="number" min={0} max={100} style={{ width: 80 }} value={t.fee_pct}
+                onChange={(e) => setTiers(tiers.map((x, j) => (j === i ? { ...x, fee_pct: e.target.value } : x)))} />
+              <span>%</span>
+              <button className="secondary small" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}>Remove</button>
+            </div>
+          ))}
+          <button className="secondary small" onClick={() => setTiers([...tiers, { within_hours: "24", fee_pct: "100" }])}>Add a step</button>
+        </div>
+      )}
       <p />
       <label><input type="checkbox" checked={needReason} onChange={(e) => setNeedReason(e.target.checked)} /> Staff must give a reason for every price change and refund</label>
       <p />
@@ -264,6 +341,7 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
         await api.put("/v1/tenant", {
           pricing_rules: { ...tenant.pricing_rules, require_change_reason: needReason, cancellation: on ? {
             free_hours: Number(freeHours || 0), late_fee_pct: Number(latePct || 0), no_show_fee_pct: Number(noShowPct || 0),
+            tiers: tiers.filter((t) => t.within_hours).map((t) => ({ within_hours: Number(t.within_hours), fee_pct: Number(t.fee_pct || 0) })),
           } : undefined },
         }, reason || undefined);
         return "saved";
@@ -395,6 +473,7 @@ export default function Settings() {
 
       <BusinessBasics tenant={tenant} />
       <CancellationCard tenant={tenant} />
+      <GuestEmailSettings />
       <PriceChangeLog />
       <div className="card">
         <h2>Download all your business data</h2>

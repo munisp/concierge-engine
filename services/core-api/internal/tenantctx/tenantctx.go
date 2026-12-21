@@ -186,6 +186,8 @@ func ownerOnly(r *http.Request) bool {
 		return true
 	case strings.HasPrefix(p, "/v1/profit/") || (p == "/v1/profit-settings" && r.Method != http.MethodGet) || strings.HasSuffix(p, "/profit"): // DDPortugal FIN-03/05
 		return true
+	case strings.HasPrefix(p, "/v1/incentives/") || strings.HasPrefix(p, "/v1/partner-targets") || (p == "/v1/incentive-settings" && r.Method != http.MethodGet): // DDPortugal INC
+		return true
 	}
 	return false
 }

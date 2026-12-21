@@ -148,6 +148,10 @@ func (s pgItineraries) ForBooking(ctx context.Context, tenantID, bookingID strin
 	return s.list(ctx, tenantID, `booking_id=$2 ORDER BY sched_start`, bookingID)
 }
 
+func (s pgItineraries) FlightLegsBetween(ctx context.Context, tenantID string, from, to time.Time) ([]model.ItineraryLeg, error) {
+	return s.list(ctx, tenantID, `kind='flight' AND sched_start >= $2 AND sched_start <= $3 ORDER BY sched_start`, from, to)
+}
+
 func (s pgItineraries) FlightLegsDue(ctx context.Context, tenantID string, from, to time.Time) ([]model.ItineraryLeg, error) {
 	return s.list(ctx, tenantID,
 		`kind='flight' AND status NOT IN ('ARRIVED','COMPLETED','CANCELLED')

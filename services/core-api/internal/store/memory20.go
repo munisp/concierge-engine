@@ -75,6 +75,19 @@ func (s *memItineraries) ForBooking(_ context.Context, tenantID, bookingID strin
 	return out, nil
 }
 
+func (s *memItineraries) FlightLegsBetween(_ context.Context, tenantID string, from, to time.Time) ([]model.ItineraryLeg, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	out := []model.ItineraryLeg{}
+	for _, l := range s.m.legs {
+		if l.TenantID == tenantID && l.Kind == model.LegFlight && !l.SchedStart.Before(from) && !l.SchedStart.After(to) {
+			out = append(out, *l)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].SchedStart.Before(out[j].SchedStart) })
+	return out, nil
+}
+
 func (s *memItineraries) FlightLegsDue(_ context.Context, tenantID string, from, to time.Time) ([]model.ItineraryLeg, error) {
 	s.m.mu.RLock()
 	defer s.m.mu.RUnlock()

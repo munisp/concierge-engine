@@ -123,22 +123,10 @@ func (svc *JourneyService) LinkGroundLeg(ctx context.Context, tenantID, bookingI
 	return svc.AddLeg(ctx, tenantID, req.ClientID, in)
 }
 
-// BufferMinutes is the landing-to-curb gap: base 45, weighted by the
-// rider's profile (heavy luggage, mobility), capped at 90.
+// BufferMinutes is the landing-to-curb gap for this guest (DDPortugal FLTAPI-03: the minutes are settings;
+// the defaults are the old fixed values — 45, +15 heavy luggage, +15 assistance, at most 90).
 func (svc *JourneyService) BufferMinutes(ctx context.Context, tenantID, clientID string) int {
-	buffer := 45
-	if rp, err := svc.s.Clients.RideProfile(ctx, tenantID, clientID); err == nil {
-		if rp.Luggage == "heavy" {
-			buffer += 15
-		}
-		if rp.Mobility == "assistance" || rp.Mobility == "wheelchair" {
-			buffer += 15
-		}
-	}
-	if buffer > 90 {
-		buffer = 90
-	}
-	return buffer
+	return svc.bufferFor(ctx, tenantID, clientID, "")
 }
 
 // ApplyFlightUpdate records a fresh flight status and cascades a changed
@@ -168,24 +156,43 @@ func (svc *JourneyService) ApplyFlightUpdate(ctx context.Context, tenantID, flig
 	svc.s.Events.Emit(ctx, tenantID, "itinerary", leg.ID, "journey.flight_updated",
 		map[string]any{"flight": leg.FlightNumber, "status": rep.Status,
 			"delay_minutes": rep.DelayMinutes, "source": rep.Source})
-	if !delayChanged || leg.ActualStart.IsZero() {
+	cancelled := rep.Status == model.LegCancelled
+	if (!delayChanged || leg.ActualStart.IsZero()) && !cancelled {
 		return leg, nil
 	}
-	// Cascade: re-time chained ground legs.
+	// Cascade: re-time chained ground legs, under the business's flight rules.
 	legs, err := svc.s.Store.Itineraries().ListForClient(ctx, tenantID, leg.ClientID, 200)
 	if err != nil {
 		return leg, nil
 	}
-	buffer := svc.BufferMinutes(ctx, tenantID, leg.ClientID)
+	rules, _ := svc.Rules(ctx, tenantID)
+	buffer := svc.bufferFor(ctx, tenantID, leg.ClientID, leg.Origin)
 	for _, gl := range legs {
 		if gl.Kind != model.LegGround || gl.LinkedLegID != leg.ID {
+			continue
+		}
+		if cancelled {
+			svc.attention(ctx, tenantID, leg, &gl, "flight cancelled — confirm with the guest")
 			continue
 		}
 		oldPickup := gl.SchedStart
 		if !gl.ActualStart.IsZero() {
 			oldPickup = gl.ActualStart
 		}
-		gl.ActualStart = leg.ActualStart.Add(time.Duration(buffer) * time.Minute)
+		newPickup := leg.ActualStart.Add(time.Duration(buffer) * time.Minute)
+		if !rules.MoveEarlier && newPickup.Before(gl.SchedStart) {
+			newPickup = gl.SchedStart // early landing: the guest is met at the booked time
+		}
+		if d := newPickup.Sub(oldPickup); d < time.Duration(rules.MinShiftMinutes)*time.Minute && -d < time.Duration(rules.MinShiftMinutes)*time.Minute {
+			continue
+		}
+		if rules.FlagDelayMinutes > 0 && rep.DelayMinutes >= rules.FlagDelayMinutes {
+			defer svc.attention(ctx, tenantID, leg, &gl, "long delay — check the chauffeur is still free")
+		}
+		if newPickup.Equal(oldPickup) {
+			continue
+		}
+		gl.ActualStart = newPickup
 		gl.UpdatedAt = svc.s.Now()
 		if gl.Status == model.LegScheduled {
 			gl.Status = model.LegScheduled // pickup re-timed, leg still upcoming
@@ -198,7 +205,9 @@ func (svc *JourneyService) ApplyFlightUpdate(ctx context.Context, tenantID, flig
 				"old_pickup":    oldPickup.Format(time.RFC3339),
 				"new_pickup":    gl.ActualStart.Format(time.RFC3339),
 				"delay_minutes": rep.DelayMinutes})
-		svc.notifyGroundAdjusted(ctx, tenantID, leg, &gl)
+		if rules.NotifyGuest {
+			svc.notifyGroundAdjusted(ctx, tenantID, leg, &gl)
+		}
 	}
 	return leg, nil
 }

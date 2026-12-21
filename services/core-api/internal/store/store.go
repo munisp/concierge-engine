@@ -376,6 +376,17 @@ type FleetStore interface {
 	Log(ctx context.Context, tenantID string, assignmentIDs []string) ([]model.TripLogEntry, error) // nil = every trip
 }
 
+// IncentiveStore (DDPortugal INC-01..04). Targets are keyed by partner+period (Put replaces); an award is
+// once per partner+period (AddAward returns ErrConflict for a second one). period "" lists every period.
+type IncentiveStore interface {
+	PutTarget(ctx context.Context, t *model.PartnerTarget) error
+	DeleteTarget(ctx context.Context, tenantID, partnerID, period string) error
+	Targets(ctx context.Context, tenantID, period string) ([]model.PartnerTarget, error)
+	AddAward(ctx context.Context, a *model.IncentiveAward) error
+	UpdateAward(ctx context.Context, a *model.IncentiveAward) error
+	Awards(ctx context.Context, tenantID, period string) ([]model.IncentiveAward, error)
+}
+
 // SettingsStore: one JSON document per business per name. Get returns ErrNotFound when never set.
 type SettingsStore interface {
 	Get(ctx context.Context, tenantID, name string) ([]byte, error)
@@ -571,6 +582,8 @@ type ItineraryStore interface {
 	// [from, to] and whose status is still watchable (not ARRIVED /
 	// COMPLETED / CANCELLED) — the flight-watch scan set.
 	FlightLegsDue(ctx context.Context, tenantID string, from, to time.Time) ([]model.ItineraryLeg, error)
+	// FlightLegsBetween: every flight leg scheduled in [from, to], whatever its status (DDPortugal FLTAPI-03).
+	FlightLegsBetween(ctx context.Context, tenantID string, from, to time.Time) ([]model.ItineraryLeg, error)
 }
 
 // SoundscapeStore (Phase 59): one AI-composed track per booking.
@@ -702,6 +715,7 @@ type Store interface {
 	Notices() NoticeStore
 	Money() MoneyStore
 	Fleet() FleetStore
+	Incentives() IncentiveStore
 	Settings() SettingsStore
 	Folios() FolioStore
 	// DeviceStore (Gap 4): push token registry.

@@ -91,6 +91,8 @@ func (h *handlers) exportParts() []exportPart {
 			return st.Fleet().Shifts(ctx, t, "", time.Time{}, time.Time{})
 		}},
 		{"trip_log", func(ctx context.Context, t string) (any, error) { return st.Fleet().Log(ctx, t, nil) }},
+		{"partner_targets", func(ctx context.Context, t string) (any, error) { return st.Incentives().Targets(ctx, t, "") }},
+		{"incentive_awards", func(ctx context.Context, t string) (any, error) { return st.Incentives().Awards(ctx, t, "") }},
 		{"chauffeur_confirmations", func(ctx context.Context, t string) (any, error) { return st.TripAcks().List(ctx, t) }},
 		{"price_changes", func(ctx context.Context, t string) (any, error) { return h.svc.PriceChanges(ctx, t) }},
 		{"message_templates", func(ctx context.Context, t string) (any, error) { return st.Templates().List(ctx, t) }},

@@ -142,7 +142,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
     <aside className="sidebar">
       <div className="side-brand">
         <Mark />
-        <span>Concierge<small>Engine</small></span>
+        <span translate="no">Concierge<small>Engine</small></span>
       </div>
       <nav className="side-nav" aria-label="Main">
         {NAV.map((g) => (

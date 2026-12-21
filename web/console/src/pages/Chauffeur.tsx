@@ -285,8 +285,42 @@ export default function Chauffeur() {
         {live && <span className="badge badge-good">Live: the guest sees your car{lastSent ? ` · sent ${Math.round((Date.now() - lastSent) / 1000)}s ago` : ""}</span>}
         {geoMsg && <span className="muted">{geoMsg}</span>}
       </div>
+      <TripReportCard token={token} />
       <PhotoSongCard token={token} />
     </section>
+  );
+}
+
+// DDPortugal DSP-08: the chauffeur tells the office about a problem on the trip, and the distance driven.
+function TripReportCard({ token }: { token: string }) {
+  const [kinds, setKinds] = useState<{ key: string; label: string }[]>([]);
+  const [kind, setKind] = useState("");
+  const [note, setNote] = useState("");
+  const [km, setKm] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => { tokenCall<{ key: string; label: string }[]>("GET", `/v1/trips/${token}/report-kinds`).then(setKinds).catch(() => {}); }, [token]);
+  async function send(body: { kind: string; value: string; note?: string }, done: string) {
+    try { await tokenCall("POST", `/v1/trips/${token}/report`, body); setMsg(done); setNote(""); setKind(""); setKm(""); }
+    catch (e) { const m = String(e).match(/"message":"([^"]+)"/); setMsg(m ? m[1].replace(/^validation: /, "") : String(e)); }
+  }
+  if (kinds.length === 0) return null;
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <strong>Tell the office</strong>
+      <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Problem">
+          <option value="">A problem on this trip…</option>
+          {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+        </select>
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What happened (optional)" maxLength={500} />
+        <button className="secondary" disabled={!kind} onClick={() => void send({ kind: "exception", value: kind, note }, "Sent to the office.")}>Send</button>
+      </div>
+      <div className="row" style={{ gap: 6, marginTop: 6 }}>
+        <input inputMode="decimal" value={km} onChange={(e) => setKm(e.target.value)} placeholder="Distance driven (km)" style={{ width: 170 }} />
+        <button className="secondary" disabled={!km} onClick={() => void send({ kind: "distance", value: km.replace(",", ".") }, "Distance saved.")}>Save distance</button>
+      </div>
+      {msg && <p className="muted" role="status">{msg}</p>}
+    </div>
   );
 }
 

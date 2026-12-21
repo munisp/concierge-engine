@@ -86,6 +86,11 @@ func (h *handlers) exportParts() []exportPart {
 		{"cases", func(ctx context.Context, t string) (any, error) { return st.Cases().List(ctx, t, "", "") }},
 		{"cancellation_charges", func(ctx context.Context, t string) (any, error) { return st.Cancellations().List(ctx, t) }},
 		{"booking_costs_and_extras", func(ctx context.Context, t string) (any, error) { return st.Money().List(ctx, t, "") }},
+		{"fleet_records", func(ctx context.Context, t string) (any, error) { return st.Fleet().Records(ctx, t, "", "") }},
+		{"chauffeur_shifts", func(ctx context.Context, t string) (any, error) {
+			return st.Fleet().Shifts(ctx, t, "", time.Time{}, time.Time{})
+		}},
+		{"trip_log", func(ctx context.Context, t string) (any, error) { return st.Fleet().Log(ctx, t, nil) }},
 		{"chauffeur_confirmations", func(ctx context.Context, t string) (any, error) { return st.TripAcks().List(ctx, t) }},
 		{"price_changes", func(ctx context.Context, t string) (any, error) { return h.svc.PriceChanges(ctx, t) }},
 		{"message_templates", func(ctx context.Context, t string) (any, error) { return st.Templates().List(ctx, t) }},

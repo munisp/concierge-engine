@@ -733,6 +733,9 @@ type Assignment struct {
 	// wired, the boost applied to the match score is recorded here.
 	DemandBoost      float64 `json:"demand_boost,omitempty"`
 	DemandProvenance string  `json:"demand_provenance,omitempty"` // model version or "ml_unavailable"
+	// Warnings (DDPortugal fleet): rules this assignment breaks under the business's "warn" setting
+	// (an expired insurance, a chauffeur off duty...). Returned when assigning; not stored.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type GeoStamp struct {

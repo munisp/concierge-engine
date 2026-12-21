@@ -4,6 +4,7 @@ import type { Assignment, CrewMember, FleetResource } from "../types";
 import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
 import GuestEmails from "../components/GuestEmails";
 import BookingMoney from "../components/BookingMoney";
+import TripTimes from "../components/TripTimes";
 import ExportCSV from "../components/ExportCSV";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
@@ -486,12 +487,13 @@ export default function Dispatch() {
   async function assignBooking(b: DeskBooking) {
     setError("");
     try {
-      await api.post("/v1/dispatch/assignments", {
+      const made = await api.post<{ warnings?: string[] }>("/v1/dispatch/assignments", {
         booking_id: b.id,
         ...(pickCar[b.id] ? { fleet_resource_id: pickCar[b.id] } : {}),
         ...(pickCrew[b.id] ? { crew_member_id: pickCrew[b.id] } : {}),
         ...(pickPartner[b.id] ? { partner_id: pickPartner[b.id] } : {}),
       });
+      if (made?.warnings?.length) setError(`Assigned, but please check: ${made.warnings.join("; ")}.`);
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -760,6 +762,7 @@ export default function Dispatch() {
               <SoundtrackButton bookingID={a.booking_id} onError={setError} />
               <GuestEmails bookingID={a.booking_id} onError={setError} />
               <BookingMoney bookingID={a.booking_id} onError={setError} />
+              <TripTimes assignmentID={a.id} onError={setError} />
               {!a.crew_member_id && (
                 <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
               )}

@@ -32,6 +32,7 @@ import Onboarding from "./pages/Onboarding";
 import Track from "./pages/Track";
 import Kyc from "./pages/Kyc";
 import Profit from "./pages/Profit";
+import Fleet from "./pages/Fleet";
 
 type NavItem = { to: string; label: string; adminOnly?: boolean };
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -58,6 +59,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/insights", label: "Insights" },
   ] },
   { group: "Supply", items: [
+    { to: "/fleet", label: "Fleet" },
     { to: "/partners", label: "Partners" },
     { to: "/catalog", label: "Catalog" },
   ] },
@@ -239,6 +241,7 @@ export default function App() {
             <Route path="/cases" element={<Cases />} />
             <Route path="/kyc" element={<Kyc />} />
             <Route path="/dispatch" element={<Dispatch />} />
+            <Route path="/fleet" element={<Fleet />} />
             <Route path="/partners" element={<Partners />} />
             <Route path="/aging" element={<Aging />} />
             <Route path="/geo" element={<Geo />} />

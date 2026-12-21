@@ -103,6 +103,7 @@ type Services struct {
 	Channels      *ChannelService
 	RateCards     *RateCardService
 	Cancellations *CancellationService
+	Profit        *ProfitService
 	Notices       *NoticeService
 	Folios        *FolioService
 	// PayoutCallbackSecret authenticates adapter payout callbacks (Phase 48).
@@ -207,6 +208,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Channels = &ChannelService{s: s}
 	s.RateCards = &RateCardService{s: s}
 	s.Cancellations = &CancellationService{s: s}
+	s.Profit = &ProfitService{s: s}
 	s.Notices = &NoticeService{s: s, emailURL: deps.EmailURL, sync: deps.SyncNotices}
 	s.Folios = &FolioService{s: s}
 	// Gap 2: search — nil when unconfigured.

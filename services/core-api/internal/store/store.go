@@ -354,6 +354,20 @@ type PartnerStore interface {
 	Update(ctx context.Context, p *model.Partner) error
 }
 
+// MoneyStore (DDPortugal Release 2): costs and extras per booking. bookingID "" lists every entry.
+type MoneyStore interface {
+	Add(ctx context.Context, e *model.MoneyEntry) error
+	List(ctx context.Context, tenantID, bookingID string) ([]model.MoneyEntry, error)
+	Get(ctx context.Context, tenantID, id string) (*model.MoneyEntry, error)
+	Delete(ctx context.Context, tenantID, id string) error
+}
+
+// SettingsStore: one JSON document per business per name. Get returns ErrNotFound when never set.
+type SettingsStore interface {
+	Get(ctx context.Context, tenantID, name string) ([]byte, error)
+	Put(ctx context.Context, tenantID, name string, raw []byte) error
+}
+
 // NoticeStore (DDPortugal guest e-mails). Record refuses a second notice with the same key (ErrConflict).
 type NoticeStore interface {
 	GetSettings(ctx context.Context, tenantID string) (*model.NoticeSettings, error) // ErrNotFound = never set
@@ -672,6 +686,8 @@ type Store interface {
 	Cancellations() CancellationStore
 	TripAcks() TripAckStore
 	Notices() NoticeStore
+	Money() MoneyStore
+	Settings() SettingsStore
 	Folios() FolioStore
 	// DeviceStore (Gap 4): push token registry.
 	Devices() DeviceStore

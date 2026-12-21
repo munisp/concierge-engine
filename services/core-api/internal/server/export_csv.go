@@ -42,6 +42,15 @@ func (h *handlers) exportCSV(w http.ResponseWriter, r *http.Request) {
 		rows, err = h.svc.Partners.List(ctx, tenantID)
 	case "cancellations":
 		rows, err = h.svc.Cancellations.List(ctx, tenantID)
+	case "profit": // DDPortugal FIN-03: one row per booking, ?from=&to= as on the profit report
+		from, to, perr := period(r)
+		if perr != nil {
+			httpx.WriteError(w, perr)
+			return
+		}
+		rows, err = h.svc.Profit.Bookings(ctx, tenantID, from, to)
+	case "costs": // every cost and extra typed in
+		rows, err = h.svc.Store.Money().List(ctx, tenantID, "")
 	default:
 		httpx.WriteError(w, httpx.ErrNotFound)
 		return

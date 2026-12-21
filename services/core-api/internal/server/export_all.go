@@ -78,11 +78,14 @@ func (h *handlers) exportParts() []exportPart {
 		{"payouts", func(ctx context.Context, t string) (any, error) { return st.Payouts().List(ctx, t) }},
 		{"settlements", func(ctx context.Context, t string) (any, error) { return st.Settlements().List(ctx, t) }},
 		{"ledger_postings", func(ctx context.Context, t string) (any, error) { return st.Payments().Postings(ctx, t) }},
-		{"leads", func(ctx context.Context, t string) (any, error) { return h.svc.Leads.List(ctx, t, "", "", exportRowLimit) }},
+		{"leads", func(ctx context.Context, t string) (any, error) {
+			return h.svc.Leads.List(ctx, t, "", "", exportRowLimit)
+		}},
 		{"referrals", func(ctx context.Context, t string) (any, error) { return st.Referrals().List(ctx, t) }},
 		{"reviews", func(ctx context.Context, t string) (any, error) { return st.Reviews().ListAll(ctx, t, exportRowLimit) }},
 		{"cases", func(ctx context.Context, t string) (any, error) { return st.Cases().List(ctx, t, "", "") }},
 		{"cancellation_charges", func(ctx context.Context, t string) (any, error) { return st.Cancellations().List(ctx, t) }},
+		{"booking_costs_and_extras", func(ctx context.Context, t string) (any, error) { return st.Money().List(ctx, t, "") }},
 		{"chauffeur_confirmations", func(ctx context.Context, t string) (any, error) { return st.TripAcks().List(ctx, t) }},
 		{"price_changes", func(ctx context.Context, t string) (any, error) { return h.svc.PriceChanges(ctx, t) }},
 		{"message_templates", func(ctx context.Context, t string) (any, error) { return st.Templates().List(ctx, t) }},

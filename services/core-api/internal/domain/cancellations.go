@@ -120,18 +120,7 @@ func (svc *CancellationService) adjustStatement(ctx context.Context, tenantID st
 					map[string]any{"folio_id": f.ID, "fee_minor": fee, "reason": "statement already issued — adjust it by hand"})
 				return true
 			}
-			_, err := svc.s.Store.Folios().Mutate(ctx, tenantID, f.ID, func(ff *model.Folio) error {
-				var total int64
-				for i := range ff.Lines {
-					if ff.Lines[i].BookingID == b.ID {
-						ff.Lines[i].AmountMinor = fee
-					}
-					total += ff.Lines[i].AmountMinor
-				}
-				ff.TotalMinor = total
-				return nil
-			})
-			return err == nil
+			return svc.s.Store.Folios().SetLineAmount(ctx, tenantID, f.ID, b.ID, fee) == nil
 		}
 	}
 	return false

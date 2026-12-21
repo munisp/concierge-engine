@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
@@ -241,6 +242,39 @@ func (s pgFolios) Mutate(ctx context.Context, tenantID, id string, fn func(f *mo
 		return nil, err
 	}
 	return f, tx.Commit()
+}
+
+func (s pgFolios) SetLineAmount(ctx context.Context, tenantID, folioID, bookingID string, amountMinor int64) error {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	f, err := scanFolio(tx.QueryRowContext(ctx,
+		`SELECT `+folioCols+` FROM partner_folios WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, folioID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return httpx.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if f.State != model.FolioOpen {
+		return httpx.ErrConflict
+	}
+	found := false
+	setLine(f, bookingID, amountMinor, &found)
+	if !found {
+		return httpx.ErrNotFound
+	}
+	lines, err := json.Marshal(f.Lines)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE partner_folios SET lines = $3::jsonb, total_minor = $4 WHERE tenant_id=$1 AND id=$2`,
+		tenantID, folioID, string(lines), f.TotalMinor); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s pgFolios) appendJSON(ctx context.Context, tenantID, id, col string, v any) error {

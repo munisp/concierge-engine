@@ -103,3 +103,43 @@ func TestPGCancellations(t *testing.T) {
 		t.Fatalf("cross-tenant: %+v", l)
 	}
 }
+
+// DDPortugal BKG-08: a cancelled booking's statement line becomes the fee — only on an OPEN statement.
+func TestPGFolioSetLineAmount(t *testing.T) {
+	s := pgTestStore(t)
+	ctx := context.Background()
+	tenant := pgTenant(t, s, "pg-cx-folio")
+	now := time.Now().UTC().Truncate(time.Second)
+	hotel := &model.Partner{ID: newTestUUID(), TenantID: tenant, Name: "PG Cancel Hotel", Verticals: []string{"CHAUFFEUR"},
+		Status: "VETTED", PayoutRail: "MANUAL", Kind: model.PartnerKindHotel, BillToDesk: true, CreatedAt: now}
+	if err := s.Partners().Create(ctx, hotel); err != nil {
+		t.Fatal(err)
+	}
+	f := &model.Folio{ID: newTestUUID(), TenantID: tenant, PartnerID: hotel.ID, Period: "2026-12", Currency: "EUR",
+		State: model.FolioOpen, CreatedAt: now}
+	b1, b2 := newTestUUID(), newTestUUID()
+	for _, l := range []model.FolioLine{{BookingID: b1, QuoteID: newTestUUID(), GuestName: "A", AmountMinor: 9000, CreatedAt: now},
+		{BookingID: b2, QuoteID: newTestUUID(), GuestName: "B", AmountMinor: 8000, CreatedAt: now}} {
+		if _, err := s.Folios().AccrueLine(ctx, f, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, _ := s.Folios().ListForPartner(ctx, tenant, hotel.ID)
+	id := fs[0].ID
+	if err := s.Folios().SetLineAmount(ctx, tenant, id, b1, 4500); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Folios().Get(ctx, tenant, id)
+	if got.TotalMinor != 12500 || got.Lines[0].AmountMinor != 4500 || got.Lines[1].AmountMinor != 8000 {
+		t.Fatalf("after: total %d lines %+v", got.TotalMinor, got.Lines)
+	}
+	if err := s.Folios().SetLineAmount(ctx, tenant, id, newTestUUID(), 1); err != httpx.ErrNotFound {
+		t.Fatalf("unknown booking: %v", err)
+	}
+	if _, err := s.Folios().Mutate(ctx, tenant, id, func(ff *model.Folio) error { ff.State = model.FolioIssued; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Folios().SetLineAmount(ctx, tenant, id, b2, 0); err != httpx.ErrConflict {
+		t.Fatalf("issued statement must not change: %v", err)
+	}
+}

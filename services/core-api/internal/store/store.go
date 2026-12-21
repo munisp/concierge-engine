@@ -395,6 +395,9 @@ type FolioStore interface {
 	// callers on the same folio run one after the other, each seeing the
 	// previous one's result. An error from fn saves nothing.
 	Mutate(ctx context.Context, tenantID, id string, fn func(f *model.Folio) error) (*model.Folio, error)
+	// SetLineAmount (DDPortugal BKG-08) changes one booking's line on an OPEN folio and the folio total, under
+	// the row lock. ErrConflict when the folio is no longer OPEN, ErrNotFound when the booking has no line.
+	SetLineAmount(ctx context.Context, tenantID, folioID, bookingID string, amountMinor int64) error
 	// AppendReminder / AppendDelivery add one entry to the folio's
 	// reminder / delivery log without rewriting the rest of the row.
 	AppendReminder(ctx context.Context, tenantID, id string, r model.FolioReminder) error

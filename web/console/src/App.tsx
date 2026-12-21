@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, getTenantId, setTenantId } from "./api";
 import { canWrite, getSession, signOut } from "./auth";
+import { getLang, setLang, type Lang } from "./i18n";
 import ReadOnlyGuard from "./ReadOnlyGuard";
 import { setBusinessZone } from "./time";
 import Admin from "./pages/Admin";
@@ -125,6 +126,11 @@ function SessionBar() {
           <span className="who-role">{session.role.replace("-", " ")}</span>
         </span>
       </span>
+      <select className="small" aria-label="Language" translate="no" defaultValue={getLang()}
+        onChange={(e) => setLang(e.target.value as Lang)}>
+        <option value="en">English</option>
+        <option value="pt">Português</option>
+      </select>
       <button className="secondary small" onClick={signOut}>Sign out</button>
     </div>
   );

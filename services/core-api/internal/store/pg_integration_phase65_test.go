@@ -143,3 +143,59 @@ func TestPGFolioSetLineAmount(t *testing.T) {
 		t.Fatalf("issued statement must not change: %v", err)
 	}
 }
+
+// DDPortugal guest e-mails: settings round-trip, one notice per key, plate/phone columns.
+func TestPGNotices(t *testing.T) {
+	s := pgTestStore(t)
+	ctx := context.Background()
+	tid := pgTenant(t, s, "pg-notices")
+	if _, err := s.Notices().GetSettings(ctx, tid); err != httpx.ErrNotFound {
+		t.Fatalf("unset settings: %v", err)
+	}
+	st := &model.NoticeSettings{TenantID: tid, Enabled: true, CopyTo: "ops@x.example", Terms: map[string]string{"pt": "Termos"}, UpdatedAt: time.Now().UTC()}
+	if err := s.Notices().PutSettings(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Notices().GetSettings(ctx, tid)
+	if err != nil || !got.Enabled || got.Terms["pt"] != "Termos" {
+		t.Fatalf("settings: %+v %v", got, err)
+	}
+	b := newTestUUID()
+	n := &model.BookingNotice{TenantID: tid, BookingID: b, Key: "confirmation", Kind: "confirmation", Lang: "pt",
+		Recipients: []string{"a@x.example"}, Status: "sent", Subject: "S", SentAt: time.Now().UTC()}
+	if err := s.Notices().Record(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Notices().Record(ctx, n); err != httpx.ErrConflict {
+		t.Fatalf("second: %v", err)
+	}
+	if has, _ := s.Notices().Has(ctx, tid, b, "confirmation"); !has {
+		t.Fatal("has")
+	}
+	if l, _ := s.Notices().ForBooking(ctx, tid, b); len(l) != 1 || l[0].Recipients[0] != "a@x.example" {
+		t.Fatalf("list: %+v", l)
+	}
+	f := &model.FleetResource{ID: newTestUUID(), TenantID: tid, Kind: "VEHICLE", Label: "E Class", Plate: "AA-00-BB", Active: true}
+	if err := s.Dispatch().AddFleetResource(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Dispatch().SetFleetPlate(ctx, tid, f.ID, "BC-22-DO"); err != nil {
+		t.Fatal(err)
+	}
+	c := &model.CrewMember{ID: newTestUUID(), TenantID: tid, FullName: "D S", Phone: "+351961000000", Active: true}
+	if err := s.Dispatch().AddCrewMember(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Dispatch().SetCrewPhone(ctx, tid, c.ID, "+351961263475"); err != nil {
+		t.Fatal(err)
+	}
+	fl, _ := s.Dispatch().ListFleet(ctx, tid)
+	cr, _ := s.Dispatch().ListCrew(ctx, tid)
+	if len(fl) != 1 || fl[0].Plate != "BC-22-DO" || len(cr) != 1 || cr[0].Phone != "+351961263475" {
+		t.Fatalf("plate/phone: %+v %+v", fl, cr)
+	}
+	other := pgTenant(t, s, "pg-notices-b")
+	if err := s.Dispatch().SetFleetPlate(ctx, other, f.ID, "X"); err != httpx.ErrNotFound {
+		t.Fatalf("cross-tenant plate: %v", err)
+	}
+}

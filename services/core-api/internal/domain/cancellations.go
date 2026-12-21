@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
+	"strings"
 	"time"
 
 	"concierge-engine/services/core-api/internal/model"
@@ -22,6 +24,18 @@ func chargeFor(p *model.CancellationPolicy, total int64, firstPickup, now time.T
 		return model.CancelKindFree, 0, 0, hours
 	case noShow:
 		kind, pct = model.CancelKindNoShow, p.NoShowFeePct
+	case len(p.Tiers) > 0:
+		pct = -1
+		for _, t := range sortedTiers(p.Tiers) { // closest tier first
+			if hours < float64(t.WithinHours) {
+				pct = t.FeePct
+				break
+			}
+		}
+		if pct < 0 {
+			return model.CancelKindFree, 0, 0, hours
+		}
+		kind = model.CancelKindLate
 	case hours >= float64(p.FreeHours):
 		return model.CancelKindFree, 0, 0, hours
 	default:
@@ -36,9 +50,23 @@ func chargeFor(p *model.CancellationPolicy, total int64, firstPickup, now time.T
 	return kind, pct, int64(math.Round(float64(total) * float64(pct) / 100)), hours
 }
 
+// sortedTiers: closest to pickup first.
+func sortedTiers(in []model.CancelTier) []model.CancelTier {
+	out := append([]model.CancelTier(nil), in...)
+	sort.Slice(out, func(i, j int) bool { return out[i].WithinHours < out[j].WithinHours })
+	return out
+}
+
 func policyWords(p *model.CancellationPolicy) string {
 	if p == nil {
 		return "no cancellation policy set"
+	}
+	if len(p.Tiers) > 0 {
+		parts := []string{}
+		for _, t := range sortedTiers(p.Tiers) {
+			parts = append(parts, fmt.Sprintf("under %dh %d%%", t.WithinHours, t.FeePct))
+		}
+		return strings.Join(parts, ", ") + fmt.Sprintf("; no-show %d%%", p.NoShowFeePct)
 	}
 	return fmt.Sprintf("free until %dh before pickup, then %d%%; no-show %d%%", p.FreeHours, p.LateFeePct, p.NoShowFeePct)
 }

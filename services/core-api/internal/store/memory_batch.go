@@ -66,6 +66,28 @@ func (s *memDispatch) AssignmentsForBookings(_ context.Context, tenantID string,
 	return out, nil
 }
 
+func (s *memDispatch) SetFleetPlate(_ context.Context, tenantID, id, plate string) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	f, ok := s.m.fleet[tenantID+"/"+id]
+	if !ok {
+		return httpx.ErrNotFound
+	}
+	f.Plate = plate
+	return nil
+}
+
+func (s *memDispatch) SetCrewPhone(_ context.Context, tenantID, id, phone string) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	c, ok := s.m.crew[tenantID+"/"+id]
+	if !ok {
+		return httpx.ErrNotFound
+	}
+	c.Phone = phone
+	return nil
+}
+
 func (s *memDispatch) SetCrewVetted(_ context.Context, tenantID, id string, vetted bool) error {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()

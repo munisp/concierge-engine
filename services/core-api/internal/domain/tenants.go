@@ -83,6 +83,16 @@ func (svc *TenantService) UpdateConfig(ctx context.Context, t *model.Tenant) (*m
 		c.LateFeePct < 0 || c.LateFeePct > 100 || c.NoShowFeePct < 0 || c.NoShowFeePct > 100) {
 		return nil, httpx.ErrValidation // DDPortugal BKG-08
 	}
+	if c := t.PricingRules.Cancellation; c != nil {
+		if len(c.Tiers) > 10 {
+			return nil, httpx.ErrValidation
+		}
+		for _, tr := range c.Tiers {
+			if tr.WithinHours < 1 || tr.WithinHours > 24*90 || tr.FeePct < 0 || tr.FeePct > 100 {
+				return nil, httpx.ErrValidation
+			}
+		}
+	}
 	if h := t.DispatchConfig.TrackingLinkHours; h < 0 || h > 24*90 {
 		return nil, httpx.ErrValidation // DDPortugal TRK-04
 	}

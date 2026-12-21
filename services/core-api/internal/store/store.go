@@ -105,6 +105,9 @@ type DispatchStore interface {
 	ListCrew(ctx context.Context, tenantID string) ([]model.CrewMember, error)
 	// SetCrewVetted marks a chauffeur vetted (or not); ErrNotFound for another business's crew.
 	SetCrewVetted(ctx context.Context, tenantID, id string, vetted bool) error
+	// SetFleetPlate / SetCrewPhone (DDPortugal guest e-mails): ErrNotFound for another business's record.
+	SetFleetPlate(ctx context.Context, tenantID, id, plate string) error
+	SetCrewPhone(ctx context.Context, tenantID, id, phone string) error
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)
@@ -349,6 +352,15 @@ type PartnerStore interface {
 	Get(ctx context.Context, tenantID, id string) (*model.Partner, error)
 	List(ctx context.Context, tenantID string) ([]model.Partner, error)
 	Update(ctx context.Context, p *model.Partner) error
+}
+
+// NoticeStore (DDPortugal guest e-mails). Record refuses a second notice with the same key (ErrConflict).
+type NoticeStore interface {
+	GetSettings(ctx context.Context, tenantID string) (*model.NoticeSettings, error) // ErrNotFound = never set
+	PutSettings(ctx context.Context, s *model.NoticeSettings) error
+	Record(ctx context.Context, n *model.BookingNotice) error
+	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingNotice, error)
+	Has(ctx context.Context, tenantID, bookingID, key string) (bool, error)
 }
 
 // TripAckStore (DDPortugal DSP-07): one confirmation per assignment; Create refuses a second (ErrConflict).
@@ -659,6 +671,7 @@ type Store interface {
 	RateCards() RateCardStore
 	Cancellations() CancellationStore
 	TripAcks() TripAckStore
+	Notices() NoticeStore
 	Folios() FolioStore
 	// DeviceStore (Gap 4): push token registry.
 	Devices() DeviceStore

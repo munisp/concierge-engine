@@ -110,6 +110,10 @@ type partnerDeskBooking struct {
 	Passengers int    `json:"passengers"`
 	ServiceID  string `json:"service_id"`
 	Notes      string `json:"notes"`
+	// DDPortugal booking details (2026-12-21), all optional.
+	FlightNumber    string `json:"flight_number,omitempty"`
+	ClientReference string `json:"client_reference,omitempty"`
+	ChildSeat       string `json:"child_seat,omitempty"`
 	// Key makes a retried submit (double click, flaky network) book once.
 	Key string `json:"idempotency_key"`
 }
@@ -203,7 +207,9 @@ func (h *handlers) partnerDeskBook(w http.ResponseWriter, r *http.Request) {
 	item := model.ServiceItem{
 		Vertical: svc.Vertical, PickupAddress: in.Pickup, DropoffAddress: in.Dropoff,
 		PickupAt: when.Unix(), Passengers: in.Passengers, Notes: notes,
-		Attributes: map[string]string{"catalog_service_id": svc.ID},
+		Attributes:   map[string]string{"catalog_service_id": svc.ID},
+		FlightNumber: in.FlightNumber, ClientReference: in.ClientReference, ChildSeat: in.ChildSeat,
+		PaymentMethod: "partner account",
 	}
 	if in.Room != "" {
 		item.Attributes["partner_ref"] = in.Room

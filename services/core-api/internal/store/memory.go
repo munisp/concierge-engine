@@ -16,138 +16,142 @@ import (
 )
 
 type memory struct {
-	mu            sync.RWMutex
-	tenants       map[string]*model.Tenant
-	tenantSlug    map[string]string
-	clients       map[string]*model.Client
-	preferences   map[string]*model.Preference
-	catalog       map[string]*model.CatalogService
-	requests      map[string]*model.ServiceRequest
-	requestIdem   map[string]string
-	quotes        map[string]*model.Quote
-	bookings      map[string]*model.Booking
-	fleet         map[string]*model.FleetResource
-	crew          map[string]*model.CrewMember
-	assignments   map[string]*model.Assignment
-	geostamps     []model.GeoStamp
-	intents       map[string]*model.PaymentIntent
-	intentIdem    map[string]string
-	postings      map[string]*model.LedgerPosting
-	conversations map[string]*model.Conversation
-	messages      map[string][]model.Message
-	handoffs      map[string]*model.HandoffItem
-	rewards       map[string]*model.ClientReward
-	promos        map[string]*model.PromoCampaign
-	templates     map[string]*model.MessageTemplate
-	reviews       map[string]*model.Review
-	media         map[string]*model.Media            // tenantID/id (Phase 31)
-	leads         map[string]*model.Lead             // tenantID/id (Phase 36)
-	leadIdem      map[string]string                  // tenant/key → lead id
-	chauffLinks   map[string]*model.ChauffeurLink    // tenant/client/crew (Phase 62)
-	rateCards     map[string]*model.RateCard         // tenant/partner/vertical (Phase 65)
-	cancellations map[string]*model.CancellationCharge
-	tripAcks      map[string]*model.TripAck
-	folios        map[string]*model.Folio            // tenant/partner/period/currency (Phase 66)
-	spend         map[string]*model.CampaignSpend    // tenantID/id (Phase 40)
-	spendIdem     map[string]string                  // tenant/key → spend id
-	suppressions  map[string]*model.EmailSuppression // tenantID/email (Phase 41)
-	consentEvents []*model.ConsentEvent              // append-only evidence ledger (Phase 44)
-	kycCases      map[string]*model.KycCase          // tenantID/id (Phase 47)
-	kycIdem       map[string]string                  // tenant/key → case id
-	soundscapes   map[string]*model.Soundscape       // tenantID/id (Phase 59)
-	soundIdem     map[string]string                  // tenant/key → soundscape id
-	legs          map[string]*model.ItineraryLeg     // tenantID/id (Phase 61)
-	batches       map[string]*model.SettlementBatch  // tenantID/id (Phase 48)
-	batchIdem     map[string]string                  // tenant/key → batch id
-	outbox        []model.OutboxEvent
-	attribution   []model.AttributionEvent
-	partners      map[string]*model.Partner
-	corporate     map[string]*model.CorporateAccount
-	invoices      map[string]*model.CorporateInvoice
-	invoiceIdem   map[string]string
-	apiKeys       map[string]*model.ApiKey
-	webhookSubs   map[string]*model.WebhookSubscription
-	webhookDlvs   map[string]*model.WebhookDelivery
-	referrals     map[string]*model.Referral
-	referralIdem  map[string]string
-	cases         map[string]*model.Case
-	caseIdem      map[string]string
-	caseTasks     map[string]*model.CaseTask
-	caseNotes     map[string][]model.CaseNote
-	embeddings    map[string]map[string][]float32  // tenantID -> caseID -> vector
-	geoAreas      map[string]*model.ServiceArea    // tenantID|areaID
-	receipts      map[string]*model.MessageReceipt // tenantID|externalRef|status (idempotent)
-	receiptLinks  map[string]string                // tenantID|externalRef -> caseID (first link wins)
-	outreachSends map[string]*model.OutreachSend   // tenantID|idempotencyKey (idempotent)
-	payouts       map[string]*model.Payout
-	payoutIdem    map[string]string
-	audit         []model.AuditEntry
-	deviceTokens  map[string]*model.DeviceToken // tenantID|id (Gap 4)
+	mu             sync.RWMutex
+	tenants        map[string]*model.Tenant
+	tenantSlug     map[string]string
+	clients        map[string]*model.Client
+	preferences    map[string]*model.Preference
+	catalog        map[string]*model.CatalogService
+	requests       map[string]*model.ServiceRequest
+	requestIdem    map[string]string
+	quotes         map[string]*model.Quote
+	bookings       map[string]*model.Booking
+	fleet          map[string]*model.FleetResource
+	crew           map[string]*model.CrewMember
+	assignments    map[string]*model.Assignment
+	geostamps      []model.GeoStamp
+	intents        map[string]*model.PaymentIntent
+	intentIdem     map[string]string
+	postings       map[string]*model.LedgerPosting
+	conversations  map[string]*model.Conversation
+	messages       map[string][]model.Message
+	handoffs       map[string]*model.HandoffItem
+	rewards        map[string]*model.ClientReward
+	promos         map[string]*model.PromoCampaign
+	templates      map[string]*model.MessageTemplate
+	reviews        map[string]*model.Review
+	media          map[string]*model.Media         // tenantID/id (Phase 31)
+	leads          map[string]*model.Lead          // tenantID/id (Phase 36)
+	leadIdem       map[string]string               // tenant/key → lead id
+	chauffLinks    map[string]*model.ChauffeurLink // tenant/client/crew (Phase 62)
+	rateCards      map[string]*model.RateCard      // tenant/partner/vertical (Phase 65)
+	cancellations  map[string]*model.CancellationCharge
+	tripAcks       map[string]*model.TripAck
+	noticeSettings map[string]*model.NoticeSettings
+	bookingNotices map[string]*model.BookingNotice
+	folios         map[string]*model.Folio            // tenant/partner/period/currency (Phase 66)
+	spend          map[string]*model.CampaignSpend    // tenantID/id (Phase 40)
+	spendIdem      map[string]string                  // tenant/key → spend id
+	suppressions   map[string]*model.EmailSuppression // tenantID/email (Phase 41)
+	consentEvents  []*model.ConsentEvent              // append-only evidence ledger (Phase 44)
+	kycCases       map[string]*model.KycCase          // tenantID/id (Phase 47)
+	kycIdem        map[string]string                  // tenant/key → case id
+	soundscapes    map[string]*model.Soundscape       // tenantID/id (Phase 59)
+	soundIdem      map[string]string                  // tenant/key → soundscape id
+	legs           map[string]*model.ItineraryLeg     // tenantID/id (Phase 61)
+	batches        map[string]*model.SettlementBatch  // tenantID/id (Phase 48)
+	batchIdem      map[string]string                  // tenant/key → batch id
+	outbox         []model.OutboxEvent
+	attribution    []model.AttributionEvent
+	partners       map[string]*model.Partner
+	corporate      map[string]*model.CorporateAccount
+	invoices       map[string]*model.CorporateInvoice
+	invoiceIdem    map[string]string
+	apiKeys        map[string]*model.ApiKey
+	webhookSubs    map[string]*model.WebhookSubscription
+	webhookDlvs    map[string]*model.WebhookDelivery
+	referrals      map[string]*model.Referral
+	referralIdem   map[string]string
+	cases          map[string]*model.Case
+	caseIdem       map[string]string
+	caseTasks      map[string]*model.CaseTask
+	caseNotes      map[string][]model.CaseNote
+	embeddings     map[string]map[string][]float32  // tenantID -> caseID -> vector
+	geoAreas       map[string]*model.ServiceArea    // tenantID|areaID
+	receipts       map[string]*model.MessageReceipt // tenantID|externalRef|status (idempotent)
+	receiptLinks   map[string]string                // tenantID|externalRef -> caseID (first link wins)
+	outreachSends  map[string]*model.OutreachSend   // tenantID|idempotencyKey (idempotent)
+	payouts        map[string]*model.Payout
+	payoutIdem     map[string]string
+	audit          []model.AuditEntry
+	deviceTokens   map[string]*model.DeviceToken // tenantID|id (Gap 4)
 }
 
 func NewMemory() Store {
 	return &memory{
-		tenants:       map[string]*model.Tenant{},
-		tenantSlug:    map[string]string{},
-		clients:       map[string]*model.Client{},
-		preferences:   map[string]*model.Preference{},
-		catalog:       map[string]*model.CatalogService{},
-		requests:      map[string]*model.ServiceRequest{},
-		requestIdem:   map[string]string{},
-		quotes:        map[string]*model.Quote{},
-		bookings:      map[string]*model.Booking{},
-		fleet:         map[string]*model.FleetResource{},
-		crew:          map[string]*model.CrewMember{},
-		assignments:   map[string]*model.Assignment{},
-		intents:       map[string]*model.PaymentIntent{},
-		intentIdem:    map[string]string{},
-		postings:      map[string]*model.LedgerPosting{},
-		conversations: map[string]*model.Conversation{},
-		messages:      map[string][]model.Message{},
-		handoffs:      map[string]*model.HandoffItem{},
-		rewards:       map[string]*model.ClientReward{},
-		promos:        map[string]*model.PromoCampaign{},
-		templates:     map[string]*model.MessageTemplate{},
-		reviews:       map[string]*model.Review{},
-		leads:         map[string]*model.Lead{},
-		leadIdem:      map[string]string{},
-		chauffLinks:   map[string]*model.ChauffeurLink{},
-		rateCards:     map[string]*model.RateCard{},
-		cancellations: map[string]*model.CancellationCharge{},
-		tripAcks:      map[string]*model.TripAck{},
-		folios:        map[string]*model.Folio{},
-		spend:         map[string]*model.CampaignSpend{},
-		spendIdem:     map[string]string{},
-		suppressions:  map[string]*model.EmailSuppression{},
-		media:         map[string]*model.Media{},
-		partners:      map[string]*model.Partner{},
-		corporate:     map[string]*model.CorporateAccount{},
-		invoices:      map[string]*model.CorporateInvoice{},
-		invoiceIdem:   map[string]string{},
-		payouts:       map[string]*model.Payout{},
-		payoutIdem:    map[string]string{},
-		apiKeys:       map[string]*model.ApiKey{},
-		webhookSubs:   map[string]*model.WebhookSubscription{},
-		webhookDlvs:   map[string]*model.WebhookDelivery{},
-		referrals:     map[string]*model.Referral{},
-		referralIdem:  map[string]string{},
-		cases:         map[string]*model.Case{},
-		caseIdem:      map[string]string{},
-		caseTasks:     map[string]*model.CaseTask{},
-		caseNotes:     map[string][]model.CaseNote{},
-		embeddings:    map[string]map[string][]float32{},
-		geoAreas:      map[string]*model.ServiceArea{},
-		receipts:      map[string]*model.MessageReceipt{},
-		receiptLinks:  map[string]string{},
-		outreachSends: map[string]*model.OutreachSend{},
-		kycCases:      map[string]*model.KycCase{},
-		kycIdem:       map[string]string{},
-		soundscapes:   map[string]*model.Soundscape{},
-		soundIdem:     map[string]string{},
-		legs:          map[string]*model.ItineraryLeg{},
-		batches:       map[string]*model.SettlementBatch{},
-		batchIdem:     map[string]string{},
-		deviceTokens:  map[string]*model.DeviceToken{},
+		tenants:        map[string]*model.Tenant{},
+		tenantSlug:     map[string]string{},
+		clients:        map[string]*model.Client{},
+		preferences:    map[string]*model.Preference{},
+		catalog:        map[string]*model.CatalogService{},
+		requests:       map[string]*model.ServiceRequest{},
+		requestIdem:    map[string]string{},
+		quotes:         map[string]*model.Quote{},
+		bookings:       map[string]*model.Booking{},
+		fleet:          map[string]*model.FleetResource{},
+		crew:           map[string]*model.CrewMember{},
+		assignments:    map[string]*model.Assignment{},
+		intents:        map[string]*model.PaymentIntent{},
+		intentIdem:     map[string]string{},
+		postings:       map[string]*model.LedgerPosting{},
+		conversations:  map[string]*model.Conversation{},
+		messages:       map[string][]model.Message{},
+		handoffs:       map[string]*model.HandoffItem{},
+		rewards:        map[string]*model.ClientReward{},
+		promos:         map[string]*model.PromoCampaign{},
+		templates:      map[string]*model.MessageTemplate{},
+		reviews:        map[string]*model.Review{},
+		leads:          map[string]*model.Lead{},
+		leadIdem:       map[string]string{},
+		chauffLinks:    map[string]*model.ChauffeurLink{},
+		rateCards:      map[string]*model.RateCard{},
+		cancellations:  map[string]*model.CancellationCharge{},
+		tripAcks:       map[string]*model.TripAck{},
+		noticeSettings: map[string]*model.NoticeSettings{},
+		bookingNotices: map[string]*model.BookingNotice{},
+		folios:         map[string]*model.Folio{},
+		spend:          map[string]*model.CampaignSpend{},
+		spendIdem:      map[string]string{},
+		suppressions:   map[string]*model.EmailSuppression{},
+		media:          map[string]*model.Media{},
+		partners:       map[string]*model.Partner{},
+		corporate:      map[string]*model.CorporateAccount{},
+		invoices:       map[string]*model.CorporateInvoice{},
+		invoiceIdem:    map[string]string{},
+		payouts:        map[string]*model.Payout{},
+		payoutIdem:     map[string]string{},
+		apiKeys:        map[string]*model.ApiKey{},
+		webhookSubs:    map[string]*model.WebhookSubscription{},
+		webhookDlvs:    map[string]*model.WebhookDelivery{},
+		referrals:      map[string]*model.Referral{},
+		referralIdem:   map[string]string{},
+		cases:          map[string]*model.Case{},
+		caseIdem:       map[string]string{},
+		caseTasks:      map[string]*model.CaseTask{},
+		caseNotes:      map[string][]model.CaseNote{},
+		embeddings:     map[string]map[string][]float32{},
+		geoAreas:       map[string]*model.ServiceArea{},
+		receipts:       map[string]*model.MessageReceipt{},
+		receiptLinks:   map[string]string{},
+		outreachSends:  map[string]*model.OutreachSend{},
+		kycCases:       map[string]*model.KycCase{},
+		kycIdem:        map[string]string{},
+		soundscapes:    map[string]*model.Soundscape{},
+		soundIdem:      map[string]string{},
+		legs:           map[string]*model.ItineraryLeg{},
+		batches:        map[string]*model.SettlementBatch{},
+		batchIdem:      map[string]string{},
+		deviceTokens:   map[string]*model.DeviceToken{},
 	}
 }
 

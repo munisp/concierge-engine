@@ -230,10 +230,20 @@ type PricingRules struct {
 
 // CancellationPolicy: cancelling a confirmed booking up to FreeHours before the first pickup costs nothing;
 // later it costs LateFeePct of the booking total. A passenger who does not show costs NoShowFeePct.
+//
+// Tiers, when set, replace FreeHours/LateFeePct: each says "cancelled less than WithinHours before pickup costs
+// FeePct"; the closest tier that applies wins. DDPortugal: [{48, 50}, {24, 100}] = free before 48 h, 50% from
+// 48 h to 24 h, 100% under 24 h.
 type CancellationPolicy struct {
-	FreeHours    int `json:"free_hours"`
-	LateFeePct   int `json:"late_fee_pct"`    // 0–100
-	NoShowFeePct int `json:"no_show_fee_pct"` // 0–100
+	FreeHours    int          `json:"free_hours"`
+	LateFeePct   int          `json:"late_fee_pct"`    // 0–100
+	NoShowFeePct int          `json:"no_show_fee_pct"` // 0–100
+	Tiers        []CancelTier `json:"tiers,omitempty"`
+}
+
+type CancelTier struct {
+	WithinHours int `json:"within_hours"`
+	FeePct      int `json:"fee_pct"`
 }
 
 // FolioTerms resolves the tenant's bill-to-desk payment terms in days
@@ -602,6 +612,14 @@ type ServiceItem struct {
 	Hours          int               `json:"hours,omitempty"`
 	Notes          string            `json:"notes,omitempty"`
 	Attributes     map[string]string `json:"attributes,omitempty"`
+	// Booking details (DDPortugal, 2026-12-21): what their confirmation e-mails carry.
+	FlightNumber    string `json:"flight_number,omitempty"`
+	ClientReference string `json:"client_reference,omitempty"` // the agency's or guest's own reference
+	ChildSeat       string `json:"child_seat,omitempty"`       // e.g. "1 booster seat"
+	Stops           []Stop `json:"stops,omitempty"`            // extra stops on the way, with waiting time
+	BillingName     string `json:"billing_name,omitempty"`     // who pays, when not the guest
+	BillingEmail    string `json:"billing_email,omitempty"`
+	PaymentMethod   string `json:"payment_method,omitempty"` // e.g. card, bank transfer, partner account
 }
 
 type ServiceRequest struct {
@@ -666,6 +684,7 @@ type FleetResource struct {
 	TenantID     string  `json:"tenant_id"`
 	Kind         string  `json:"kind"`
 	Label        string  `json:"label"`
+	Plate        string  `json:"plate,omitempty"` // licence plate, shown to the guest with the chauffeur's details
 	PartnerID    string  `json:"partner_id,omitempty"`
 	QualityScore float64 `json:"quality_score"`
 	Active       bool    `json:"active"`
@@ -675,6 +694,7 @@ type CrewMember struct {
 	ID           string   `json:"id"`
 	TenantID     string   `json:"tenant_id"`
 	FullName     string   `json:"full_name"`
+	Phone        string   `json:"phone,omitempty"` // shown to the guest with the chauffeur's details
 	Certificates []string `json:"certificates"`
 	// Phase 62 chauffeur matching: declared capabilities the matcher
 	// scores against the rider's validated preference vocabulary.

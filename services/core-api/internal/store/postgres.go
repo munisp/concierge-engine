@@ -791,9 +791,9 @@ func (s pgDispatch) AddFleetResource(ctx context.Context, f *model.FleetResource
 	}
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO fleet_resources (id, tenant_id, kind, label, partner_id, quality_score, active)
-		 VALUES ($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7)`,
-		f.ID, f.TenantID, f.Kind, f.Label, f.PartnerID, f.QualityScore, f.Active)
+		`INSERT INTO fleet_resources (id, tenant_id, kind, label, partner_id, quality_score, active, plate)
+		 VALUES ($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7,$8)`,
+		f.ID, f.TenantID, f.Kind, f.Label, f.PartnerID, f.QualityScore, f.Active, f.Plate)
 	if err != nil {
 		return err
 	}
@@ -807,7 +807,7 @@ func (s pgDispatch) ListFleet(ctx context.Context, tenantID string) ([]model.Fle
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, tenant_id, kind, label, coalesce(partner_id::text,''), quality_score, active FROM fleet_resources ORDER BY label`)
+		`SELECT id, tenant_id, kind, label, coalesce(partner_id::text,''), quality_score, active, plate FROM fleet_resources ORDER BY label`)
 	if err != nil {
 		return nil, err
 	}
@@ -815,7 +815,7 @@ func (s pgDispatch) ListFleet(ctx context.Context, tenantID string) ([]model.Fle
 	out := []model.FleetResource{}
 	for rows.Next() {
 		var f model.FleetResource
-		if err := rows.Scan(&f.ID, &f.TenantID, &f.Kind, &f.Label, &f.PartnerID, &f.QualityScore, &f.Active); err != nil {
+		if err := rows.Scan(&f.ID, &f.TenantID, &f.Kind, &f.Label, &f.PartnerID, &f.QualityScore, &f.Active, &f.Plate); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -836,9 +836,9 @@ func (s pgDispatch) AddCrewMember(ctx context.Context, c *model.CrewMember) erro
 	langs := marshalStringSlice(c.Languages)
 	styles := marshalStringSlice(c.Styles)
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO crew_members (id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		c.ID, c.TenantID, c.FullName, certs, langs, styles, c.QualityScore, c.Active, c.Vetted)
+		`INSERT INTO crew_members (id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted, phone)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		c.ID, c.TenantID, c.FullName, certs, langs, styles, c.QualityScore, c.Active, c.Vetted, c.Phone)
 	if err != nil {
 		return err
 	}
@@ -852,7 +852,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted FROM crew_members ORDER BY full_name`)
+		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted, phone FROM crew_members ORDER BY full_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +861,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	for rows.Next() {
 		var c model.CrewMember
 		var certs, langs, styles []byte
-		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted); err != nil {
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted, &c.Phone); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(certs, &c.Certificates)

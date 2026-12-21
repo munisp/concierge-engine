@@ -68,6 +68,11 @@ class SendRequest(BaseModel):
     unsubscribe_url: str = ""
     client_id: str = ""
     campaign: str = ""
+    # Guest e-mails (2026-12-21): an HTML version, copies, a reply-to address and the business's name as sender.
+    html: str = ""
+    cc: list[str] = []
+    reply_to: str = ""
+    from_name: str = ""
 
 
 @app.get("/healthz")
@@ -84,13 +89,14 @@ def outbound(req: SendRequest) -> dict[str, Any]:
         SMTP_CFG, to=req.to, subject=req.subject, body=req.body,
         unsubscribe_url=req.unsubscribe_url,
         tracking_base=PUBLIC_BASE, tracking_secret=TRACKING_SECRET,
-        tenant_id=req.tenant_id, client_id=req.client_id, send_ref=send_ref)
+        tenant_id=req.tenant_id, client_id=req.client_id, send_ref=send_ref,
+        html=req.html, cc=req.cc, reply_to=req.reply_to, from_name=req.from_name)
     if not SMTP_CFG.configured:
-        sandbox.sent.append({"tenant_id": req.tenant_id, "to": req.to,
+        sandbox.sent.append({"tenant_id": req.tenant_id, "to": req.to, "cc": req.cc,
                              "subject": req.subject, "message_id": message_id})
         return {"mode": "sandbox", "message_id": message_id}
     try:
-        send(SMTP_CFG, msg, req.to)
+        send(SMTP_CFG, msg, req.to, cc=req.cc)
     except Exception as exc:  # noqa: BLE001 — core-api records the failure
         return {"mode": "held", "reason": f"smtp: {exc.__class__.__name__}: {exc}"}
     return {"mode": "smtp", "message_id": message_id, "send_ref": send_ref}

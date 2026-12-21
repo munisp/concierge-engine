@@ -63,6 +63,8 @@ type Deps struct {
 	// Phase ML: ML scoring service (fraud gate, demand hints). Empty = disabled.
 	MLURL string
 	Now   func() time.Time
+	// SyncNotices: guest e-mails go out in the caller's goroutine (tests).
+	SyncNotices bool
 }
 
 type Services struct {
@@ -101,6 +103,7 @@ type Services struct {
 	Channels      *ChannelService
 	RateCards     *RateCardService
 	Cancellations *CancellationService
+	Notices       *NoticeService
 	Folios        *FolioService
 	// PayoutCallbackSecret authenticates adapter payout callbacks (Phase 48).
 	PayoutCallbackSecret string
@@ -204,6 +207,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Channels = &ChannelService{s: s}
 	s.RateCards = &RateCardService{s: s}
 	s.Cancellations = &CancellationService{s: s}
+	s.Notices = &NoticeService{s: s, emailURL: deps.EmailURL, sync: deps.SyncNotices}
 	s.Folios = &FolioService{s: s}
 	// Gap 2: search — nil when unconfigured.
 	if deps.OpenSearchURL != "" {

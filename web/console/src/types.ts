@@ -4,7 +4,9 @@ export interface Tenant {
   name: string;
   archetype: string;
   autonomy_dial: number;
-  pricing_rules: { currency: string; deposit_pct: number; platform_fee_pct: number };
+  pricing_rules: { currency: string; deposit_pct: number; platform_fee_pct: number;
+    cancellation?: { free_hours: number; late_fee_pct: number; no_show_fee_pct: number; tiers?: { within_hours: number; fee_pct: number }[] };
+    require_change_reason?: boolean };
   sla_config?: { quote_sla_seconds: number; case_sla_hours?: Record<string, number> };
   tax_config?: { engine?: string; country?: string; vat_rate_bp?: number; prices_include_tax?: boolean };
   payment_config?: { disable_stripe?: boolean; disable_paystack?: boolean };
@@ -35,7 +37,8 @@ export interface Tenant {
   };
   outreach_config?: { marketing_cap_7d?: number };
   operator_config?: { alert_phones?: string[] };
-  dispatch_config?: { turnaround_minutes?: number; default_duration_minutes?: number };
+  dispatch_config?: { turnaround_minutes?: number; default_duration_minutes?: number; tracking_link_hours?: number; ack_within_minutes?: number;
+    duplicate_window_minutes?: number; duplicate_check_off?: boolean };
   lifecycle_config?: { disabled?: boolean; post_trip_hours?: number; win_back_days?: number; lead_nudge_days?: number };
   retention_config?: { disabled?: boolean; geo_stamps_days?: number; message_bodies_days?: number; attribution_days?: number };
   time_zone?: string;
@@ -62,6 +65,7 @@ export interface ServiceItem {
 
 export interface ServiceRequest {
   id: string;
+  possible_duplicate_of?: string[]; // DDPortugal CHN-04
   tenant_id: string;
   client_id: string;
   state: string;
@@ -146,6 +150,7 @@ export interface FleetResource {
   id: string;
   kind: string;
   label: string;
+  plate?: string;
   partner_id?: string;
   quality_score: number;
   active: boolean;
@@ -154,6 +159,7 @@ export interface FleetResource {
 export interface CrewMember {
   id: string;
   full_name: string;
+  phone?: string;
   certificates: string[];
   languages?: string[]; // Phase 62 BCP-47
   styles?: string[]; // Phase 62 ride.conversation enum

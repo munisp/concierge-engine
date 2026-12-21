@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, getTenantId, setTenantId } from "./api";
 import { canWrite, getSession, signOut } from "./auth";
+import { getLang, setLang, type Lang } from "./i18n";
 import ReadOnlyGuard from "./ReadOnlyGuard";
 import { setBusinessZone } from "./time";
 import Admin from "./pages/Admin";
@@ -30,6 +31,7 @@ import Studio from "./pages/Studio";
 import Onboarding from "./pages/Onboarding";
 import Track from "./pages/Track";
 import Kyc from "./pages/Kyc";
+import Profit from "./pages/Profit";
 
 type NavItem = { to: string; label: string; adminOnly?: boolean };
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -41,6 +43,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/kyc", label: "KYC checks" },
   ] },
   { group: "Money & service", items: [
+    { to: "/profit", label: "Profit" },
     { to: "/receipts", label: "Receipts & SLA" },
     { to: "/aging", label: "Aging" },
     { to: "/geo", label: "Geo" },
@@ -125,6 +128,11 @@ function SessionBar() {
           <span className="who-role">{session.role.replace("-", " ")}</span>
         </span>
       </span>
+      <select className="small" aria-label="Language" translate="no" defaultValue={getLang()}
+        onChange={(e) => setLang(e.target.value as Lang)}>
+        <option value="en">English</option>
+        <option value="pt">Português</option>
+      </select>
       <button className="secondary small" onClick={signOut}>Sign out</button>
     </div>
   );
@@ -136,7 +144,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
     <aside className="sidebar">
       <div className="side-brand">
         <Mark />
-        <span>Concierge<small>Engine</small></span>
+        <span translate="no">Concierge<small>Engine</small></span>
       </div>
       <nav className="side-nav" aria-label="Main">
         {NAV.map((g) => (
@@ -234,6 +242,7 @@ export default function App() {
             <Route path="/partners" element={<Partners />} />
             <Route path="/aging" element={<Aging />} />
             <Route path="/geo" element={<Geo />} />
+            <Route path="/profit" element={<Profit />} />
             <Route path="/receipts" element={<Receipts />} />
             <Route path="/growth" element={<Growth />} />
             <Route path="/sequences" element={<Sequences />} />

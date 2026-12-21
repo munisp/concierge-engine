@@ -73,6 +73,16 @@ type Tenant struct {
 type DispatchConfig struct {
 	TurnaroundMinutes      int `json:"turnaround_minutes,omitempty"`
 	DefaultDurationMinutes int `json:"default_duration_minutes,omitempty"`
+	// TrackingLinkHours (DDPortugal TRK-04): how long the guest's tracking link stays open after the trip's
+	// window ends. 0 = 48 hours. Once the trip is over the car's position is never shown again.
+	TrackingLinkHours int `json:"tracking_link_hours,omitempty"`
+	// AckWithinMinutes (DDPortugal DSP-07): an in-house chauffeur should confirm a job within this many
+	// minutes of being given it; later, the dispatch board flags it. 0 = 30 minutes.
+	AckWithinMinutes int `json:"ack_within_minutes,omitempty"`
+	// Duplicate warning (DDPortugal CHN-04): two live requests of one client with pick-ups this many minutes
+	// apart or less are flagged (never blocked). 0 = 120 minutes; DuplicateCheckOff switches the warning off.
+	DuplicateWindowMinutes int  `json:"duplicate_window_minutes,omitempty"`
+	DuplicateCheckOff      bool `json:"duplicate_check_off,omitempty"`
 }
 
 // LifecycleConfig is the tenant's always-on client-engagement posture
@@ -210,6 +220,30 @@ type PricingRules struct {
 	// folios — days after issue before the statement is overdue and the
 	// dunning cadence starts. 0 = platform default (14).
 	FolioTermsDays int `json:"folio_terms_days,omitempty"`
+	// Cancellation (DDPortugal BKG-08, 2026-12-21): the business's own cancellation and no-show policy.
+	// Unset = no fee is ever charged.
+	Cancellation *CancellationPolicy `json:"cancellation,omitempty"`
+	// RequireChangeReason (DDPortugal FIN-09): staff must give a reason to change a price (catalog prices,
+	// partner rate cards, these pricing rules) or to refund. Reasons are recorded whenever given.
+	RequireChangeReason bool `json:"require_change_reason,omitempty"`
+}
+
+// CancellationPolicy: cancelling a confirmed booking up to FreeHours before the first pickup costs nothing;
+// later it costs LateFeePct of the booking total. A passenger who does not show costs NoShowFeePct.
+//
+// Tiers, when set, replace FreeHours/LateFeePct: each says "cancelled less than WithinHours before pickup costs
+// FeePct"; the closest tier that applies wins. DDPortugal: [{48, 50}, {24, 100}] = free before 48 h, 50% from
+// 48 h to 24 h, 100% under 24 h.
+type CancellationPolicy struct {
+	FreeHours    int          `json:"free_hours"`
+	LateFeePct   int          `json:"late_fee_pct"`    // 0–100
+	NoShowFeePct int          `json:"no_show_fee_pct"` // 0–100
+	Tiers        []CancelTier `json:"tiers,omitempty"`
+}
+
+type CancelTier struct {
+	WithinHours int `json:"within_hours"`
+	FeePct      int `json:"fee_pct"`
 }
 
 // FolioTerms resolves the tenant's bill-to-desk payment terms in days
@@ -578,6 +612,14 @@ type ServiceItem struct {
 	Hours          int               `json:"hours,omitempty"`
 	Notes          string            `json:"notes,omitempty"`
 	Attributes     map[string]string `json:"attributes,omitempty"`
+	// Booking details (DDPortugal, 2026-12-21): what their confirmation e-mails carry.
+	FlightNumber    string `json:"flight_number,omitempty"`
+	ClientReference string `json:"client_reference,omitempty"` // the agency's or guest's own reference
+	ChildSeat       string `json:"child_seat,omitempty"`       // e.g. "1 booster seat"
+	Stops           []Stop `json:"stops,omitempty"`            // extra stops on the way, with waiting time
+	BillingName     string `json:"billing_name,omitempty"`     // who pays, when not the guest
+	BillingEmail    string `json:"billing_email,omitempty"`
+	PaymentMethod   string `json:"payment_method,omitempty"` // e.g. card, bank transfer, partner account
 }
 
 type ServiceRequest struct {
@@ -596,6 +638,9 @@ type ServiceRequest struct {
 	IdempotencyKey  string    `json:"-"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
+	// PossibleDuplicateOf (DDPortugal CHN-04): worked out when the request is created, not stored — the
+	// client's other live requests with a pick-up close to this one's.
+	PossibleDuplicateOf []string `json:"possible_duplicate_of,omitempty"`
 }
 
 type QuoteLine struct {
@@ -639,6 +684,7 @@ type FleetResource struct {
 	TenantID     string  `json:"tenant_id"`
 	Kind         string  `json:"kind"`
 	Label        string  `json:"label"`
+	Plate        string  `json:"plate,omitempty"` // licence plate, shown to the guest with the chauffeur's details
 	PartnerID    string  `json:"partner_id,omitempty"`
 	QualityScore float64 `json:"quality_score"`
 	Active       bool    `json:"active"`
@@ -648,6 +694,7 @@ type CrewMember struct {
 	ID           string   `json:"id"`
 	TenantID     string   `json:"tenant_id"`
 	FullName     string   `json:"full_name"`
+	Phone        string   `json:"phone,omitempty"` // shown to the guest with the chauffeur's details
 	Certificates []string `json:"certificates"`
 	// Phase 62 chauffeur matching: declared capabilities the matcher
 	// scores against the rider's validated preference vocabulary.

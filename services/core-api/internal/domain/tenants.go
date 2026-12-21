@@ -79,6 +79,29 @@ func (svc *TenantService) UpdateConfig(ctx context.Context, t *model.Tenant) (*m
 	if !ValidTimeZone(t.TimeZone) {
 		return nil, httpx.ErrValidation
 	}
+	if c := t.PricingRules.Cancellation; c != nil && (c.FreeHours < 0 || c.FreeHours > 24*30 ||
+		c.LateFeePct < 0 || c.LateFeePct > 100 || c.NoShowFeePct < 0 || c.NoShowFeePct > 100) {
+		return nil, httpx.ErrValidation // DDPortugal BKG-08
+	}
+	if c := t.PricingRules.Cancellation; c != nil {
+		if len(c.Tiers) > 10 {
+			return nil, httpx.ErrValidation
+		}
+		for _, tr := range c.Tiers {
+			if tr.WithinHours < 1 || tr.WithinHours > 24*90 || tr.FeePct < 0 || tr.FeePct > 100 {
+				return nil, httpx.ErrValidation
+			}
+		}
+	}
+	if h := t.DispatchConfig.TrackingLinkHours; h < 0 || h > 24*90 {
+		return nil, httpx.ErrValidation // DDPortugal TRK-04
+	}
+	if m := t.DispatchConfig.AckWithinMinutes; m < 0 || m > 24*60 {
+		return nil, httpx.ErrValidation // DDPortugal DSP-07
+	}
+	if m := t.DispatchConfig.DuplicateWindowMinutes; m < 0 || m > 7*24*60 {
+		return nil, httpx.ErrValidation // DDPortugal CHN-04
+	}
 	if err := svc.s.Store.Tenants().UpdateConfig(ctx, t); err != nil {
 		return nil, err
 	}

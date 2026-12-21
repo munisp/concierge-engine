@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
+import GuestEmails from "../components/GuestEmails";
+import BookingMoney from "../components/BookingMoney";
+import ExportCSV from "../components/ExportCSV";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
 // (assignment / trip_status / geostamp events).
@@ -81,6 +84,86 @@ type OpenRequest = {
 const ORIGIN_LABEL: Record<string, string> = {
   website: "Website", partner: "Partner", staff: "Staff", chat: "Chat",
 };
+
+// DDPortugal CHN-04: the same guest booked twice for about the same time. Staff decide; nothing is blocked.
+type DupPair = { client_id: string; request_a: string; request_b: string; state_a: string; state_b: string;
+  pickup_at: number; pickup_address: string; source_a: string; source_b: string };
+
+function PossibleDuplicates({ onError }: { onError: (m: string) => void }) {
+  const [rows, setRows] = useState<DupPair[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const load = () => void api.get<DupPair[]>("/v1/requests/duplicates").then(setRows).catch(() => setRows([]));
+  useEffect(load, []);
+  async function cancel(id: string) {
+    try {
+      await api.post(`/v1/requests/${id}/transition`, { to: "CANCELLED" });
+      load();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const shown = rows.filter((r) => !dismissed.includes(r.request_a + r.request_b));
+  if (shown.length === 0) return null;
+  const words = (state: string, source: string) => `${state.toLowerCase().replace(/_/g, " ")}, ${source || "direct"}`;
+  return (
+    <div className="card desk">
+      <h2>Possible double bookings ({shown.length})</h2>
+      <p className="muted">The same guest has two bookings for about the same time and place. Cancel one if it is a mistake.</p>
+      <table>
+        <thead><tr><th>Pick-up</th><th>Where</th><th>First booking</th><th>Second booking</th><th></th></tr></thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr key={r.request_a + r.request_b}>
+              <td>{r.pickup_at ? fmtDateTime(r.pickup_at) : "—"}</td>
+              <td>{r.pickup_address}</td>
+              <td>{r.request_a.slice(0, 8)} ({words(r.state_a, r.source_a)})</td>
+              <td>{r.request_b.slice(0, 8)} ({words(r.state_b, r.source_b)})</td>
+              <td className="row" style={{ gap: 6 }}>
+                <button className="secondary" onClick={() => void cancel(r.request_b)}>Cancel the second</button>
+                <button className="secondary" onClick={() => setDismissed([...dismissed, r.request_a + r.request_b])}>Both are real</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// DDPortugal DSP-07: jobs the business's own chauffeurs have not confirmed yet, overdue first.
+type Awaiting = { assignment_id: string; booking_id: string; crew_member_id: string; assigned_at: string;
+  start_at?: string; minutes_waiting: number; overdue: boolean };
+
+function AwaitingChauffeur({ crewName }: { crewName: (id?: string) => string }) {
+  const [rows, setRows] = useState<Awaiting[]>([]);
+  useEffect(() => {
+    const get = () => void api.get<Awaiting[]>("/v1/dispatch/unacknowledged").then(setRows).catch(() => setRows([]));
+    get();
+    const t = setInterval(get, 60_000);
+    return () => clearInterval(t);
+  }, []);
+  if (rows.length === 0) return null;
+  const late = rows.filter((r) => r.overdue).length;
+  return (
+    <div className="card desk">
+      <h2>Waiting for the chauffeur to confirm ({rows.length}{late ? `, ${late} late` : ""})</h2>
+      <table>
+        <thead><tr><th>Chauffeur</th><th>Booking</th><th>Starts</th><th>Given</th><th></th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.assignment_id}>
+              <td>{crewName(r.crew_member_id)}</td>
+              <td>{r.booking_id.slice(0, 8)}</td>
+              <td>{r.start_at ? fmtDateTime(r.start_at) : "—"}</td>
+              <td>{r.minutes_waiting} min ago</td>
+              <td>{r.overdue ? <span className="badge" style={{ background: "#c0392b", color: "#fff" }}>Late — call them</span> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: string) => void }) {
   const [rows, setRows] = useState<OpenRequest[] | null>(null);
@@ -308,6 +391,18 @@ export default function Dispatch() {
     }
   }
 
+  // DDPortugal guest e-mails: the plate and the chauffeur's phone go to the guest with the chauffeur's details.
+  async function setPlate(id: string, cur?: string) {
+    const v = window.prompt("Licence plate (sent to the guest with the chauffeur's details):", cur ?? "");
+    if (v === null) return;
+    try { await api.put(`/v1/dispatch/fleet/${id}/plate`, { plate: v }); await refresh(); } catch (e) { setError(String(e)); }
+  }
+  async function setPhone(id: string, cur?: string) {
+    const v = window.prompt("Chauffeur's phone, with country code (sent to the guest with the chauffeur's details):", cur ?? "+351 ");
+    if (v === null) return;
+    try { await api.put(`/v1/dispatch/crew/${id}/phone`, { phone: v.trim() === "+351" ? "" : v }); await refresh(); } catch (e) { setError(String(e)); }
+  }
+
   async function addFleet() {
     setError("");
     try {
@@ -458,8 +553,11 @@ export default function Dispatch() {
   return (
     <div>
       <h1>Dispatch board</h1>
+      <p><ExportCSV list="bookings" label="Export bookings (CSV)" /></p>
       {error && <p className="error">{error}</p>}
       <OpenRequests onPaid={() => void refresh()} onError={setError} />
+      <AwaitingChauffeur crewName={crewName} />
+      <PossibleDuplicates onError={setError} />
       <div className="card desk">
         <h2>Bookings to dispatch ({waiting.length})</h2>
         {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}
@@ -469,7 +567,8 @@ export default function Dispatch() {
             <tbody>
               {waiting.map((b) => (
                 <tr key={b.id}>
-                  <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span></td>
+                  <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
+                    <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} /></td>
                   <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
                   <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
                   <td>{money(b.total_minor, b.currency)}</td>
@@ -575,6 +674,8 @@ export default function Dispatch() {
             {fleet.map((f) => (
               <p key={f.id} className="muted" style={{ margin: "2px 0" }}>
                 <strong>{f.label}</strong> · {f.kind}{!f.active && " · inactive"}
+                {" · "}{f.plate ? <>plate {f.plate} </> : <>no plate </>}
+                <button className="secondary small" onClick={() => void setPlate(f.id, f.plate)}>Set plate</button>
               </p>
             ))}
             <div className="row">
@@ -599,6 +700,8 @@ export default function Dispatch() {
                 {c.languages?.length ? ` · speaks ${c.languages.join(", ")}` : ""}
                 {c.styles?.length ? ` · ${c.styles.join("/")} style` : ""}
                 {!c.active && " · inactive"}
+                {" · "}{c.phone || "no phone"}{" "}
+                <button className="secondary small" onClick={() => void setPhone(c.id, c.phone)}>Set phone</button>
                 {" · "}
                 {c.vetted
                   ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
@@ -655,6 +758,8 @@ export default function Dispatch() {
               <button onClick={() => clientLink(a)}>Client link</button>{" "}
               <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
               <SoundtrackButton bookingID={a.booking_id} onError={setError} />
+              <GuestEmails bookingID={a.booking_id} onError={setError} />
+              <BookingMoney bookingID={a.booking_id} onError={setError} />
               {!a.crew_member_id && (
                 <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
               )}

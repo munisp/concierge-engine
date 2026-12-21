@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
-import { api } from "../api";
+import { api, askChangeReason } from "../api";
 import { fmtDateTime } from "../time";
+import DeskLimits from "../components/DeskLimits";
+import ExportCSV from "../components/ExportCSV";
 
 // Partner network (Phase 2): directory, vetting, fill-rate KPI.
 
@@ -123,6 +125,7 @@ export default function Partners() {
   return (
     <section>
       <h1>Partner network</h1>
+      <p><ExportCSV list="partners" label="Export partners (CSV)" /></p>
       {metrics && (
         <Stats items={[
           { label: "Fill rate", value: `${(metrics.fill_rate * 100).toFixed(0)}%` },
@@ -194,6 +197,7 @@ export default function Partners() {
       <RateCardsCard partners={partners} onError={setError} />
       <FoliosCard partners={partners} onError={setError} />
       <ChannelsCard />
+      <DeskLimits />
     </section>
   );
 }
@@ -209,7 +213,26 @@ type RateCard = {
   kind: "pct_discount" | "pct_markup" | "fixed_total";
   value: number; // percent (1–50) or minor units (fixed_total)
   currency?: string;
+  // DDPortugal PRT-04: optional conditions; the most specific card that fits the pickup wins.
+  vehicle_class?: string;
+  valid_from?: string;
+  valid_to?: string;
+  days?: string;
+  time_from?: string;
+  time_to?: string;
+  rule_key: string;
 };
+
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+function cardConditions(c: RateCard): string {
+  const parts: string[] = [];
+  if (c.vehicle_class) parts.push(c.vehicle_class);
+  if (c.days) parts.push(c.days.split(",").join(" "));
+  if (c.time_from) parts.push(`${c.time_from}–${c.time_to}`);
+  if (c.valid_from || c.valid_to) parts.push(`${c.valid_from || "…"} to ${c.valid_to || "…"}`);
+  return parts.length ? parts.join(" · ") : "any time (base card)";
+}
 
 const RATE_KINDS: { value: RateCard["kind"]; label: string }[] = [
   { value: "pct_discount", label: "Discount %" },
@@ -224,6 +247,13 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
   const [kind, setKind] = useState<RateCard["kind"]>("pct_discount");
   const [value, setValue] = useState("");
   const [currency, setCurrency] = useState("EUR");
+  const [vehicleClass, setVehicleClass] = useState("");
+  const [days, setDays] = useState<string[]>([]);
+  const [timeFrom, setTimeFrom] = useState("");
+  const [timeTo, setTimeTo] = useState("");
+  const [validFrom, setValidFrom] = useState("");
+  const [validTo, setValidTo] = useState("");
+  const today = new Date().toISOString().slice(0, 10);
 
   const load = useCallback(async (pid: string) => {
     if (!pid) { setCards([]); return; }
@@ -236,19 +266,26 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
 
   async function add() {
     onError("");
+    const reason = askChangeReason("this partner's prices");
+    if (reason === null) return;
     try {
       await api.put(`/v1/partners/${partnerID}/rate-cards`, {
         vertical: vertical.trim(), kind, value: Number(value),
         currency: kind === "fixed_total" ? currency : undefined,
-      });
-      setVertical(""); setValue("");
+        vehicle_class: vehicleClass.trim(), days: days.join(","), time_from: timeFrom, time_to: timeTo,
+        valid_from: validFrom, valid_to: validTo,
+      }, reason || undefined);
+      setVertical(""); setValue(""); setVehicleClass(""); setDays([]); setTimeFrom(""); setTimeTo("");
+      setValidFrom(""); setValidTo("");
       await load(partnerID);
     } catch (e) { onError(String(e)); }
   }
 
-  async function remove(v: string) {
+  async function remove(c: RateCard) {
+    const reason = askChangeReason("this partner's prices");
+    if (reason === null) return;
     try {
-      await api.del(`/v1/partners/${partnerID}/rate-cards/${encodeURIComponent(v)}`);
+      await api.del(`/v1/partners/${partnerID}/rate-cards/${encodeURIComponent(c.vertical)}?rule=${encodeURIComponent(c.rule_key)}`, reason || undefined);
       await load(partnerID);
     } catch (e) { onError(String(e)); }
   }
@@ -258,7 +295,9 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
       <h3>Rate cards (negotiated channel pricing)</h3>
       <p className="muted">
         Applies only to demand the partner sources; every adjustment shows on the quote as a
-        partner-named line. Percentages capped at ±50%.
+        partner-named line. Percentages capped at ±50%. A card can be limited to a vehicle class, days,
+        a pickup time window or dates; the most specific card that fits the pickup applies. Ended cards stay
+        listed as history.
       </p>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         <select value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
@@ -271,14 +310,15 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
           {cards.length > 0 && (
             <table><tbody>
               {cards.map((c) => (
-                <tr key={c.vertical}>
+                <tr key={c.vertical + "/" + c.rule_key} className={c.valid_to && c.valid_to < today ? "muted" : ""}>
                   <td>{c.vertical}</td>
+                  <td>{cardConditions(c)}{c.valid_to && c.valid_to < today ? " (ended)" : ""}</td>
                   <td>
                     {c.kind === "fixed_total"
                       ? `fixed ${minor(c.value)} ${c.currency ?? ""}`
                       : `${c.kind === "pct_discount" ? "−" : "+"}${c.value}%`}
                   </td>
-                  <td><button className="secondary" onClick={() => void remove(c.vertical)}>Remove</button></td>
+                  <td><button className="secondary" onClick={() => void remove(c)}>Remove</button></td>
                 </tr>
               ))}
             </tbody></table>
@@ -295,6 +335,20 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
               <input placeholder="currency" value={currency} onChange={(e) => setCurrency(e.target.value)}
                 style={{ maxWidth: 90 }} />
             )}
+            <input placeholder="Vehicle class (optional)" value={vehicleClass}
+              onChange={(e) => setVehicleClass(e.target.value)} style={{ maxWidth: 170 }} />
+            <span className="row" style={{ gap: 4 }} aria-label="Days">
+              {WEEKDAYS.map((d) => (
+                <label key={d} style={{ fontSize: 12 }}>
+                  <input type="checkbox" checked={days.includes(d)}
+                    onChange={(e) => setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d))} /> {d}
+                </label>
+              ))}
+            </span>
+            <label style={{ fontSize: 12 }}>Pickup from <input type="time" value={timeFrom} onChange={(e) => setTimeFrom(e.target.value)} /></label>
+            <label style={{ fontSize: 12 }}>to <input type="time" value={timeTo} onChange={(e) => setTimeTo(e.target.value)} /></label>
+            <label style={{ fontSize: 12 }}>Valid from <input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} /></label>
+            <label style={{ fontSize: 12 }}>to <input type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} /></label>
             <button onClick={() => void add()} disabled={!vertical.trim() || !value}>Save card</button>
           </div>
         </>

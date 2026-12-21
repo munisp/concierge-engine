@@ -35,6 +35,8 @@ func NewTripService(s *Services, secret string) *TripService {
 // TripView is the privacy-minimized chauffeur view: no client PII beyond a
 // masked name, no pricing, no payment data.
 type TripView struct {
+	// Acknowledged (DDPortugal DSP-07): the chauffeur has confirmed the job.
+	Acknowledged bool     `json:"acknowledged"`
 	AssignmentID string   `json:"assignment_id"`
 	Status       string   `json:"status"`
 	AllowedNext  []string `json:"allowed_next"`
@@ -142,6 +144,9 @@ func (svc *TripService) View(ctx context.Context, token string) (*TripView, erro
 		AssignmentID: a.ID, Status: a.Status, AllowedNext: chauffeurNext(a.Status),
 		TimeZone: svc.s.ZoneName(ctx, tenantID),
 	}
+	if _, err := svc.s.Store.TripAcks().Get(ctx, tenantID, a.ID); err == nil || a.Status != "ASSIGNED" {
+		view.Acknowledged = true
+	}
 	// Join booking -> request -> first item for addresses/timing, client for
 	// the masked name. All best-effort: the trip renders even if a join fails.
 	if b, err := svc.s.Store.Bookings().Get(ctx, tenantID, a.BookingID); err == nil {
@@ -195,7 +200,13 @@ func (svc *TripService) Advance(ctx context.Context, token, status string) error
 	if err != nil {
 		return err
 	}
-	return svc.s.Dispatch.UpdateStatus(ctx, tenantID, assignmentID, status)
+	if err := svc.s.Dispatch.UpdateStatus(ctx, tenantID, assignmentID, status); err != nil {
+		return err
+	}
+	if status == "EN_ROUTE_TO_PICKUP" { // starting the trip confirms it (DDPortugal DSP-07)
+		_, _ = svc.s.Dispatch.acknowledge(ctx, tenantID, assignmentID, "trip_started")
+	}
+	return nil
 }
 
 // Stamp records a chauffeur geostamp via token.
@@ -331,6 +342,33 @@ type TrackView struct {
 	EtaMinutes  *float64    `json:"eta_minutes,omitempty"`
 	// TimeZone: the business's zone; the page shows every time in it.
 	TimeZone string `json:"time_zone"`
+	// Expired (DDPortugal TRK-04): the link is past its open period — the page shows only that, no trip details.
+	Expired   bool      `json:"expired,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+}
+
+// DefaultTrackingLinkHours: how long a tracking link stays open after the trip window ends, unless the
+// business sets its own (dispatch_config.tracking_link_hours).
+const DefaultTrackingLinkHours = 48
+
+// trackingExpiry: when the link for this trip closes; zero when the trip has no window to count from.
+func (svc *TripService) trackingExpiry(ctx context.Context, tenantID string, a *model.Assignment) time.Time {
+	end := a.EndAt
+	if end.IsZero() {
+		end = a.StartAt
+	}
+	if end.IsZero() {
+		return time.Time{}
+	}
+	hours := DefaultTrackingLinkHours
+	if t, err := svc.s.Store.Tenants().Get(ctx, tenantID); err == nil && t.DispatchConfig.TrackingLinkHours > 0 {
+		hours = t.DispatchConfig.TrackingLinkHours
+	}
+	return end.Add(time.Duration(hours) * time.Hour)
+}
+
+func tripOver(status string) bool {
+	return status == "COMPLETED_TRIP" || status == "NO_SHOW" || status == "CANCELLED_TRIP"
 }
 
 type TrackPoint struct {
@@ -368,6 +406,12 @@ func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, er
 	view := &TrackView{
 		AssignmentID: a.ID, Status: a.Status, WindowStart: a.StartAt, WindowEnd: a.EndAt,
 		TimeZone: svc.s.ZoneName(ctx, tenantID),
+	}
+	if exp := svc.trackingExpiry(ctx, tenantID, a); !exp.IsZero() {
+		view.ExpiresAt = exp
+		if svc.s.Now().After(exp) {
+			return &TrackView{AssignmentID: a.ID, Status: a.Status, TimeZone: view.TimeZone, Expired: true, ExpiresAt: exp}, nil
+		}
 	}
 	// Join booking -> request -> first item for addresses/timing.
 	clientID := ""
@@ -421,7 +465,8 @@ func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, er
 		}
 	}
 	// Latest position, best-effort (nil until the first stamp).
-	if g, err := svc.s.Store.Dispatch().LatestGeoStamp(ctx, tenantID, a.ID); err == nil && g != nil {
+	// DDPortugal TRK-04: once the trip is over, the car's position is no longer shared.
+	if g, err := svc.s.Store.Dispatch().LatestGeoStamp(ctx, tenantID, a.ID); err == nil && g != nil && !tripOver(a.Status) {
 		view.Position = &TrackPosition{Lat: g.Lat, Lng: g.Lng, Kind: g.Kind, At: g.At}
 		coming := a.Status == "ASSIGNED" || a.Status == "EN_ROUTE_TO_PICKUP"
 		if coming && view.PickupPoint != nil {

@@ -6,7 +6,9 @@ package domain
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -56,10 +58,10 @@ func TestRateCardValidation65(t *testing.T) {
 	}
 
 	// Delete: missing 404s, existing removes.
-	if err := s.RateCards.Delete(ctx, tenantID, hotel.ID, "CHAUFFEUR_HOURLY"); err != httpx.ErrNotFound {
+	if err := s.RateCards.Delete(ctx, tenantID, hotel.ID, "CHAUFFEUR_HOURLY", ""); err != httpx.ErrNotFound {
 		t.Fatalf("delete missing: %v", err)
 	}
-	if err := s.RateCards.Delete(ctx, tenantID, hotel.ID, "CHAUFFEUR_POINT_TO_POINT"); err != nil {
+	if err := s.RateCards.Delete(ctx, tenantID, hotel.ID, "CHAUFFEUR_POINT_TO_POINT", ""); err != nil {
 		t.Fatal(err)
 	}
 	if cards, _ := s.RateCards.List(ctx, tenantID, hotel.ID); len(cards) != 0 {
@@ -219,5 +221,88 @@ func TestRateCardFixedAndSkip65(t *testing.T) {
 	}
 	if q3.TotalMinor != 10800 {
 		t.Fatalf("markup total: %d", q3.TotalMinor)
+	}
+}
+
+// DDPortugal PRT-04: conditional cards. The most specific card whose conditions hold for the pickup wins; an
+// ended card stays listed as history and no longer applies.
+func TestRateCardConditions(t *testing.T) {
+	s := testServices(t, Deps{})
+	ctx := context.Background()
+	tenantID := seedTenant(t, s)
+	seedCatalog63(t, s, tenantID) // Sedan base 9000 EUR
+	hotel := seedPartner56(t, s, tenantID, "Conditions Hotel", 10)
+	if _, err := s.Channels.SetPartnerKind(ctx, tenantID, hotel.ID, model.PartnerKindHotel); err != nil {
+		t.Fatal(err)
+	}
+	item := sourceItem63(s)
+	at := time.Unix(item.PickupAt, 0).In(TenantZone(nil, "EUR"))
+	day := at.Format("2006-01-02")
+	wd := strings.ToLower(at.Weekday().String()[:3])
+	set := func(c model.RateCard) {
+		t.Helper()
+		if _, err := s.RateCards.Set(ctx, tenantID, hotel.ID, &c); err != nil {
+			t.Fatalf("set %+v: %v", c, err)
+		}
+	}
+	v := "CHAUFFEUR_POINT_TO_POINT"
+	set(model.RateCard{Vertical: v, Kind: model.RateCardPctDiscount, Value: 10})                           // base
+	set(model.RateCard{Vertical: v, Kind: model.RateCardPctDiscount, Value: 20, Days: wd, ValidFrom: day}) // more specific
+	set(model.RateCard{Vertical: v, Kind: model.RateCardPctDiscount, Value: 30, ValidTo: "2020-01-31"})    // ended
+	cards, _ := s.RateCards.List(ctx, tenantID, hotel.ID)
+	if len(cards) != 3 {
+		t.Fatalf("three cards side by side: %+v", cards)
+	}
+	quote := func(key string) int64 {
+		t.Helper()
+		r, err := s.Channels.CreateSourcedRequest(ctx, tenantID, hotel.ID, &SourcedRequestInput{
+			GuestName: "Cond Guest", GuestPhone: "+351910000001", Items: []model.ServiceItem{item}, IdempotencyKey: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _, err := s.Booking.QuoteRequest(ctx, tenantID, r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q.TotalMinor
+	}
+	if got := quote("c-1"); got != 7200 {
+		t.Fatalf("the day card (20%%) should win: %d", got)
+	}
+	if err := s.RateCards.Delete(ctx, tenantID, hotel.ID, v, cards[1].RuleKey+"x"); err != httpx.ErrNotFound {
+		t.Fatalf("unknown rule: %v", err)
+	}
+	for _, c := range cards {
+		if c.Value == 20 {
+			if err := s.RateCards.Delete(ctx, tenantID, hotel.ID, v, c.RuleKey); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := quote("c-2"); got != 8100 {
+		t.Fatalf("back to the base card (10%%): %d", got)
+	}
+	for _, bad := range []model.RateCard{
+		{Vertical: v, Kind: model.RateCardPctDiscount, Value: 5, Days: "funday"},
+		{Vertical: v, Kind: model.RateCardPctDiscount, Value: 5, TimeFrom: "08:00"},
+		{Vertical: v, Kind: model.RateCardPctDiscount, Value: 5, ValidFrom: "2027-02-01", ValidTo: "2027-01-01"},
+	} {
+		if _, err := s.RateCards.Set(ctx, tenantID, hotel.ID, &bad); err != httpx.ErrValidation {
+			t.Fatalf("expected 422 for %+v: %v", bad, err)
+		}
+	}
+}
+
+func TestRateCardMatchesTimeWindow(t *testing.T) {
+	c := model.RateCard{TimeFrom: "22:00", TimeTo: "06:00"}
+	if !c.NormalizeConditions() {
+		t.Fatal("night window is valid")
+	}
+	loc := time.UTC
+	for hm, want := range map[string]bool{"23:30": true, "05:59": true, "06:00": false, "12:00": false} {
+		tt, _ := time.ParseInLocation("2006-01-02 15:04", "2027-03-03 "+hm, loc)
+		if c.Matches(tt, "") != want {
+			t.Errorf("%s: want %v", hm, want)
+		}
 	}
 }

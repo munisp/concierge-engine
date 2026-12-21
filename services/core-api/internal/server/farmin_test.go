@@ -38,7 +38,7 @@ func (env *testEnv) makeTransportRequest(t *testing.T, vertical string) model.Se
 		"items": []model.ServiceItem{{
 			Vertical: vertical, PickupAddress: "R. Augusta 120",
 			DropoffAddress: "LIS Airport",
-			PickupAt:    time.Now().Add(24 * time.Hour).Unix(), Passengers: 2,
+			PickupAt:       time.Now().Add(24 * time.Hour).Unix(), Passengers: 2,
 		}},
 	}, http.StatusCreated, &sr)
 	return sr

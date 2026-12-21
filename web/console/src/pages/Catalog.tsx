@@ -4,7 +4,7 @@
 // re-imaged and (de)activated directly. Every write is API-first
 // (POST /v1/catalog, PUT /v1/catalog/{id} — PATCH-shaped).
 import { useCallback, useEffect, useState } from "react";
-import { api, getTenantId } from "../api";
+import { api, askChangeReason, getTenantId } from "../api";
 import MediaThumb from "../components/MediaThumb";
 import type { CatalogService, Media, Tenant } from "../types";
 import { money } from "../types";
@@ -86,6 +86,11 @@ export default function Catalog() {
     const d = edits[id];
     if (!d) return;
     setErr(""); setMsg("");
+    const was = services.find((s) => s.id === id);
+    const priceChanged = !was || was.currency !== d.currency.toUpperCase() || was.base_minor !== minor(d.base) ||
+      was.per_km_minor !== minor(d.per_km) || was.per_hour_minor !== minor(d.per_hour);
+    const reason = priceChanged ? askChangeReason("this price") : "";
+    if (reason === null) return;
     try {
       await api.put(`/v1/catalog/${id}`, {
         name: d.name.trim(), vertical: d.vertical.trim(),
@@ -95,7 +100,7 @@ export default function Catalog() {
         per_hour_minor: minor(d.per_hour),
         auto_quotable: d.auto_quotable, active: d.active,
         image_id: d.image_id,
-      });
+      }, reason || undefined);
       setMsg("Saved.");
       setEdits((prev) => { const n = { ...prev }; delete n[id]; return n; });
       load();

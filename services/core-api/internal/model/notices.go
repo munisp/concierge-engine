@@ -1,0 +1,42 @@
+package model
+
+import "time"
+
+// Guest e-mails (DDPortugal, 2026-12-21): the booking confirmation, the chauffeur's details a set time before
+// pickup, and the cancellation confirmation — each with the business's own terms, in English or Portuguese.
+const (
+	NoticeConfirmation = "confirmation"
+	NoticeChauffeur    = "chauffeur"
+	NoticeCancellation = "cancellation"
+)
+
+// NoticeSettings: per business. No row (or Enabled false) = nothing is sent.
+type NoticeSettings struct {
+	TenantID             string            `json:"tenant_id"`
+	Enabled              bool              `json:"enabled"`
+	ConfirmationOff      bool              `json:"confirmation_off,omitempty"`
+	ChauffeurOff         bool              `json:"chauffeur_off,omitempty"`
+	CancellationOff      bool              `json:"cancellation_off,omitempty"`
+	ChauffeurHoursBefore int               `json:"chauffeur_hours_before,omitempty"` // 0 = 24
+	CopyTo               string            `json:"copy_to,omitempty"`                // the business's own inbox
+	ReplyTo              string            `json:"reply_to,omitempty"`
+	ContactPhone         string            `json:"contact_phone,omitempty"` // "call ... for urgent matters"
+	DefaultLang          string            `json:"default_lang,omitempty"`  // en | pt; the guest's own language wins
+	Terms                map[string]string `json:"terms,omitempty"`         // lang -> terms text (blank line = new paragraph)
+	GroundRules          map[string]string `json:"ground_rules,omitempty"`  // lang -> shorter rules for the chauffeur e-mail
+	UpdatedAt            time.Time         `json:"updated_at"`
+}
+
+// BookingNotice: one e-mail sent (or not) for a booking. Key makes automatic sends happen once:
+// "confirmation", "chauffeur:<crew id>" (a new chauffeur means a new e-mail), "cancellation", "manual:<id>".
+type BookingNotice struct {
+	TenantID   string    `json:"tenant_id"`
+	BookingID  string    `json:"booking_id"`
+	Key        string    `json:"key"`
+	Kind       string    `json:"kind"`
+	Lang       string    `json:"lang"`
+	Recipients []string  `json:"recipients"`
+	Status     string    `json:"status"` // sent | sandbox | held:<why> | skipped:<why>
+	Subject    string    `json:"subject"`
+	SentAt     time.Time `json:"sent_at"`
+}

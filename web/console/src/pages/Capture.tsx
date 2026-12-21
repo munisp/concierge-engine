@@ -43,6 +43,10 @@ export default function Capture() {
   });
   const [passengers, setPassengers] = useState(1);
   const [vehicleClass, setVehicleClass] = useState("business");
+  // Release 1.5: booking details the guest e-mails show.
+  const [det, setDet] = useState({ flight_number: "", client_reference: "", child_seat: "", billing_name: "", billing_email: "", payment_method: "" });
+  const [stops, setStops] = useState<{ address: string; wait_minutes: number }[]>([]);
+  const setD = (k: keyof typeof det) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setDet({ ...det, [k]: e.target.value });
   // Phase 79: real catalog service picker. A site CTA stamps
   // utm_campaign=svc-<id> — preselect that service so the quote the
   // client sees is the service they clicked, never a generic default.
@@ -73,6 +77,7 @@ export default function Capture() {
   const [intentPsp, setIntentPsp] = useState("");
   const [paidBooking, setPaidBooking] = useState("");
   const [error, setError] = useState("");
+  const [dupWarn, setDupWarn] = useState("");
   const [busy, setBusy] = useState(false);
   // Phase 20: promo redemption + reward credit visibility.
   const [clientId, setClientId] = useState("");
@@ -123,8 +128,13 @@ export default function Capture() {
           pickup_at: Math.floor(zonedInputToMs(pickupAt) / 1000),
           passengers,
           vehicle_class: vehicleClass,
+          ...Object.fromEntries(Object.entries(det).filter(([, v]) => v.trim() !== "")),
+          ...(stops.some((x) => x.address.trim()) ? { stops: stops.filter((x) => x.address.trim()) } : {}),
         }],
       });
+      setDupWarn(sr.possible_duplicate_of?.length
+        ? `This guest already has ${sr.possible_duplicate_of.length === 1 ? "a booking" : `${sr.possible_duplicate_of.length} bookings`} for about the same time and place. Check it is not a double booking (see the dispatch board).`
+        : "");
       const resp = await apiFetch(`/v1/requests/${sr.id}/quote`, { method: "POST" });
       if (resp.status === 202) {
         setError("This itinerary needs a human quote — a concierge will reply within the hour.");
@@ -249,11 +259,41 @@ export default function Capture() {
             </div>
           </div>
         )}
+        <details style={{ marginTop: 12 }}>
+          <summary>More details (flight, reference, who pays, stops)</summary>
+          <div className="row">
+            <div style={{ flex: 1 }}><label>Flight number</label><input value={det.flight_number} onChange={setD("flight_number")} placeholder="e.g. TP1234" /></div>
+            <div style={{ flex: 1 }}><label>Client reference</label><input value={det.client_reference} onChange={setD("client_reference")} placeholder="optional" /></div>
+            <div style={{ flex: 1 }}><label>Child seat</label><input value={det.child_seat} onChange={setD("child_seat")} placeholder="e.g. 1 booster seat" /></div>
+          </div>
+          <div className="row">
+            <div style={{ flex: 1 }}><label>Billing contact</label><input value={det.billing_name} onChange={setD("billing_name")} placeholder="if not the guest" /></div>
+            <div style={{ flex: 1 }}><label>Billing e-mail</label><input type="email" value={det.billing_email} onChange={setD("billing_email")} /></div>
+            <div style={{ flex: 1 }}><label>Payment method</label>
+              <select value={det.payment_method} onChange={setD("payment_method")} style={{ width: "100%" }}>
+                <option value="">Not set</option>
+                <option value="card">Card</option>
+                <option value="bank transfer">Bank transfer</option>
+                <option value="cash">Cash</option>
+                <option value="partner account">Partner account</option>
+              </select>
+            </div>
+          </div>
+          {stops.map((st, i) => (
+            <div className="row" key={i}>
+              <div style={{ flex: 3 }}><label>Stop {i + 1}</label><input value={st.address} onChange={(e) => setStops(stops.map((x, j) => j === i ? { ...x, address: e.target.value } : x))} /></div>
+              <div style={{ flex: 1 }}><label>Wait (min)</label><input type="number" min={0} max={1440} value={st.wait_minutes} onChange={(e) => setStops(stops.map((x, j) => j === i ? { ...x, wait_minutes: Number(e.target.value) } : x))} /></div>
+              <button type="button" className="secondary" onClick={() => setStops(stops.filter((_, j) => j !== i))}>Remove</button>
+            </div>
+          ))}
+          {stops.length < 10 && <button type="button" className="secondary" onClick={() => setStops([...stops, { address: "", wait_minutes: 0 }])}>Add a stop</button>}
+        </details>
         <p />
         <button disabled={!canSubmit} onClick={submit}>
           Get instant quote
         </button>
         {error && <p className="error">{error}</p>}
+        {dupWarn && <p className="error" role="status">{dupWarn}</p>}
       </div>
 
       {quote && (

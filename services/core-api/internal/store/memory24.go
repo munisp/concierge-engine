@@ -136,6 +136,34 @@ func (s *memFolios) keyOf(tenantID, id string) (string, bool) {
 	return "", false
 }
 
+func (s *memFolios) SetLineAmount(ctx context.Context, tenantID, folioID, bookingID string, amountMinor int64) error {
+	found := false
+	_, err := s.Mutate(ctx, tenantID, folioID, func(f *model.Folio) error {
+		if f.State != model.FolioOpen {
+			return httpx.ErrConflict
+		}
+		setLine(f, bookingID, amountMinor, &found)
+		if !found {
+			return httpx.ErrNotFound
+		}
+		return nil
+	})
+	return err
+}
+
+// setLine sets one booking's line amount and recomputes the total.
+func setLine(f *model.Folio, bookingID string, amountMinor int64, found *bool) {
+	var total int64
+	for i := range f.Lines {
+		if f.Lines[i].BookingID == bookingID {
+			f.Lines[i].AmountMinor = amountMinor
+			*found = true
+		}
+		total += f.Lines[i].AmountMinor
+	}
+	f.TotalMinor = total
+}
+
 func (s *memFolios) Mutate(ctx context.Context, tenantID, id string, fn func(f *model.Folio) error) (*model.Folio, error) {
 	key, ok := s.keyOf(tenantID, id)
 	if !ok {

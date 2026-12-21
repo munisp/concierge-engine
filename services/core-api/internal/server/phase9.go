@@ -108,11 +108,17 @@ func (h *handlers) mergeClients(w http.ResponseWriter, r *http.Request) {
 // ------------------------------------------------------------- international payments
 
 func (h *handlers) refundIntent(w http.ResponseWriter, r *http.Request) {
+	reason, ok := h.checkReason(w, r) // DDPortugal FIN-09
+	if !ok {
+		return
+	}
 	intent, err := h.svc.Payments.Refund(r.Context(), tenantOf(r), r.PathValue("id"))
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.logPrice(r, "refund", "payment_intent", intent.ID, reason, nil,
+		map[string]any{"amount_minor": intent.AmountMinor, "currency": intent.Currency})
 	httpx.WriteJSON(w, http.StatusOK, intent)
 }
 

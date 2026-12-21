@@ -5,7 +5,7 @@ package server
 //
 //	GET    /v1/partners/{id}/rate-cards
 //	PUT    /v1/partners/{id}/rate-cards           {vertical, kind, value, currency}
-//	DELETE /v1/partners/{id}/rate-cards/{vertical}
+//	DELETE /v1/partners/{id}/rate-cards/{vertical}?rule=<rule_key>  (no rule = the base card)
 
 import (
 	"net/http"
@@ -35,18 +35,29 @@ func (h *handlers) rateCardSet(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	reason, ok := h.checkReason(w, r) // DDPortugal FIN-09
+	if !ok {
+		return
+	}
 	card, err := h.svc.RateCards.Set(r.Context(), tenantOf(r), r.PathValue("id"), &in)
 	if err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.logPrice(r, "rate_card", "partner", r.PathValue("id"), reason, nil, card)
 	httpx.WriteJSON(w, http.StatusOK, card)
 }
 
 func (h *handlers) rateCardDelete(w http.ResponseWriter, r *http.Request) {
-	if err := h.svc.RateCards.Delete(r.Context(), tenantOf(r), r.PathValue("id"), r.PathValue("vertical")); err != nil {
+	reason, ok := h.checkReason(w, r) // DDPortugal FIN-09
+	if !ok {
+		return
+	}
+	if err := h.svc.RateCards.Delete(r.Context(), tenantOf(r), r.PathValue("id"), r.PathValue("vertical"), r.URL.Query().Get("rule")); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}
+	h.logPrice(r, "rate_card_removed", "partner", r.PathValue("id"), reason,
+		map[string]string{"vertical": r.PathValue("vertical"), "rule": r.URL.Query().Get("rule")}, nil)
 	w.WriteHeader(http.StatusNoContent)
 }

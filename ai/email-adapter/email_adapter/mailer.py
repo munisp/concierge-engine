@@ -53,7 +53,8 @@ def build_message(cfg: SMTPConfig, *, to: str, subject: str, body: str,
                   unsubscribe_url: str = "",
                   tracking_base: str = "", tracking_secret: str = "",
                   tenant_id: str = "", client_id: str = "",
-                  send_ref: str = "") -> tuple[EmailMessage, str]:
+                  send_ref: str = "", html: str = "", cc: list[str] | None = None,
+                  reply_to: str = "", from_name: str = "") -> tuple[EmailMessage, str]:
     """Build the MIME message; returns (message, message_id)."""
     sender = cfg.sender or cfg.user
     message_id = f"<{uuid.uuid4().hex}@{_domain_of(sender)}>"
@@ -71,18 +72,25 @@ def build_message(cfg: SMTPConfig, *, to: str, subject: str, body: str,
         text = LINK_RE.sub(_wrap, text)
 
     msg = EmailMessage()
-    msg["From"] = formataddr((cfg.sender_name, sender)) if cfg.sender_name else sender
+    name = from_name or cfg.sender_name
+    msg["From"] = formataddr((name, sender)) if name else sender
     msg["To"] = to
+    if cc:
+        msg["Cc"] = ", ".join(cc)
+    if reply_to:
+        msg["Reply-To"] = reply_to
     msg["Subject"] = subject
     msg["Message-ID"] = message_id
     if unsubscribe_url:
         msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
         msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
     return msg, message_id
 
 
-def send(cfg: SMTPConfig, msg: EmailMessage, to: str) -> None:
+def send(cfg: SMTPConfig, msg: EmailMessage, to: str, cc: list[str] | None = None) -> None:
     """Deliver via SMTP. Raises on failure — the caller records the send as
     failed with the cause; it never swallows."""
     if cfg.tls == "ssl":
@@ -94,4 +102,4 @@ def send(cfg: SMTPConfig, msg: EmailMessage, to: str) -> None:
             smtp.starttls()
         if cfg.user:
             smtp.login(cfg.user, cfg.password)
-        smtp.send_message(msg, to_addrs=[to])
+        smtp.send_message(msg, to_addrs=[to, *(cc or [])])

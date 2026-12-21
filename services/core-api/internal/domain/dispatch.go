@@ -94,6 +94,23 @@ func (svc *DispatchService) SetCrewVetted(ctx context.Context, tenantID, id stri
 	return svc.crewMember(ctx, tenantID, id)
 }
 
+// SetFleetPlate / SetCrewPhone: the details the guest gets with the chauffeur e-mail.
+func (svc *DispatchService) SetFleetPlate(ctx context.Context, tenantID, id, plate string) error {
+	plate = strings.ToUpper(strings.Join(strings.Fields(plate), " "))
+	if len(plate) > 20 {
+		return httpx.ErrValidation
+	}
+	return svc.s.Store.Dispatch().SetFleetPlate(ctx, tenantID, id, plate)
+}
+
+func (svc *DispatchService) SetCrewPhone(ctx context.Context, tenantID, id, phone string) error {
+	phone = strings.Join(strings.Fields(phone), "")
+	if len(phone) > 20 || (phone != "" && !strings.HasPrefix(phone, "+")) {
+		return httpx.ErrValidation
+	}
+	return svc.s.Store.Dispatch().SetCrewPhone(ctx, tenantID, id, phone)
+}
+
 // vettedOnly refuses assignments to a chauffeur or partner the business has not vetted.
 func (svc *DispatchService) vettedOnly(ctx context.Context, a *model.Assignment) error {
 	if a.CrewMemberID != "" {
@@ -368,6 +385,11 @@ func (svc *DispatchService) UpdateStatus(ctx context.Context, tenantID, assignme
 	})
 	// Phase 35 (O12): client journey notification — service lane, advisory.
 	svc.s.journeyNotify(ctx, tenantID, current, status)
+	if status == "NO_SHOW" { // DDPortugal BKG-08: the no-show fee, under the business's policy
+		if b, err := svc.s.Store.Bookings().Get(ctx, tenantID, current.BookingID); err == nil {
+			svc.s.Cancellations.Record(ctx, tenantID, b.RequestID, true)
+		}
+	}
 	return nil
 }
 

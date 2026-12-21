@@ -83,15 +83,19 @@ func (h *handlers) partnerDeskMe(w http.ResponseWriter, r *http.Request) {
 	if kind == "" {
 		kind = model.PartnerKindTourOperator
 	}
+	notice, allowed := h.svc.Profit.DeskRules(r.Context(), t.ID, p.ID)
 	out := make([]partnerDeskService, 0, len(services))
 	for _, s := range services {
+		if allowed != nil && !allowed[s.ID] {
+			continue
+		}
 		out = append(out, partnerDeskService{ID: s.ID, Name: siteServiceName(s.Name), Currency: s.Currency, Price: s.BaseMinor})
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"partner_id": p.ID, "partner_name": p.Name, "kind": kind,
 		"monthly_account": p.BillToDesk, "has_location": p.Lat != 0 || p.Lng != 0,
 		"business_name": t.Name, "time_zone": siteZone(t, services).String(),
-		"services": out,
+		"services": out, "min_notice_hours": notice,
 		// Bookings open once the business has vetted this partner (2026-12-15: everyone is vetted).
 		"can_book": p.Status == "VETTED", "status": p.Status,
 	})
@@ -110,6 +114,10 @@ type partnerDeskBooking struct {
 	Passengers int    `json:"passengers"`
 	ServiceID  string `json:"service_id"`
 	Notes      string `json:"notes"`
+	// DDPortugal booking details (2026-12-21), all optional.
+	FlightNumber    string `json:"flight_number,omitempty"`
+	ClientReference string `json:"client_reference,omitempty"`
+	ChildSeat       string `json:"child_seat,omitempty"`
 	// Key makes a retried submit (double click, flaky network) book once.
 	Key string `json:"idempotency_key"`
 }
@@ -167,9 +175,10 @@ func (h *handlers) partnerDeskBook(w http.ResponseWriter, r *http.Request) {
 	if in.Key == "" {
 		problems = append(problems, "idempotency_key: required")
 	}
+	notice, allowed := h.svc.Profit.DeskRules(r.Context(), t.ID, p.ID)
 	var svc *model.CatalogService
 	for i := range services {
-		if services[i].ID == in.ServiceID {
+		if services[i].ID == in.ServiceID && (allowed == nil || allowed[services[i].ID]) {
 			svc = &services[i]
 		}
 	}
@@ -183,6 +192,8 @@ func (h *handlers) partnerDeskBook(w http.ResponseWriter, r *http.Request) {
 		problems = append(problems, "date: the pick-up date and time are needed")
 	case when.Before(time.Now().Add(-5 * time.Minute)):
 		problems = append(problems, "date: that pick-up time has already passed")
+	case notice > 0 && when.Before(time.Now().Add(time.Duration(notice)*time.Hour)):
+		problems = append(problems, fmt.Sprintf("date: %s needs at least %d hours' notice for bookings made here; please call them for anything sooner", t.Name, notice))
 	case when.After(time.Now().AddDate(1, 0, 7)):
 		problems = append(problems, "date: bookings are taken up to a year ahead")
 	}
@@ -203,7 +214,9 @@ func (h *handlers) partnerDeskBook(w http.ResponseWriter, r *http.Request) {
 	item := model.ServiceItem{
 		Vertical: svc.Vertical, PickupAddress: in.Pickup, DropoffAddress: in.Dropoff,
 		PickupAt: when.Unix(), Passengers: in.Passengers, Notes: notes,
-		Attributes: map[string]string{"catalog_service_id": svc.ID},
+		Attributes:   map[string]string{"catalog_service_id": svc.ID},
+		FlightNumber: in.FlightNumber, ClientReference: in.ClientReference, ChildSeat: in.ChildSeat,
+		PaymentMethod: "partner account",
 	}
 	if in.Room != "" {
 		item.Attributes["partner_ref"] = in.Room

@@ -46,6 +46,11 @@ func (svc *BookingService) CreateRequest(ctx context.Context, r *model.ServiceRe
 	if r.ClientID == "" || len(r.Items) == 0 || r.IdempotencyKey == "" {
 		return nil, httpx.ErrValidation
 	}
+	for i := range r.Items {
+		if !r.Items[i].CleanDetails() {
+			return nil, httpx.ErrValidation
+		}
+	}
 	// Phase 63: source vocabulary is closed; a sourced request must name
 	// its channel partner, a direct one must not.
 	if r.SourceKind == "" {
@@ -79,6 +84,7 @@ func (svc *BookingService) CreateRequest(ctx context.Context, r *model.ServiceRe
 	}
 	svc.s.Events.Emit(ctx, r.TenantID, "service_request", r.ID, "request.created",
 		map[string]any{"state": string(r.State), "items": len(r.Items)})
+	svc.flagDuplicates(ctx, r) // DDPortugal CHN-04: warn, never block
 	// Phase 14: inherit first-touch channel/campaign so the funnel attributes
 	// demand to the acquisition source, not just the conversation.
 	svc.s.TrackInherited(ctx, &model.AttributionEvent{
@@ -134,6 +140,11 @@ func (svc *BookingService) Transition(ctx context.Context, tenantID, id string, 
 	}
 	svc.s.Events.Emit(ctx, tenantID, "service_request", r.ID, "request.state_changed",
 		map[string]any{"from": string(from), "to": string(to)})
+	if to == model.StateCancelled && from == model.StateConfirmed {
+		if c := svc.s.Cancellations.Record(ctx, tenantID, r.ID, false); c != nil { // DDPortugal BKG-08
+			svc.s.Notices.Dispatch(tenantID, c.BookingID, model.NoticeCancellation, model.NoticeCancellation)
+		}
+	}
 	return r, nil
 }
 
@@ -341,6 +352,7 @@ func (svc *BookingService) Confirm(ctx context.Context, tenantID, quoteID string
 	}
 	svc.s.Events.Emit(ctx, tenantID, "booking", b.ID, "booking.confirmed",
 		map[string]any{"quote_id": q.ID, "total_minor": q.TotalMinor})
+	svc.s.Notices.Dispatch(tenantID, b.ID, model.NoticeConfirmation, model.NoticeConfirmation) // DDPortugal guest e-mail
 	// The dispatch board's live stream: a new booking to dispatch appears without a reload (2026-12-15).
 	if svc.s.Dispatch != nil {
 		svc.s.Dispatch.broadcast(tenantID, "booking", map[string]string{"booking_id": b.ID})

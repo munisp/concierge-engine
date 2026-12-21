@@ -232,6 +232,33 @@ func main() {
 		}
 	}()
 
+	// DDPortugal guest e-mails (2026-12-21): every minute per business, the chauffeur's details go to the guest
+	// the business's set time before pickup (24 h by default), and again if the chauffeur changes.
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-dispatchCtx.Done():
+				return
+			case <-ticker.C:
+				sweeps.run(dispatchCtx, "chauffeur-notices", func() {
+					tenants, err := svc.Tenants.List(dispatchCtx)
+					if err != nil {
+						return
+					}
+					for _, t := range tenants {
+						if n, err := svc.Notices.SweepChauffeur(dispatchCtx, t.ID); err != nil {
+							log.Printf("chauffeur notices: tenant %s — %v", t.Slug, err)
+						} else if n > 0 {
+							log.Printf("chauffeur notices: tenant %s — %d sent", t.Slug, n)
+						}
+					}
+				})
+			}
+		}
+	}()
+
 	// Phase 25: background lifecycle sweeper — hourly per tenant, sends
 	// post-trip follow-ups and consent-gated win-backs through the outreach
 	// engine. Idempotency keys make hourly re-runs safe; the config's

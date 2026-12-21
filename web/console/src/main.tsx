@@ -5,6 +5,7 @@ import App from "./App";
 import { initAuth } from "./auth";
 import { setTenantId } from "./api";
 import "./styles.css";
+import { startI18n } from "./i18n";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
 
@@ -20,6 +21,7 @@ initAuth()
         </BrowserRouter>
       </React.StrictMode>,
     );
+    startI18n(); // DDPortugal NFR-12
   })
   .catch((e) => {
     root.render(<p style={{ padding: "2rem" }}>Sign-in failed: {String(e)}. Reload the page to try again.</p>);

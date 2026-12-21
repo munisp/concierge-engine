@@ -11,6 +11,7 @@ type Service = { id: string; name: string; currency: string; from_minor: number 
 type Me = {
   partner_name: string; kind: string; monthly_account: boolean; has_location: boolean;
   business_name: string; time_zone: string; services: Service[];
+  min_notice_hours?: number;
   can_book: boolean; // false until the business has vetted this partner
 };
 type Ride = {
@@ -126,6 +127,7 @@ function BookForm({ me, onBooked }: { me: Me; onBooked: () => void }) {
   const blank = {
     guest_name: "", guest_phone: "", guest_email: "", room: "", from_here: hotel && me.has_location,
     pickup: "", dropoff: "", date: "", time: "", passengers: "1", service_id: me.services[0]?.id ?? "", notes: "",
+    flight_number: "", client_reference: "", child_seat: "",
   };
   const [f, setF] = useState(blank);
   const [key, setKey] = useState(() => crypto.randomUUID());
@@ -200,9 +202,15 @@ function BookForm({ me, onBooked }: { me: Me; onBooked: () => void }) {
           </select>
         </label>
       </div>
-      <label>Notes for the driver<textarea name="notes" rows={2} value={f.notes} onChange={set("notes")} placeholder="Flight number, child seat, luggage…" /></label>
+      <div className="desk-grid">
+        <label>Flight number<input name="flight_number" value={f.flight_number} onChange={set("flight_number")} placeholder="optional, e.g. TP1234" /></label>
+        {hotel && <label>Booking reference<input name="client_reference" value={f.client_reference} onChange={set("client_reference")} placeholder="optional" /></label>}
+        <label>Child seat<input name="child_seat" value={f.child_seat} onChange={set("child_seat")} placeholder="optional, e.g. 1 booster seat" /></label>
+      </div>
+      <label>Notes for the driver<textarea name="notes" rows={2} value={f.notes} onChange={set("notes")} placeholder="Luggage, meeting point…" /></label>
       {problem && <p className="error">{problem}</p>}
-      <p className="muted">Times are {me.business_name}'s local time ({me.time_zone.replace("_", " ")}).</p>
+      <p className="muted">Times are {me.business_name}'s local time ({me.time_zone.replace("_", " ")}).
+        {me.min_notice_hours ? ` Book at least ${me.min_notice_hours} hours ahead; for anything sooner, please call ${me.business_name}.` : ""}</p>
       <button type="submit" disabled={busy}>{busy ? "Booking…" : "Book the car"}</button>
     </form>
   );

@@ -305,3 +305,15 @@ def test_inbound_drives_full_loop(monkeypatch):
     # The reply went out sandbox-mode with an Re: subject.
     assert sandbox.sent[-1]["subject"] == "Re: F1 Portimão transfers"
     assert agent_calls and agent_calls[0]["client_email"] == "vp@acme.example"
+
+
+def test_html_cc_reply_to():
+    from email_adapter.mailer import SMTPConfig, build_message
+    cfg = SMTPConfig(host="", user="bot@x.example")
+    msg, _ = build_message(cfg, to="guest@x.example", subject="S", body="plain", html="<p>rich</p>",
+                           cc=["ops@x.example", "hotel@x.example"], reply_to="info@x.example", from_name="DD Portugal")
+    assert msg["Cc"] == "ops@x.example, hotel@x.example"
+    assert msg["Reply-To"] == "info@x.example"
+    assert "DD Portugal" in msg["From"]
+    assert msg.is_multipart() and msg.get_body(("html",)).get_content().strip() == "<p>rich</p>"
+    assert msg.get_body(("plain",)).get_content().strip() == "plain"

@@ -8,6 +8,7 @@ import { PHOTO_TONES, shrinkPhoto } from "../photoSong";
 
 type TripView = {
   time_zone?: string;
+  acknowledged?: boolean;
   assignment_id: string;
   status: string;
   allowed_next: string[];
@@ -99,6 +100,20 @@ export default function Chauffeur() {
   // refusal just reloads the trip and says so.
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  // DDPortugal DSP-07: the chauffeur confirms they have the job.
+  async function acknowledge() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await tokenCall("POST", `/v1/trips/${token}/acknowledge`);
+      setNotice("Thanks — the office can see you have this job.");
+    } catch (e) {
+      setNotice(`Couldn't confirm the job: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      await load();
+      setBusy(false);
+    }
+  }
   async function advance(status: string) {
     if (busy) return;
     setBusy(true);
@@ -246,6 +261,12 @@ export default function Chauffeur() {
           <strong>{trip.status}</strong>
         </dd>
       </dl>
+      {trip.acknowledged === false && (
+        <div className="card" style={{ marginBottom: 8 }}>
+          <p><strong>New job for you.</strong> Please confirm you have it, so the office knows it is covered.</p>
+          <button onClick={() => void acknowledge()} disabled={busy}>I have this job</button>
+        </div>
+      )}
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {trip.allowed_next.map((s) => (
           <button key={s} onClick={() => void advance(s)} disabled={busy}>

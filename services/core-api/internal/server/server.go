@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -180,6 +181,13 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerPartnerDesk(mux)
 	h.registerPhase64(mux)
 	h.registerPhase65(mux)
+	h.registerCancellations(mux)
+	h.registerTripAcks(mux)
+	h.registerDuplicates(mux)
+	h.registerExportCSV(mux)
+	h.registerPriceChanges(mux)
+	h.registerNotices(mux)
+	h.registerProfit(mux)
 	h.registerPhase66(mux)
 	h.registerPhase67(mux)
 	h.registerPhase70(mux)
@@ -285,10 +293,21 @@ func (h *handlers) updateTenant(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	logRules := func() {}
 	if patch.Brand != nil {
 		t.Brand = *patch.Brand
 	}
 	if patch.PricingRules != nil {
+		// DDPortugal FIN-09: a change of pricing rules needs a reason when the business requires one
+		// (judged by the rules in force before this change).
+		if !reflect.DeepEqual(t.PricingRules, *patch.PricingRules) {
+			reason, ok := h.checkReason(w, r)
+			if !ok {
+				return
+			}
+			before, after := t.PricingRules, *patch.PricingRules
+			logRules = func() { h.logPrice(r, "pricing_rules", "tenant", t.ID, reason, before, after) }
+		}
 		t.PricingRules = *patch.PricingRules
 	}
 	if patch.SLAConfig != nil {
@@ -354,6 +373,7 @@ func (h *handlers) updateTenant(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	logRules()
 	httpx.WriteJSON(w, http.StatusOK, updated)
 }
 

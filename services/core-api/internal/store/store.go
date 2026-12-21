@@ -105,6 +105,9 @@ type DispatchStore interface {
 	ListCrew(ctx context.Context, tenantID string) ([]model.CrewMember, error)
 	// SetCrewVetted marks a chauffeur vetted (or not); ErrNotFound for another business's crew.
 	SetCrewVetted(ctx context.Context, tenantID, id string, vetted bool) error
+	// SetFleetPlate / SetCrewPhone (DDPortugal guest e-mails): ErrNotFound for another business's record.
+	SetFleetPlate(ctx context.Context, tenantID, id, plate string) error
+	SetCrewPhone(ctx context.Context, tenantID, id, phone string) error
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)
@@ -351,12 +354,49 @@ type PartnerStore interface {
 	Update(ctx context.Context, p *model.Partner) error
 }
 
+// MoneyStore (DDPortugal Release 2): costs and extras per booking. bookingID "" lists every entry.
+type MoneyStore interface {
+	Add(ctx context.Context, e *model.MoneyEntry) error
+	List(ctx context.Context, tenantID, bookingID string) ([]model.MoneyEntry, error)
+	Get(ctx context.Context, tenantID, id string) (*model.MoneyEntry, error)
+	Delete(ctx context.Context, tenantID, id string) error
+}
+
+// SettingsStore: one JSON document per business per name. Get returns ErrNotFound when never set.
+type SettingsStore interface {
+	Get(ctx context.Context, tenantID, name string) ([]byte, error)
+	Put(ctx context.Context, tenantID, name string, raw []byte) error
+}
+
+// NoticeStore (DDPortugal guest e-mails). Record refuses a second notice with the same key (ErrConflict).
+type NoticeStore interface {
+	GetSettings(ctx context.Context, tenantID string) (*model.NoticeSettings, error) // ErrNotFound = never set
+	PutSettings(ctx context.Context, s *model.NoticeSettings) error
+	Record(ctx context.Context, n *model.BookingNotice) error
+	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingNotice, error)
+	Has(ctx context.Context, tenantID, bookingID, key string) (bool, error)
+}
+
+// TripAckStore (DDPortugal DSP-07): one confirmation per assignment; Create refuses a second (ErrConflict).
+type TripAckStore interface {
+	Create(ctx context.Context, a *model.TripAck) error
+	Get(ctx context.Context, tenantID, assignmentID string) (*model.TripAck, error)
+	List(ctx context.Context, tenantID string) ([]model.TripAck, error)
+}
+
+// CancellationStore (DDPortugal BKG-08): one charge per booking; Create refuses a second (ErrConflict).
+type CancellationStore interface {
+	Create(ctx context.Context, c *model.CancellationCharge) error
+	Get(ctx context.Context, tenantID, bookingID string) (*model.CancellationCharge, error)
+	List(ctx context.Context, tenantID string) ([]model.CancellationCharge, error)
+}
+
 // RateCardStore (Phase 65): negotiated per-partner, per-vertical pricing.
 // Keyed by (tenant, partner, vertical) — upsert is the write path.
 type RateCardStore interface {
 	Upsert(ctx context.Context, c *model.RateCard) error
 	ListForPartner(ctx context.Context, tenantID, partnerID string) ([]model.RateCard, error)
-	Delete(ctx context.Context, tenantID, partnerID, vertical string) error // missing → ErrNotFound
+	Delete(ctx context.Context, tenantID, partnerID, vertical, rule string) error // missing → ErrNotFound
 }
 
 // FolioStore (Phase 66): bill-to-desk folios — one per
@@ -381,6 +421,9 @@ type FolioStore interface {
 	// callers on the same folio run one after the other, each seeing the
 	// previous one's result. An error from fn saves nothing.
 	Mutate(ctx context.Context, tenantID, id string, fn func(f *model.Folio) error) (*model.Folio, error)
+	// SetLineAmount (DDPortugal BKG-08) changes one booking's line on an OPEN folio and the folio total, under
+	// the row lock. ErrConflict when the folio is no longer OPEN, ErrNotFound when the booking has no line.
+	SetLineAmount(ctx context.Context, tenantID, folioID, bookingID string, amountMinor int64) error
 	// AppendReminder / AppendDelivery add one entry to the folio's
 	// reminder / delivery log without rewriting the rest of the row.
 	AppendReminder(ctx context.Context, tenantID, id string, r model.FolioReminder) error
@@ -640,6 +683,11 @@ type Store interface {
 	Itineraries() ItineraryStore
 	ChauffeurLinks() ChauffeurLinkStore
 	RateCards() RateCardStore
+	Cancellations() CancellationStore
+	TripAcks() TripAckStore
+	Notices() NoticeStore
+	Money() MoneyStore
+	Settings() SettingsStore
 	Folios() FolioStore
 	// DeviceStore (Gap 4): push token registry.
 	Devices() DeviceStore

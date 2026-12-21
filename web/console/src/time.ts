@@ -36,7 +36,9 @@ function toDate(t: When): Date | null {
 function fmt(t: When, opts: Intl.DateTimeFormatOptions): string {
   const d = toDate(t);
   if (!d) return "";
-  return d.toLocaleString("en-GB", { timeZone: businessZone(), ...opts });
+  // Portuguese console (DDPortugal NFR-12): dates follow the language the person chose.
+  const locale = document.documentElement.lang === "pt-PT" ? "pt-PT" : "en-GB";
+  return d.toLocaleString(locale, { timeZone: businessZone(), ...opts });
 }
 
 /** "Fri 18 Dec 2026, 09:00" */

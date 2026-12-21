@@ -3,6 +3,7 @@ import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
 import GuestEmails from "../components/GuestEmails";
+import BookingMoney from "../components/BookingMoney";
 import ExportCSV from "../components/ExportCSV";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
@@ -567,7 +568,7 @@ export default function Dispatch() {
               {waiting.map((b) => (
                 <tr key={b.id}>
                   <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
-                    <GuestEmails bookingID={b.id} onError={setError} /></td>
+                    <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} /></td>
                   <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
                   <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
                   <td>{money(b.total_minor, b.currency)}</td>
@@ -758,6 +759,7 @@ export default function Dispatch() {
               <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
               <SoundtrackButton bookingID={a.booking_id} onError={setError} />
               <GuestEmails bookingID={a.booking_id} onError={setError} />
+              <BookingMoney bookingID={a.booking_id} onError={setError} />
               {!a.crew_member_id && (
                 <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
               )}

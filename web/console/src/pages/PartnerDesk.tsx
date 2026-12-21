@@ -11,6 +11,7 @@ type Service = { id: string; name: string; currency: string; from_minor: number 
 type Me = {
   partner_name: string; kind: string; monthly_account: boolean; has_location: boolean;
   business_name: string; time_zone: string; services: Service[];
+  min_notice_hours?: number;
   can_book: boolean; // false until the business has vetted this partner
 };
 type Ride = {
@@ -208,7 +209,8 @@ function BookForm({ me, onBooked }: { me: Me; onBooked: () => void }) {
       </div>
       <label>Notes for the driver<textarea name="notes" rows={2} value={f.notes} onChange={set("notes")} placeholder="Luggage, meeting point…" /></label>
       {problem && <p className="error">{problem}</p>}
-      <p className="muted">Times are {me.business_name}'s local time ({me.time_zone.replace("_", " ")}).</p>
+      <p className="muted">Times are {me.business_name}'s local time ({me.time_zone.replace("_", " ")}).
+        {me.min_notice_hours ? ` Book at least ${me.min_notice_hours} hours ahead; for anything sooner, please call ${me.business_name}.` : ""}</p>
       <button type="submit" disabled={busy}>{busy ? "Booking…" : "Book the car"}</button>
     </form>
   );

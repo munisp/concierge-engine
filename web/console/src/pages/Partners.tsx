@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api, askChangeReason } from "../api";
 import { fmtDateTime } from "../time";
+import DeskLimits from "../components/DeskLimits";
 import ExportCSV from "../components/ExportCSV";
 
 // Partner network (Phase 2): directory, vetting, fill-rate KPI.
@@ -196,6 +197,7 @@ export default function Partners() {
       <RateCardsCard partners={partners} onError={setError} />
       <FoliosCard partners={partners} onError={setError} />
       <ChannelsCard />
+      <DeskLimits />
     </section>
   );
 }

@@ -54,6 +54,8 @@ type memory struct {
 	fleetRecords   map[string]*model.FleetRecord
 	shifts         map[string]*model.Shift
 	tripLog        []model.TripLogEntry
+	targets        map[string]*model.PartnerTarget    // tenant/partner/period
+	awards         map[string]*model.IncentiveAward   // tenant/partner/period
 	folios         map[string]*model.Folio            // tenant/partner/period/currency (Phase 66)
 	spend          map[string]*model.CampaignSpend    // tenantID/id (Phase 40)
 	spendIdem      map[string]string                  // tenant/key → spend id
@@ -128,6 +130,8 @@ func NewMemory() Store {
 		settings:       map[string][]byte{},
 		fleetRecords:   map[string]*model.FleetRecord{},
 		shifts:         map[string]*model.Shift{},
+		targets:        map[string]*model.PartnerTarget{},
+		awards:         map[string]*model.IncentiveAward{},
 		folios:         map[string]*model.Folio{},
 		spend:          map[string]*model.CampaignSpend{},
 		spendIdem:      map[string]string{},

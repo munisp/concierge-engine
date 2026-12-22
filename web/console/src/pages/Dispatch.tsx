@@ -5,6 +5,7 @@ import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
 import GuestEmails from "../components/GuestEmails";
 import BookingMoney from "../components/BookingMoney";
 import TripTimes from "../components/TripTimes";
+import FollowFlight from "../components/FollowFlight";
 import ExportCSV from "../components/ExportCSV";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
@@ -763,6 +764,7 @@ export default function Dispatch() {
               <GuestEmails bookingID={a.booking_id} onError={setError} />
               <BookingMoney bookingID={a.booking_id} onError={setError} />
               <TripTimes assignmentID={a.id} onError={setError} />
+              <FollowFlight bookingID={a.booking_id} onError={setError} />
               {!a.crew_member_id && (
                 <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
               )}

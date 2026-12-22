@@ -105,6 +105,7 @@ type Services struct {
 	Cancellations *CancellationService
 	Profit        *ProfitService
 	Fleet         *FleetService
+	Incentives    *IncentiveService
 	Notices       *NoticeService
 	Folios        *FolioService
 	// PayoutCallbackSecret authenticates adapter payout callbacks (Phase 48).
@@ -211,6 +212,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Cancellations = &CancellationService{s: s}
 	s.Profit = &ProfitService{s: s}
 	s.Fleet = &FleetService{s: s}
+	s.Incentives = &IncentiveService{s: s}
 	s.Notices = &NoticeService{s: s, emailURL: deps.EmailURL, sync: deps.SyncNotices}
 	s.Folios = &FolioService{s: s}
 	// Gap 2: search — nil when unconfigured.

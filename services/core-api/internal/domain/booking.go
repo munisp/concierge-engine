@@ -353,6 +353,7 @@ func (svc *BookingService) Confirm(ctx context.Context, tenantID, quoteID string
 	svc.s.Events.Emit(ctx, tenantID, "booking", b.ID, "booking.confirmed",
 		map[string]any{"quote_id": q.ID, "total_minor": q.TotalMinor})
 	svc.s.Notices.Dispatch(tenantID, b.ID, model.NoticeConfirmation, model.NoticeConfirmation) // DDPortugal guest e-mail
+	svc.s.Journeys.autoFollow(ctx, tenantID, b.ID)                                             // DDPortugal FLTAPI-03
 	// The dispatch board's live stream: a new booking to dispatch appears without a reload (2026-12-15).
 	if svc.s.Dispatch != nil {
 		svc.s.Dispatch.broadcast(tenantID, "booking", map[string]string{"booking_id": b.ID})

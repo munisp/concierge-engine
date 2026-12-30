@@ -155,6 +155,8 @@ export interface FleetResource {
   partner_id?: string;
   quality_score: number;
   active: boolean;
+  capacity?: number; // DDPortugal FLT-01: passenger seats
+  features?: string[]; // e.g. "child seat", "wifi"
 }
 
 export interface CrewMember {
@@ -167,4 +169,6 @@ export interface CrewMember {
   quality_score: number;
   active: boolean;
   vetted: boolean; // 2026-12-15: only vetted chauffeurs can be assigned
+  email?: string; // DDPortugal DSP-02: where the job e-mail goes
+  vehicle_ids?: string[]; // DDPortugal FLT-02: vehicles this chauffeur may drive (empty = any)
 }

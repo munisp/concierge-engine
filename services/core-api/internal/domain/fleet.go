@@ -402,8 +402,59 @@ func (svc *FleetService) CheckAssign(ctx context.Context, a *model.Assignment) (
 			}
 		}
 	}
+	warnings = append(warnings, svc.vehicleFit(ctx, a)...)
 	sort.Strings(warnings)
 	return warnings, len(warnings) > 0 && st.GateMode == "block"
+}
+
+// vehicleFit (DDPortugal FLT-01/02): the vehicle has seats for the passengers and the features the booking
+// needs, and the chauffeur is cleared to drive it.
+func (svc *FleetService) vehicleFit(ctx context.Context, a *model.Assignment) []string {
+	if a.FleetResourceID == "" {
+		return nil
+	}
+	var car *model.FleetResource
+	if fleet, err := svc.s.Store.Dispatch().ListFleet(ctx, a.TenantID); err == nil {
+		for i := range fleet {
+			if fleet[i].ID == a.FleetResourceID {
+				car = &fleet[i]
+			}
+		}
+	}
+	if car == nil {
+		return nil
+	}
+	out := []string{}
+	if b, err := svc.s.Store.Bookings().Get(ctx, a.TenantID, a.BookingID); err == nil {
+		if r, err := svc.s.Store.Requests().Get(ctx, a.TenantID, b.RequestID); err == nil && len(r.Items) > 0 {
+			it := r.Items[0]
+			if car.Capacity > 0 && it.Passengers > car.Capacity {
+				out = append(out, fmt.Sprintf("the vehicle seats %d, the booking has %d passengers", car.Capacity, it.Passengers))
+			}
+			if strings.TrimSpace(it.ChildSeat) != "" && !hasFeature(car.Features, "child seat") {
+				out = append(out, "the booking needs a child seat and the vehicle has none listed")
+			}
+		}
+	}
+	if a.CrewMemberID != "" {
+		if crew, err := svc.s.Store.Dispatch().ListCrew(ctx, a.TenantID); err == nil {
+			for _, c := range crew {
+				if c.ID == a.CrewMemberID && len(c.VehicleIDs) > 0 && !hasFeature(c.VehicleIDs, a.FleetResourceID) {
+					out = append(out, "the chauffeur is not cleared to drive this vehicle")
+				}
+			}
+		}
+	}
+	return out
+}
+
+func hasFeature(list []string, want string) bool {
+	for _, x := range list {
+		if strings.EqualFold(strings.TrimSpace(x), want) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- trip log (DSP-08) ----
@@ -748,6 +799,32 @@ func (svc *FleetService) Punctuality(ctx context.Context, tenantID string, from,
 		} else {
 			r.Late++
 			late[a.CrewMemberID] += act.LateMinutes
+		}
+	}
+	// DDPortugal FLT-06: guest reviews of each chauffeur's trips in the period.
+	if revs, err := svc.s.Store.Reviews().ListAll(ctx, tenantID, 10000); err == nil {
+		byA := map[string]int{}
+		for _, rv := range revs {
+			byA[rv.AssignmentID] = rv.Rating
+		}
+		sum := map[string]int{}
+		for i := range all {
+			a := &all[i]
+			if a.CrewMemberID == "" || a.StartAt.Before(from) || !a.StartAt.Before(to) || byA[a.ID] == 0 {
+				continue
+			}
+			r := rows[a.CrewMemberID]
+			if r == nil {
+				r = &model.PunctualityRow{CrewID: a.CrewMemberID, Name: n.crew[a.CrewMemberID]}
+				rows[a.CrewMemberID] = r
+			}
+			r.Reviews++
+			sum[a.CrewMemberID] += byA[a.ID]
+		}
+		for id, r := range rows {
+			if r.Reviews > 0 {
+				r.AvgRating = math.Round(float64(sum[id])*10/float64(r.Reviews)) / 10
+			}
 		}
 	}
 	out := []model.PunctualityRow{}

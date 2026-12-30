@@ -253,7 +253,7 @@ function Shifts({ rows, week, onError, onChange }: { rows: Row[]; week: string; 
 
 type Util = { vehicle_id: string; label: string; trips: number; busy_hours: number; downtime_hours: number; available_hours: number; utilisation_pct: number };
 type Hours = { crew_id: string; name: string; week: string; shift_hours: number; assigned_hours: number; max_day_hours: number; over_day?: boolean; over_week?: boolean };
-type Punct = { crew_id: string; name: string; trips: number; on_time: number; late: number; on_time_pct: number; avg_late_minutes: number; exceptions: number };
+type Punct = { crew_id: string; name: string; trips: number; on_time: number; late: number; on_time_pct: number; avg_late_minutes: number; exceptions: number; reviews: number; avg_rating?: number };
 
 function Reports({ onError }: { onError: (m: string) => void }) {
   const [from, setFrom] = useState(addDays(today(), -30));
@@ -288,13 +288,14 @@ function Reports({ onError }: { onError: (m: string) => void }) {
       </table>
       <h2>Punctuality</h2>
       <table>
-        <thead><tr><th>Chauffeur</th><th>Trips timed</th><th>On time</th><th>Late</th><th>Average lateness</th><th>Problems reported</th></tr></thead>
+        <thead><tr><th>Chauffeur</th><th>Trips timed</th><th>On time</th><th>Late</th><th>Average lateness</th><th>Problems reported</th><th>Guest reviews</th></tr></thead>
         <tbody>{punct.map((p) => (
           <tr key={p.crew_id}><td>{p.name}</td><td>{p.trips}</td><td>{p.on_time} ({p.on_time_pct}%)</td><td>{p.late}</td>
-            <td>{p.late ? `${p.avg_late_minutes} min` : "—"}</td><td>{p.exceptions}</td></tr>
+            <td>{p.late ? `${p.avg_late_minutes} min` : "—"}</td><td>{p.exceptions}</td>
+            <td>{p.reviews ? `${p.avg_rating} / 5 (${p.reviews})` : "—"}</td></tr>
         ))}</tbody>
       </table>
-      <p className="muted">Times come from the chauffeur's link (set off, arrived, guest on board, dropped off). Utilisation and hours use each job's planned window.</p>
+      <p className="muted">Guest reviews come from the review form on the guest's tracking page after the trip. Times come from the chauffeur's link (set off, arrived, guest on board, dropped off). Utilisation and hours use each job's planned window.</p>
     </div>
   );
 }

@@ -12,6 +12,8 @@ const (
 	NoticeOnTheWay = "on_the_way"
 	NoticeArrived  = "arrived"
 	NoticeChanged  = "changed"
+	// NoticeJob (DDPortugal DSP-02): the job e-mail to the chauffeur, with the link to the job page.
+	NoticeJob = "job"
 )
 
 // NoticeSettings: per business. No row (or Enabled false) = nothing is sent.

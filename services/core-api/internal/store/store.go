@@ -113,6 +113,9 @@ type DispatchStore interface {
 	// SetFleetPlate / SetCrewPhone (DDPortugal guest e-mails): ErrNotFound for another business's record.
 	SetFleetPlate(ctx context.Context, tenantID, id, plate string) error
 	SetCrewPhone(ctx context.Context, tenantID, id, phone string) error
+	// SetFleetDetails / SetCrewDetails (DDPortugal FLT-01/02): ErrNotFound for another business's record.
+	SetFleetDetails(ctx context.Context, tenantID, id string, capacity int, features []string) error
+	SetCrewDetails(ctx context.Context, tenantID, id, email string, vehicleIDs []string) error
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)

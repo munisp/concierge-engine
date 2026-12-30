@@ -26,6 +26,8 @@ func (h *handlers) registerNotices(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/bookings/{id}/notices/{kind}", h.bookingNoticeSend)
 	mux.HandleFunc("PUT /v1/dispatch/fleet/{id}/plate", h.fleetPlate)
 	mux.HandleFunc("PUT /v1/dispatch/crew/{id}/phone", h.crewPhone)
+	mux.HandleFunc("PUT /v1/dispatch/fleet/{id}/details", h.fleetDetails)
+	mux.HandleFunc("PUT /v1/dispatch/crew/{id}/details", h.crewDetails)
 }
 
 func (h *handlers) noticeSettingsGet(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +111,40 @@ func (h *handlers) crewPhone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.Dispatch.SetCrewPhone(r.Context(), tenantOf(r), r.PathValue("id"), in.Phone); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// fleetDetails (DDPortugal FLT-01): PUT {"capacity": 3, "features": ["child seat", "wifi"]}.
+func (h *handlers) fleetDetails(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Capacity int      `json:"capacity"`
+		Features []string `json:"features"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.svc.Dispatch.SetFleetDetails(r.Context(), tenantOf(r), r.PathValue("id"), in.Capacity, in.Features); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// crewDetails (DDPortugal DSP-02 / FLT-02): PUT {"email": "...", "vehicle_ids": ["..."]}.
+func (h *handlers) crewDetails(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email      string   `json:"email"`
+		VehicleIDs []string `json:"vehicle_ids"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if err := h.svc.Dispatch.SetCrewDetails(r.Context(), tenantOf(r), r.PathValue("id"), in.Email, in.VehicleIDs); err != nil {
 		httpx.WriteError(w, err)
 		return
 	}

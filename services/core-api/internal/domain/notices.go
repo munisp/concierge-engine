@@ -122,6 +122,9 @@ func (svc *NoticeService) FollowUps(ctx context.Context, tenantID string, days i
 	out := []model.BookingNotice{}
 	for i := range list {
 		n := &list[i]
+		if n.Kind == model.NoticeJob {
+			continue // the chauffeur's job e-mail is not a guest to follow up
+		}
 		svc.withDelivery(ctx, tenantID, n)
 		k := n.BookingID + "/" + n.Kind
 		if n.FollowUp == "" {
@@ -137,7 +140,7 @@ func (svc *NoticeService) FollowUps(ctx context.Context, tenantID string, days i
 
 func validNoticeKind(k string) bool {
 	switch k {
-	case model.NoticeConfirmation, model.NoticeChauffeur, model.NoticeCancellation, model.NoticeOnTheWay, model.NoticeArrived, model.NoticeChanged:
+	case model.NoticeConfirmation, model.NoticeChauffeur, model.NoticeCancellation, model.NoticeOnTheWay, model.NoticeArrived, model.NoticeChanged, model.NoticeJob:
 		return true
 	}
 	return false
@@ -157,6 +160,8 @@ func kindOff(st *model.NoticeSettings, kind string) bool {
 		return st.ArrivedOff
 	case model.NoticeChanged:
 		return st.ChangedOff
+	case model.NoticeJob:
+		return false // the chauffeur always gets the job while guest e-mails are on
 	}
 	return true
 }
@@ -190,6 +195,9 @@ func (svc *NoticeService) Send(ctx context.Context, tenantID, bookingID, kind, k
 	v, err := svc.gather(ctx, tenantID, bookingID, kind, "")
 	if err != nil {
 		return nil, err
+	}
+	if kind == model.NoticeJob && len(v.To) == 0 {
+		return nil, nil // chauffeur without an e-mail: they see the job on their job page and in the driver app
 	}
 	subject, text, htm := v.render()
 	n := &model.BookingNotice{TenantID: tenantID, BookingID: bookingID, Key: key, Kind: kind, Lang: v.Lang,
@@ -283,6 +291,7 @@ func (svc *NoticeService) SweepChauffeur(ctx context.Context, tenantID string) (
 type noticeView struct {
 	Kind, Lang, Business, ContactPhone, ContactEmail string
 	TrackURL                                         string // DDPortugal TRK-05: on-the-way and arrived e-mails
+	JobURL                                           string // DDPortugal DSP-02: the chauffeur's job page
 	To                                               []string
 	Ref                                              string
 	CreatedOn, Pickup                                time.Time
@@ -376,6 +385,13 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 			for _, c := range crew {
 				if c.ID == a.CrewMemberID {
 					v.Chauffeur, v.ChauffeurPhone = c.FullName, c.Phone
+					if kind == model.NoticeJob {
+						v.To = nil
+						if validEmail(c.Email) {
+							v.To = []string{c.Email}
+						}
+						v.JobURL = svc.s.ConsoleBase() + "/chauffeur?token=" + svc.s.Trips.TokenFor(tenantID, a.ID)
+					}
 				}
 			}
 		}
@@ -386,6 +402,9 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 				}
 			}
 		}
+	}
+	if kind == model.NoticeJob && v.JobURL == "" {
+		v.To = nil // no chauffeur on the booking: nobody to tell
 	}
 	if kind == model.NoticeCancellation {
 		if c, err := svc.s.Store.Cancellations().Get(ctx, tenantID, b.ID); err == nil {
@@ -445,6 +464,8 @@ var noticeWords = map[string]map[string]string{
 		"intro_arrived":    "Your chauffeur has arrived at the pick-up point and is waiting for you.",
 		"intro_changed":    "Booking %s has been updated. Please check the new details below and tell us straight away if anything is not right.",
 		"track":            "Follow your chauffeur live: %s",
+		"subj_job":         "New job %s — %s", "head_job": "New job",
+		"intro_job":        "You have been given this job. Open your job page to confirm it and update the trip as you go:",
 	},
 	"pt": {
 		"subj_confirmation": "Confirmação de reserva %s — %s", "subj_chauffeur": "Motorista atribuído à reserva %s — %s",
@@ -470,6 +491,8 @@ var noticeWords = map[string]map[string]string{
 		"intro_arrived":    "O seu motorista chegou ao local de recolha e está à sua espera.",
 		"intro_changed":    "A reserva %s foi atualizada. Por favor verifique os novos dados abaixo e avise-nos de imediato se algo não estiver correto.",
 		"track":            "Acompanhe o seu motorista em tempo real: %s",
+		"subj_job":         "Novo serviço %s — %s", "head_job": "Novo serviço",
+		"intro_job":        "Foi-lhe atribuído este serviço. Abra a página do serviço para o confirmar e atualizar a viagem:",
 	},
 }
 
@@ -524,7 +547,9 @@ func (v *noticeView) rows() []noticeRow {
 		rows = append(rows, noticeRow{fmt.Sprintf("%s %d", w["Stops"], i+1), s.Address + fmtWait(s.WaitMinutes, v.Lang)})
 	}
 	rows = append(rows, noticeRow{w["Drop-off"], it.DropoffAddress}, noticeRow{w["Notes"], it.Notes})
-	if v.Kind == model.NoticeChauffeur || v.Kind == model.NoticeOnTheWay || v.Kind == model.NoticeArrived ||
+	if v.Kind == model.NoticeJob {
+		rows = append(rows, noticeRow{w["Vehicle"], v.Vehicle}, noticeRow{w["Plate"], v.Plate})
+	} else if v.Kind == model.NoticeChauffeur || v.Kind == model.NoticeOnTheWay || v.Kind == model.NoticeArrived ||
 		((v.Kind == model.NoticeConfirmation || v.Kind == model.NoticeChanged) && v.Chauffeur != "") {
 		rows = append(rows, noticeRow{w["Chauffeur"], v.Chauffeur}, noticeRow{w["Chauffeur phone"], v.ChauffeurPhone},
 			noticeRow{w["Vehicle"], v.Vehicle}, noticeRow{w["Plate"], v.Plate})
@@ -561,6 +586,8 @@ func (v *noticeView) render() (subject, text, htm string) {
 		}
 	case model.NoticeChanged:
 		intro = append(intro, fmt.Sprintf(w["intro_changed"], v.Ref))
+	case model.NoticeJob:
+		intro = append(intro, w["intro_job"], v.JobURL)
 	case model.NoticeCancellation:
 		intro = append(intro, fmt.Sprintf(w["intro_cancellation"], v.Ref))
 		if c := v.Charge; c != nil && c.FeeMinor > 0 {

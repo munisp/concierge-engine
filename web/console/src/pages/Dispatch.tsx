@@ -408,6 +408,30 @@ export default function Dispatch() {
     try { await api.put(`/v1/dispatch/crew/${id}/phone`, { phone: v.trim() === "+351" ? "" : v }); await refresh(); } catch (e) { setError(String(e)); }
   }
 
+  // DDPortugal FLT-01: seats and features (dispatch warns when a booking does not fit the vehicle).
+  async function setDetails(f: FleetResource) {
+    const seats = window.prompt("Passenger seats in this vehicle (0 = not set):", String(f.capacity ?? 0));
+    if (seats === null) return;
+    const feats = window.prompt("Features, separated by commas (e.g. child seat, wifi, wheelchair access):", (f.features ?? []).join(", "));
+    if (feats === null) return;
+    const n = Number(seats.trim() || "0");
+    if (!Number.isInteger(n) || n < 0) { setError("Seats must be a whole number."); return; }
+    try {
+      await api.put(`/v1/dispatch/fleet/${f.id}/details`, { capacity: n, features: feats.split(",").map((x) => x.trim()).filter(Boolean) });
+      await refresh();
+    } catch (e) { setError(String(e)); }
+  }
+  // DDPortugal DSP-02 / FLT-02: the chauffeur's e-mail for job e-mails, and the vehicles they may drive.
+  const [crewEdit, setCrewEdit] = useState<{ id: string; email: string; vehicles: string[] } | null>(null);
+  async function saveCrewDetails() {
+    if (!crewEdit) return;
+    try {
+      await api.put(`/v1/dispatch/crew/${crewEdit.id}/details`, { email: crewEdit.email.trim(), vehicle_ids: crewEdit.vehicles });
+      setCrewEdit(null);
+      await refresh();
+    } catch (e) { setError(String(e)); }
+  }
+
   async function addFleet() {
     setError("");
     try {
@@ -685,6 +709,9 @@ export default function Dispatch() {
                 <strong>{f.label}</strong> · {f.kind}{!f.active && " · inactive"}
                 {" · "}{f.plate ? <>plate {f.plate} </> : <>no plate </>}
                 <button className="secondary small" onClick={() => void setPlate(f.id, f.plate)}>Set plate</button>
+                {" · "}{f.capacity ? `${f.capacity} seats` : "seats not set"}
+                {f.features?.length ? ` · ${f.features.join(", ")}` : ""}{" "}
+                <button className="secondary small" onClick={() => void setDetails(f)}>Seats &amp; features</button>
               </p>
             ))}
             <div className="row">
@@ -711,12 +738,35 @@ export default function Dispatch() {
                 {!c.active && " · inactive"}
                 {" · "}{c.phone || "no phone"}{" "}
                 <button className="secondary small" onClick={() => void setPhone(c.id, c.phone)}>Set phone</button>
+                {" · "}{c.email || "no e-mail"}
+                {" · "}{c.vehicle_ids?.length ? `drives ${fleet.filter((f) => c.vehicle_ids!.includes(f.id)).map((f) => f.label).join(", ")}` : "drives any vehicle"}{" "}
+                <button className="secondary small" onClick={() => setCrewEdit({ id: c.id, email: c.email ?? "", vehicles: c.vehicle_ids ?? [] })}>E-mail &amp; vehicles</button>
                 {" · "}
                 {c.vetted
                   ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
                   : <>Not vetted <button onClick={() => setVetted(c, true)}>Mark vetted</button></>}
               </p>
             ))}
+            {crewEdit && (
+              <div className="card" role="group" aria-label="Chauffeur e-mail and vehicles">
+                <label>Job e-mails go to{" "}
+                  <input type="email" value={crewEdit.email} placeholder="name@example.com"
+                    onChange={(e) => setCrewEdit({ ...crewEdit, email: e.target.value })} />
+                </label>
+                <p className="muted" style={{ margin: "6px 0" }}>Vehicles this chauffeur may drive (none ticked = any):</p>
+                {fleet.filter((f) => !f.partner_id).map((f) => (
+                  <label key={f.id} style={{ display: "block" }}>
+                    <input type="checkbox" checked={crewEdit.vehicles.includes(f.id)}
+                      onChange={(e) => setCrewEdit({ ...crewEdit, vehicles: e.target.checked ? [...crewEdit.vehicles, f.id] : crewEdit.vehicles.filter((x) => x !== f.id) })} />
+                    {" "}{f.label}
+                  </label>
+                ))}
+                <div className="row">
+                  <button onClick={() => void saveCrewDetails()}>Save</button>
+                  <button className="secondary" onClick={() => setCrewEdit(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
             <div className="row">
               <input placeholder="Full name" value={cName}
                 onChange={(e) => setCName(e.target.value)} />

@@ -694,6 +694,9 @@ type FleetResource struct {
 	PartnerID    string  `json:"partner_id,omitempty"`
 	QualityScore float64 `json:"quality_score"`
 	Active       bool    `json:"active"`
+	// DDPortugal FLT-01: seats for passengers (0 = not set) and features such as "child seat" or "wifi".
+	Capacity int      `json:"capacity,omitempty"`
+	Features []string `json:"features,omitempty"`
 }
 
 type CrewMember struct {
@@ -701,6 +704,9 @@ type CrewMember struct {
 	TenantID     string   `json:"tenant_id"`
 	FullName     string   `json:"full_name"`
 	Phone        string   `json:"phone,omitempty"` // shown to the guest with the chauffeur's details
+	// DDPortugal DSP-02 / FLT-02: where the job e-mail goes, and the vehicles this chauffeur may drive (empty = any).
+	Email      string   `json:"email,omitempty"`
+	VehicleIDs []string `json:"vehicle_ids,omitempty"`
 	Certificates []string `json:"certificates"`
 	// Phase 62 chauffeur matching: declared capabilities the matcher
 	// scores against the rider's validated preference vocabulary.

@@ -1596,5 +1596,20 @@
   "Save details": "Guardar dados",
   "Invoicing details saved.": "Dados de faturação guardados.",
   "Invoice number saved.": "Número da fatura guardado.",
-  "e.g. FT 2027/41": "ex.: FT 2027/41"
+  "e.g. FT 2027/41": "ex.: FT 2027/41",
+  "Seats & features": "Lugares e equipamento",
+  "seats not set": "lugares por definir",
+  "seats": "lugares",
+  "no e-mail": "sem e-mail",
+  "drives any vehicle": "conduz qualquer viatura",
+  "drives": "conduz",
+  "E-mail & vehicles": "E-mail e viaturas",
+  "Job e-mails go to": "Os e-mails de serviço vão para",
+  "Vehicles this chauffeur may drive (none ticked = any):": "Viaturas que este motorista pode conduzir (nenhuma marcada = qualquer):",
+  "Chauffeur e-mail and vehicles": "E-mail e viaturas do motorista",
+  "Passenger seats in this vehicle (0 = not set):": "Lugares para passageiros nesta viatura (0 = por definir):",
+  "Features, separated by commas (e.g. child seat, wifi, wheelchair access):": "Equipamento, separado por vírgulas (ex.: cadeira de criança, wifi, acesso para cadeira de rodas):",
+  "Seats must be a whole number.": "Os lugares têm de ser um número inteiro.",
+  "Guest reviews": "Avaliações dos clientes",
+  "Guest reviews come from the review form on the guest's tracking page after the trip.": "As avaliações vêm do formulário na página de acompanhamento do cliente, depois da viagem."
 }

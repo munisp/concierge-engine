@@ -13,6 +13,7 @@ import (
 	"concierge-engine/services/core-api/internal/model"
 	"concierge-engine/services/core-api/internal/search"
 	"concierge-engine/services/core-api/internal/store"
+	"concierge-engine/services/core-api/internal/tenantctx"
 )
 
 type Deps struct {
@@ -155,7 +156,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Ledger = NewLedgerClient(deps.LedgerURL)
 	s.Stripe = NewStripeClient(deps.StripeKey, deps.StripeBase, deps.StripeWHSec, now)
 	s.Paystack = NewPaystackClient(deps.PaystackKey, deps.PaystackBase)
-	s.Events = &EventBus{outbox: st.Outbox(), attribution: st.Attribution()}
+	s.Events = &EventBus{outbox: st.Outbox(), attribution: st.Attribution(), audit: st.Audit(), now: s.Now}
 	cipher, err := NewFieldCipher(deps.FieldKeyB64)
 	if err != nil {
 		// Misconfigured crypto must fail loudly at boot, not silently store
@@ -271,6 +272,23 @@ type EventBus struct {
 	// hook fans events out to webhook subscriptions (Phase 3). Optional so
 	// tests can use the bus without a webhook service.
 	hook func(ctx context.Context, tenantID, eventType, eventID string, payload map[string]any)
+	// audit (DDPortugal NFR-04): material changes are also written to the audit log, with who made them.
+	audit store.AuditStore
+	now   func() time.Time
+}
+
+// auditedEvents (DDPortugal NFR-04): changes to bookings, prices, partner terms, assignments, costs, invoices
+// and payments that the audit log keeps, beside the ones services already log themselves.
+var auditedEvents = map[string]bool{
+	"request.created": true, "request.state_changed": true, "booking.confirmed": true,
+	"quote.created": true,
+	"chauffeur.assigned": true, "assignment.status_changed": true, "trip.status_changed": true,
+	"assignment.fleet_warning": true, "dispatch.chauffeur_acknowledged": true,
+	"booking.cost_added": true, "booking.cost_removed": true, "booking.extra_added": true, "booking.extra_removed": true,
+	"partner.status_changed": true, "partner.registered": true,
+	"channel.folio_line_accrued": true, "folio.payment_recorded": true,
+	"payment.link_created": true, "payment.captured": true, "payment.refunded": true,
+	"tenant.config_updated": true, "notices.settings_updated": true,
 }
 
 func (e *EventBus) Emit(ctx context.Context, tenantID, aggregate, aggregateID, eventType string, payload map[string]any) {
@@ -279,6 +297,14 @@ func (e *EventBus) Emit(ctx context.Context, tenantID, aggregate, aggregateID, e
 		EventType: eventType, Payload: payload,
 	}
 	_ = e.outbox.Add(ctx, ev)
+	if e.audit != nil && auditedEvents[eventType] {
+		at := time.Now()
+		if e.now != nil {
+			at = e.now()
+		}
+		_ = e.audit.Log(ctx, &model.AuditEntry{TenantID: tenantID, Actor: tenantctx.Actor(ctx), Action: eventType,
+			Resource: aggregate, ResourceID: aggregateID, Detail: payload, At: at})
+	}
 	if e.hook != nil {
 		e.hook(ctx, tenantID, eventType, strconv.FormatInt(ev.ID, 10), payload)
 	}

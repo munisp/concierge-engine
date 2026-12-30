@@ -4,6 +4,8 @@ import { api } from "../api";
 import { fmtDate, fmtDateTime, fmtTime, msToZonedInput, zonedInputToMs } from "../time";
 import { money } from "../types";
 import PagedTable from "../components/PagedTable";
+import Field from "../components/Field";
+import { newestFirst } from "../lists";
 
 // DDPortugal fleet release: week calendar (DSP-04), expiries and records (FLT-03/04), chauffeur shifts (FLT-05),
 // utilisation, hours and punctuality (FLT-04/05/06), and the fleet rules.
@@ -13,8 +15,8 @@ type Calendar = { rows: Row[]; blocks: Block[] };
 type Alert = { subject_kind: string; subject_id: string; subject_name: string; kind_label: string; expires_at?: string; days: number; state: string };
 type RecordKind = { key: string; label: string; subject?: string; expires?: boolean };
 type FleetRecord = { id: string; subject_kind: string; subject_id: string; kind: string; title?: string; reference?: string; expires_at?: string;
-  start_at?: string; end_at?: string; downtime?: boolean; cost_minor?: number; currency?: string; note?: string };
-type Shift = { id: string; crew_id: string; kind: string; start_at: string; end_at: string; note?: string };
+  start_at?: string; end_at?: string; downtime?: boolean; cost_minor?: number; currency?: string; note?: string; created_at?: string };
+type Shift = { id: string; crew_id: string; kind: string; start_at: string; end_at: string; note?: string; created_at?: string };
 type Settings = { record_kinds: RecordKind[]; exception_kinds: RecordKind[]; expiry_warn_days: number; max_day_hours?: number; max_week_hours?: number;
   require_shift?: boolean; gate_mode: string; punctuality_grace_minutes: number; auto_waiting_extra?: boolean; operating_hours_per_day: number };
 
@@ -112,12 +114,22 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
   const kinds = settings.record_kinds.filter((k) => k.subject === row?.kind);
   const kind = kinds.find((k) => k.key === f.kind);
   const loadAlerts = () => api.get<Alert[]>("/v1/fleet/alerts").then(setAlerts).catch((e) => onError(msg(e)));
-  const loadList = (id: string) => api.get<FleetRecord[]>(`/v1/fleet/records?subject_id=${id}`).then(setList).catch((e) => onError(msg(e)));
+  const loadList = (id: string) => api.get<FleetRecord[]>(`/v1/fleet/records?subject_id=${id}`).then((l) => setList(newestFirst(l, "created_at"))).catch((e) => onError(msg(e)));
   useEffect(() => { void loadAlerts(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (subject) void loadList(subject); }, [subject]); // eslint-disable-line react-hooks/exhaustive-deps
   const kindLabel = (k: string) => settings.record_kinds.find((x) => x.key === k)?.label ?? k;
 
+  const [tried, setTried] = useState(false);
+  const [saved, setSaved] = useState("");
+  const recErr = {
+    kind: f.kind ? "" : "Choose what this record is.",
+    expires: kind?.expires && !f.expires ? "This record needs an expiry date." : "",
+    cost: f.cost && !/^\d+([.,]\d{1,2})?$/.test(f.cost.trim()) ? "An amount such as 120 or 120.50." : "",
+    end: f.downtime && (!f.start || !f.end) ? "Give both the start and the end." : f.downtime && f.end <= f.start ? "Must be after the start." : "",
+  };
   async function add() {
+    setTried(true); setSaved("");
+    if (Object.values(recErr).some(Boolean)) return;
     try {
       await api.post("/v1/fleet/records", {
         subject_kind: row!.kind, subject_id: subject, kind: f.kind, title: f.title, reference: f.reference, note: f.note,
@@ -126,6 +138,7 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
         downtime: f.downtime, cost_minor: f.cost ? Math.round(Number(f.cost.replace(",", ".")) * 100) : 0, currency: biz,
       });
       setF({ kind: "", title: "", reference: "", expires: "", downtime: false, start: "", end: "", cost: "", note: "" });
+      setTried(false); setSaved(`${kindLabel(f.kind)} record added.`);
       void loadList(subject); void loadAlerts(); onChange();
     } catch (e) { onError(msg(e)); }
   }
@@ -155,10 +168,13 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
       </div>
       <div className="card">
         <h2>Records</h2>
-        <select value={subject} onChange={(e) => { setSubject(e.target.value); setF({ ...f, kind: "" }); }}>
-          <option value="">Choose a vehicle or chauffeur…</option>
-          {rows.map((r) => <option key={r.id} value={r.id}>{r.kind === "vehicle" ? "Vehicle" : "Chauffeur"}: {r.label}</option>)}
-        </select>
+        <div className="field" style={{ maxWidth: 420, marginBottom: 14 }}>
+          <label htmlFor="rec-subject">Vehicle or chauffeur</label>
+          <select id="rec-subject" value={subject} onChange={(e) => { setSubject(e.target.value); setF({ ...f, kind: "" }); setSaved(""); }}>
+            <option value="">Choose…</option>
+            {rows.map((r) => <option key={r.id} value={r.id}>{r.kind === "vehicle" ? "Vehicle" : "Chauffeur"}: {r.label}</option>)}
+          </select>
+        </div>
         {subject && (
           <>
             {list.length === 0 ? <p className="muted">No records yet.</p> : (
@@ -176,25 +192,50 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
               </PagedTable>
             )}
             <h3>Add a record</h3>
-            <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label>What<select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-                <option value="">Choose…</option>{kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
-              </select></label>
-              <label>Title<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="optional" /></label>
-              <label>Reference<input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} placeholder="policy or certificate no." /></label>
-              <label>Expires{kind?.expires ? " (needed)" : ""}<input type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} /></label>
-              <label>Cost<input inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} placeholder="0.00" style={{ width: 90 }} /></label>
-            </div>
-            <label className="desk-check"><input type="checkbox" checked={f.downtime} onChange={(e) => setF({ ...f, downtime: e.target.checked })} />
-              {row?.kind === "vehicle" ? "Off the road (cannot be assigned) during:" : "Unavailable during:"}</label>
-            {f.downtime && (
-              <div className="row" style={{ gap: 6 }}>
-                <label>From<input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
-                <label>Until<input type="datetime-local" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
-              </div>
-            )}
-            <label>Note<input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
-            <p /><button disabled={!f.kind} onClick={() => void add()}>Add record</button>
+            {saved && <p className="form-banner" role="status">{saved}</p>}
+            <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); void add(); }}>
+              <fieldset className="form-section">
+                <legend>The record</legend>
+                <div className="form-grid">
+                  <Field id="rec-kind" label="What" required error={tried ? recErr.kind : ""}>
+                    <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+                      <option value="">Choose…</option>{kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+                    </select>
+                  </Field>
+                  <Field id="rec-expires" label="Expires" required={!!kind?.expires} error={tried ? recErr.expires : ""} hint="You are warned before this date.">
+                    <input type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} />
+                  </Field>
+                  <Field id="rec-title" label="Title" hint="Optional, e.g. Annual inspection.">
+                    <input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+                  </Field>
+                  <Field id="rec-ref" label="Reference" hint="Policy or certificate number.">
+                    <input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
+                  </Field>
+                  <Field id="rec-cost" label={`Cost${biz ? ` (${biz})` : ""}`} error={tried ? recErr.cost : ""}>
+                    <input inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} placeholder="0.00" />
+                  </Field>
+                  <Field id="rec-note" label="Note">
+                    <input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
+                  </Field>
+                </div>
+              </fieldset>
+              <fieldset className="form-section">
+                <legend>{row?.kind === "vehicle" ? "Off the road" : "Unavailable"}</legend>
+                <label className="desk-check" style={{ margin: "0 0 8px" }}><input type="checkbox" checked={f.downtime} onChange={(e) => setF({ ...f, downtime: e.target.checked })} />
+                  {row?.kind === "vehicle" ? "Off the road (cannot be assigned) for a time" : "Unavailable for a time"}</label>
+                {f.downtime && (
+                  <div className="form-grid">
+                    <Field id="rec-start" label="From" required>
+                      <input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} />
+                    </Field>
+                    <Field id="rec-end" label="Until" required error={tried ? recErr.end : ""}>
+                      <input type="datetime-local" value={f.end} min={f.start || undefined} onChange={(e) => setF({ ...f, end: e.target.value })} />
+                    </Field>
+                  </div>
+                )}
+              </fieldset>
+              <div className="form-actions"><button type="submit">Add record</button></div>
+            </form>
           </>
         )}
       </div>
@@ -206,14 +247,19 @@ function Shifts({ rows, week, onError, onChange }: { rows: Row[]; week: string; 
   const crew = rows.filter((r) => r.kind === "chauffeur");
   const [list, setList] = useState<Shift[]>([]);
   const [f, setF] = useState({ crew_id: "", kind: "shift", day: week, from: "08:00", to: "18:00", until_day: "", repeat: "0", note: "" });
-  const load = () => api.get<Shift[]>(`/v1/fleet/shifts?from=${week}&to=${addDays(week, 13)}`).then(setList).catch((e) => onError(msg(e)));
+  const load = () => api.get<Shift[]>(`/v1/fleet/shifts?from=${week}&to=${addDays(week, 13)}`).then((l) => setList(newestFirst(l, "created_at"))).catch((e) => onError(msg(e)));
   useEffect(() => { void load(); }, [week]); // eslint-disable-line react-hooks/exhaustive-deps
   const name = (id: string) => crew.find((c) => c.id === id)?.label ?? id;
+  const [tried, setTried] = useState(false);
+  const [saved, setSaved] = useState("");
   async function add() {
+    setTried(true); setSaved("");
+    if (!f.crew_id || (f.until_day && f.until_day < f.day)) return;
     const endDay = f.until_day || (f.to <= f.from ? addDays(f.day, 1) : f.day); // a night shift ends the next day
     try {
       await api.post("/v1/fleet/shifts", { crew_id: f.crew_id, kind: f.kind, start_at: iso(`${f.day}T${f.from}`), end_at: iso(`${endDay}T${f.to}`),
         repeat_weeks: Number(f.repeat), note: f.note });
+      setTried(false); setSaved(`Added for ${name(f.crew_id)}.`); setF({ ...f, note: "" });
       void load(); onChange();
     } catch (e) { onError(msg(e)); }
   }
@@ -223,22 +269,45 @@ function Shifts({ rows, week, onError, onChange }: { rows: Row[]; week: string; 
   return (
     <div className="card">
       <h2>Chauffeur shifts and time off</h2>
-      <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "flex-end" }}>
-        <label>Chauffeur<select value={f.crew_id} onChange={(e) => setF({ ...f, crew_id: e.target.value })}>
-          <option value="">Choose…</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-        </select></label>
-        <label>Type<select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-          <option value="shift">On shift</option><option value="off">Time off</option><option value="leave">Leave</option>
-        </select></label>
-        <label>Day<input type="date" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} /></label>
-        <label>From<input type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
-        <label>To<input type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
-        <label>Last day (several days)<input type="date" value={f.until_day} onChange={(e) => setF({ ...f, until_day: e.target.value })} /></label>
-        <label>Repeat weekly for<select value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value })}>
-          {[0, 1, 2, 3, 4, 8, 12, 26].map((n) => <option key={n} value={n}>{n === 0 ? "no repeat" : `${n} more weeks`}</option>)}
-        </select></label>
-        <button disabled={!f.crew_id} onClick={() => void add()}>Add</button>
-      </div>
+      {saved && <p className="form-banner" role="status">{saved}</p>}
+      <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <fieldset className="form-section">
+          <legend>Add a shift or time off</legend>
+          <div className="form-grid">
+            <Field id="sh-crew" label="Chauffeur" required error={tried && !f.crew_id ? "Choose a chauffeur." : ""}>
+              <select value={f.crew_id} onChange={(e) => setF({ ...f, crew_id: e.target.value })}>
+                <option value="">Choose…</option>{crew.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            </Field>
+            <Field id="sh-kind" label="Type" required>
+              <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+                <option value="shift">On shift</option><option value="off">Time off</option><option value="leave">Leave</option>
+              </select>
+            </Field>
+            <Field id="sh-day" label="Day" required>
+              <input type="date" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} />
+            </Field>
+            <Field id="sh-until" label="Last day" hint="Only for several days in a row." error={f.until_day && f.until_day < f.day ? "Must be on or after the first day." : ""}>
+              <input type="date" value={f.until_day} min={f.day} onChange={(e) => setF({ ...f, until_day: e.target.value })} />
+            </Field>
+            <Field id="sh-from" label="From" required>
+              <input type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />
+            </Field>
+            <Field id="sh-to" label="To" required hint="Earlier than the start means the shift ends the next day.">
+              <input type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />
+            </Field>
+            <Field id="sh-repeat" label="Repeat weekly">
+              <select value={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.value })}>
+                {[0, 1, 2, 3, 4, 8, 12, 26].map((n) => <option key={n} value={n}>{n === 0 ? "No repeat" : `For ${n} more weeks`}</option>)}
+              </select>
+            </Field>
+            <Field id="sh-note" label="Note">
+              <input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
+            </Field>
+          </div>
+        </fieldset>
+        <div className="form-actions"><button type="submit">Add</button></div>
+      </form>
       <h3>This week and next</h3>
       {list.length === 0 ? <p className="muted">No shifts yet.</p> : (
         <PagedTable>
@@ -272,9 +341,9 @@ function Reports({ onError }: { onError: (m: string) => void }) {
   }, [from, to]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="card">
-      <div className="row" style={{ gap: 6 }}>
-        <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label>to<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      <div className="form-grid" style={{ maxWidth: 520, marginBottom: 16 }}>
+        <Field id="rep-from" label="From"><input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field id="rep-to" label="To"><input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
       </div>
       <h2>Vehicle utilisation</h2>
       <PagedTable>
@@ -320,12 +389,12 @@ function Rules({ settings, onSaved, onError }: { settings: Settings; onSaved: (s
         <select value={s.gate_mode} onChange={(e) => setS({ ...s, gate_mode: e.target.value })}>
           <option value="warn">Assign it and show a warning</option><option value="block">Do not assign it</option>
         </select></label>
-      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <label>Warn about expiries (days ahead)<input type="number" min={0} max={365} value={s.expiry_warn_days} onChange={(e) => setS({ ...s, expiry_warn_days: num(e.target.value) })} style={{ width: 90 }} /></label>
-        <label>Most hours a day (0 = no limit)<input type="number" min={0} max={24} value={s.max_day_hours ?? 0} onChange={(e) => setS({ ...s, max_day_hours: num(e.target.value) })} style={{ width: 90 }} /></label>
-        <label>Most hours a week (0 = no limit)<input type="number" min={0} max={168} value={s.max_week_hours ?? 0} onChange={(e) => setS({ ...s, max_week_hours: num(e.target.value) })} style={{ width: 90 }} /></label>
-        <label>Late after (minutes past the pick-up time)<input type="number" min={0} max={120} value={s.punctuality_grace_minutes} onChange={(e) => setS({ ...s, punctuality_grace_minutes: num(e.target.value) })} style={{ width: 90 }} /></label>
-        <label>Vehicle working hours a day<input type="number" min={1} max={24} value={s.operating_hours_per_day} onChange={(e) => setS({ ...s, operating_hours_per_day: num(e.target.value) })} style={{ width: 90 }} /></label>
+      <div className="form-grid">
+        <label>Warn about expiries (days ahead)<input type="number" min={0} max={365} value={s.expiry_warn_days} onChange={(e) => setS({ ...s, expiry_warn_days: num(e.target.value) })} /></label>
+        <label>Most hours a day (0 = no limit)<input type="number" min={0} max={24} value={s.max_day_hours ?? 0} onChange={(e) => setS({ ...s, max_day_hours: num(e.target.value) })} /></label>
+        <label>Most hours a week (0 = no limit)<input type="number" min={0} max={168} value={s.max_week_hours ?? 0} onChange={(e) => setS({ ...s, max_week_hours: num(e.target.value) })} /></label>
+        <label>Late after (minutes past the pick-up time)<input type="number" min={0} max={120} value={s.punctuality_grace_minutes} onChange={(e) => setS({ ...s, punctuality_grace_minutes: num(e.target.value) })} /></label>
+        <label>Vehicle working hours a day<input type="number" min={1} max={24} value={s.operating_hours_per_day} onChange={(e) => setS({ ...s, operating_hours_per_day: num(e.target.value) })} /></label>
       </div>
       <label className="desk-check"><input type="checkbox" checked={!!s.require_shift} onChange={(e) => setS({ ...s, require_shift: e.target.checked })} /> Chauffeurs only get jobs inside their shifts</label>
       <label className="desk-check"><input type="checkbox" checked={!!s.auto_waiting_extra} onChange={(e) => setS({ ...s, auto_waiting_extra: e.target.checked })} />
@@ -360,7 +429,7 @@ function Rules({ settings, onSaved, onError }: { settings: Settings; onSaved: (s
         <input value={newProblem} onChange={(e) => setNewProblem(e.target.value)} placeholder="New problem, e.g. Flight diverted" />
         <button className="secondary small" disabled={!keyOf(newProblem)} onClick={() => { setS({ ...s, exception_kinds: [...s.exception_kinds, { key: keyOf(newProblem), label: newProblem.trim() }] }); setNewProblem(""); }}>Add</button>
       </div>
-      <p /><button onClick={() => void save()}>Save</button> {done && <span className="muted">{done}</span>}
+      <div className="form-actions" style={{ marginTop: 16 }}><button onClick={() => void save()}>Save rules</button> {done && <span className="ok" role="status">{done}</span>}</div>
     </div>
   );
 }

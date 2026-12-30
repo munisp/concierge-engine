@@ -131,7 +131,7 @@ code { font-family: var(--mono); font-size: 12px; background: var(--sunk); borde
 /* ───────── Forms ───────── */
 label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin: 10px 0 5px; }
 input, select, textarea {
-  width: 100%; padding: 8px 11px; min-height: 38px;
+  width: 100%; max-width: 100%; min-width: 0; padding: 9px 12px; min-height: 42px;
   border: 1px solid var(--line-strong); border-radius: 7px;
   font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
   transition: border-color .12s, box-shadow .12s;
@@ -139,7 +139,12 @@ input, select, textarea {
 textarea { min-height: 80px; resize: vertical; }
 input::placeholder, textarea::placeholder { color: #a3a6ad; }
 input:hover, select:hover, textarea:hover { border-color: #bfb7a6; }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(138, 109, 59, 0.18); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(138, 109, 59, 0.22); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:disabled, select:disabled, textarea:disabled, input[readonly] { background: var(--sunk); color: var(--ink-3); cursor: not-allowed; }
+[aria-invalid="true"], [aria-invalid="true"]:hover { border-color: var(--bad); background: #fffbfa; }
+[aria-invalid="true"]:focus { border-color: var(--bad); box-shadow: 0 0 0 3px rgba(154, 42, 34, 0.16); }
+input[type="file"] { padding: 7px 10px; }
 input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; accent-color: var(--accent); margin-right: 6px; }
 input[type="range"] { accent-color: var(--accent); padding: 0; border: 0; box-shadow: none; }
 label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { display: inline-flex; align-items: center; font-weight: 500; color: var(--ink); }
@@ -430,3 +435,67 @@ button.danger.secondary:hover { background: var(--bad-bg); color: var(--bad); bo
 .thread .msg .who { margin-top: 3px; }
 .desk-reply { display: grid; gap: 6px; margin: 14px 0 10px; }
 @media (max-width: 860px) { .desk-grid { grid-template-columns: 1fr; } }
+
+/* ───────── Shared form layout (2026-12-31) ─────────
+   <form className="form">
+     <fieldset className="form-section"><legend>…</legend>
+       <div className="form-grid">
+         <div className="field"><label htmlFor="x">Name <span className="req">*</span></label><input id="x" aria-invalid … />
+           <small className="hint">…</small> <small className="field-error">…</small></div>
+         <div className="field span-2">…full width…</div>
+       </div>
+     </fieldset>
+     <div className="form-actions"><button>Save</button><button className="secondary">Cancel</button></div>
+   </form> */
+.form { display: grid; gap: 18px; max-width: 880px; min-width: 0; margin: 4px 0 8px; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px 18px; min-width: 0; }
+@media (min-width: 720px) { .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field.span-2 { grid-column: 1 / -1; }
+.field > label { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.field > label:has(> input[type="checkbox"]), .field > label:has(> input[type="radio"]) { font-weight: 500; min-height: 32px; }
+.field .hint { font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
+.field .field-error { font-size: 12.5px; line-height: 1.4; color: var(--bad); font-weight: 500; }
+.field .field-error::before { content: "! "; font-weight: 700; }
+.field textarea { min-height: 96px; }
+.req { color: var(--bad); font-weight: 700; margin-left: 2px; }
+.form-section { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px 18px; margin: 0; min-width: 0; background: var(--panel); }
+.card .form-section { background: var(--sunk); }
+.form-section > legend { padding: 0 6px; margin-left: -6px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-strong); }
+.form-section > .hint { display: block; margin: -2px 0 12px; font-size: 12.5px; color: var(--ink-3); }
+.form-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 2px; }
+.form-actions > .muted, .form-actions > .ok, .form-actions > .error { margin: 0; }
+.check-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 14px; }
+.check-list label { margin: 0; min-height: 32px; }
+.form-banner { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; font-size: 13.5px;
+  border: 1px solid #bfdcc8; background: var(--good-bg); color: var(--good); }
+.form-banner.bad { border-color: #ecc0b9; background: var(--bad-bg); color: var(--bad); }
+.form-banner button { margin-left: auto; }
+/* Plain labelled inputs on pages not yet moved to .form look tidy too. */
+.form-row > label { flex: 1 1 180px; min-width: 0; margin: 0; }
+.form-row > label > input, .form-row > label > select, .row > label > input, .row > label > select { margin-top: 5px; }
+label > input:not([type="checkbox"]):not([type="radio"]), label > select, label > textarea { margin-top: 5px; font-weight: 400; }
+.desk-form label > *, .reg-grid label > *, .field label > * { margin-top: 0; }
+
+/* Fleet & crew lists */
+.res-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.res-head h2, .res-head h3 { margin: 0; }
+.res-list { display: grid; gap: 10px; margin-bottom: 12px; }
+.res-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--panel); min-width: 0; }
+.res-item.new { border-color: var(--brass); box-shadow: 0 0 0 3px var(--accent-soft); }
+.res-item:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.res-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.res-name { font-weight: 650; font-size: 14.5px; overflow-wrap: anywhere; }
+.res-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+.res-meta span { overflow-wrap: anywhere; }
+.res-meta .missing { color: var(--ink-3); font-style: italic; }
+.res-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.res-item .form { margin-top: 12px; }
+.badge.good { color: var(--good); background: var(--good-bg); border-color: #bfdcc8; }
+.badge.warn { color: var(--warn); background: var(--warn-bg); border-color: #e9cf9f; }
+.feed-list { display: grid; gap: 4px; }
+@media (max-width: 400px) {
+  .form-section { padding: 12px 12px 14px; }
+  .form-actions > button { flex: 1 1 auto; }
+  .card { padding: 14px; }
+}

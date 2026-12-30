@@ -219,6 +219,9 @@ type PricingRules struct {
 	QuoteTTLSeconds    int64   `json:"quote_ttl_seconds"` // default 3600
 	PlatformFeePct     float64 `json:"platform_fee_pct"`  // take rate 0.02–0.05
 	PerKMAdjustmentPct float64 `json:"per_km_adjustment_pct"`
+	// CommissionBase (DDPortugal §6): partner commission is a share of the booking total with VAT ("" or
+	// "gross", the default) or without it ("net").
+	CommissionBase string `json:"commission_base,omitempty"`
 	// ReferralRewardPct is the referrer's reward as a fraction of the
 	// referee's first booking value (Phase 18). Default 0.05 when unset.
 	ReferralRewardPct float64 `json:"referral_reward_pct,omitempty"`

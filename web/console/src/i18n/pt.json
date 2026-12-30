@@ -1631,5 +1631,9 @@
   "Photo for the guest's \"chauffeur assigned\" e-mail (PNG or JPEG, up to 2 MB):": "Fotografia para o e-mail \"motorista atribuído\" do cliente (PNG ou JPEG, até 2 MB):",
   "Please choose a PNG or JPEG picture.": "Escolha uma imagem PNG ou JPEG.",
   "That picture is larger than 2 MB. Please choose a smaller one.": "Essa imagem tem mais de 2 MB. Escolha uma mais pequena.",
-  "Uploading…": "A carregar…"
+  "Uploading…": "A carregar…",
+  "Partner commission": "Comissão dos parceiros",
+  "Commission for hotels, agencies and transport partners is their rate times the booking total. Choose whether that total includes VAT. It applies to bookings confirmed after you save.": "A comissão de hotéis, agências e parceiros de transporte é a sua taxa vezes o total da reserva. Escolha se esse total inclui IVA. Aplica-se às reservas confirmadas depois de guardar.",
+  "On the total with VAT (gross)": "Sobre o total com IVA (bruto)",
+  "On the total without VAT (net)": "Sobre o total sem IVA (líquido)"
 }

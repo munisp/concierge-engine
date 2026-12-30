@@ -195,7 +195,7 @@ func (svc *PartnerOpsService) AccrueCommission(ctx context.Context, tenantID, bo
 	var currency string
 	if b.QuoteID != "" {
 		if q, err := svc.s.Store.Quotes().Get(ctx, tenantID, b.QuoteID); err == nil {
-			totalMinor, currency = q.TotalMinor, q.Currency
+			totalMinor, currency = svc.s.commissionBaseMinor(ctx, tenantID, q.TotalMinor, q.TaxMinor), q.Currency
 		}
 	}
 	amount := int64(math.Round(float64(totalMinor) * p.CommissionPct / 100))
@@ -296,4 +296,13 @@ func (svc *PartnerOpsService) SetCommissionPct(ctx context.Context, tenantID, pa
 	svc.s.Audit.Log(ctx, tenantID, "partner", "partner.commission_set", "partner", partnerID,
 		map[string]any{"pct": pct})
 	return p, nil
+}
+
+// commissionBaseMinor (DDPortugal §6): the amount partner commission is a share of — the booking total with VAT,
+// or without it when the business chose "net" in its pricing settings.
+func (s *Services) commissionBaseMinor(ctx context.Context, tenantID string, totalMinor, taxMinor int64) int64 {
+	if t, err := s.Store.Tenants().Get(ctx, tenantID); err == nil && t.PricingRules.CommissionBase == "net" && taxMinor > 0 && taxMinor < totalMinor {
+		return totalMinor - taxMinor
+	}
+	return totalMinor
 }

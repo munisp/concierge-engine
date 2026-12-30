@@ -307,6 +307,27 @@ type Charge = { booking_id: string; kind: string; fee_minor: number; booking_min
 const KIND_WORDS: Record<string, string> = { late_cancellation: "Late cancellation", free_cancellation: "Free cancellation", no_show: "No-show" };
 const BILLED_WORDS: Record<string, string> = { partner_statement: "On the partner's statement", card: "Keep from card payment; refund the rest", none: "Nothing to charge" };
 
+// DDPortugal §6: whether partner commission is a share of the booking total with VAT or without it.
+function CommissionBaseCard({ tenant }: { tenant: Tenant }) {
+  const [base, setBase] = useState(tenant.pricing_rules?.commission_base === "net" ? "net" : "gross");
+  return (
+    <div className="card">
+      <h2>Partner commission</h2>
+      <p className="muted">Commission for hotels, agencies and transport partners is their rate times the booking total.
+        Choose whether that total includes VAT. It applies to bookings confirmed after you save.</p>
+      <label style={{ display: "block" }}><input type="radio" name="commission-base" checked={base === "gross"} onChange={() => setBase("gross")} /> On the total with VAT (gross)</label>
+      <label style={{ display: "block" }}><input type="radio" name="commission-base" checked={base === "net"} onChange={() => setBase("net")} /> On the total without VAT (net)</label>
+      <p />
+      <SaveButton onSave={async () => {
+        const reason = askChangeReason("the commission base");
+        if (reason === null) return "not saved";
+        await api.put("/v1/tenant", { pricing_rules: { ...tenant.pricing_rules, commission_base: base } }, reason || undefined);
+        return "saved";
+      }} />
+    </div>
+  );
+}
+
 function CancellationCard({ tenant }: { tenant: Tenant }) {
   const p = tenant.pricing_rules?.cancellation;
   const [on, setOn] = useState(!!p);
@@ -503,6 +524,7 @@ export default function Settings() {
       <h1>Settings — {tenant.name}</h1>
 
       <BusinessBasics tenant={tenant} />
+      <CommissionBaseCard tenant={tenant} />
       <CancellationCard tenant={tenant} />
       <GuestEmailSettings />
       <PriceChangeLog />

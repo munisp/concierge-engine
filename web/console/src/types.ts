@@ -4,7 +4,7 @@ export interface Tenant {
   name: string;
   archetype: string;
   autonomy_dial: number;
-  pricing_rules: { currency: string; deposit_pct: number; platform_fee_pct: number;
+  pricing_rules: { currency: string; deposit_pct: number; platform_fee_pct: number; commission_base?: string;
     cancellation?: { free_hours: number; late_fee_pct: number; no_show_fee_pct: number; tiers?: { within_hours: number; fee_pct: number }[] };
     require_change_reason?: boolean };
   sla_config?: { quote_sla_seconds: number; case_sla_hours?: Record<string, number> };

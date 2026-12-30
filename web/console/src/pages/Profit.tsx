@@ -30,7 +30,7 @@ export default function Profit() {
     setErr("");
     api.get<Report>(`/v1/profit/report?group=${group}&from=${from}&to=${to}`).then(setRep).catch((e) => {
       setRep(null);
-      setErr(String(e).startsWith("403") ? "Only the business owner can see profit figures." : String(e));
+      setErr(/\b403\b/.test(String(e)) ? "Only the business owner can see profit figures." : String(e));
     });
   }, [group, from, to]);
 

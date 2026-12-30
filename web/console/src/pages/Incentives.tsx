@@ -40,10 +40,10 @@ export default function Incentives() {
 
   useEffect(() => {
     api.get<Settings>("/v1/incentive-settings").then((s) => { setSt(s); setPeriod(periodNow(s.period_kind)); })
-      .catch((e) => setErr(String(e).startsWith("403") ? "Only the business owner can see partner incentives." : msg(e)));
+      .catch((e) => setErr(/\b403\b/.test(String(e)) ? "Only the business owner can see partner incentives." : msg(e)));
     api.get<Partner[]>("/v1/partners").then(setPartners).catch(() => undefined);
   }, []);
-  const load = () => { if (period) api.get<Row[]>(`/v1/incentives/report?period=${period}`).then(setRows).catch((e) => setErr(msg(e))); };
+  const load = () => { if (period) api.get<Row[]>(`/v1/incentives/report?period=${period}`).then(setRows).catch((e) => setErr(/\b403\b/.test(String(e)) ? "Only the business owner can see partner incentives." : msg(e))); };
   useEffect(load, [period]);
   if (!st) return <div className="page"><h1>Partner incentives</h1>{err && <p className="error">{err}</p>}</div>;
   const s = st;

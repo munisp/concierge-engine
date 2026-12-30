@@ -288,7 +288,8 @@ func (svc *NoticeService) SweepChauffeur(ctx context.Context, tenantID string) (
 	}
 	now, sent := svc.s.Now(), 0
 	for _, a := range list {
-		if a.CrewMemberID == "" || (a.Status != "ASSIGNED" && a.Status != "PARTNER_ACCEPTED") {
+		// ACKNOWLEDGED too: a chauffeur who confirms the job within the minute between sweeps must not stop the e-mail.
+		if a.CrewMemberID == "" || (a.Status != "ASSIGNED" && a.Status != "PARTNER_ACCEPTED" && a.Status != "ACKNOWLEDGED") {
 			continue
 		}
 		pickup := a.StartAt

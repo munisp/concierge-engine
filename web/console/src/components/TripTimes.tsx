@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
 import PagedTable from "./PagedTable";
+import PagedList from "./PagedList";
+import { newestFirst } from "../lists";
 
 // DDPortugal DSP-08: what really happened on a trip — times, lateness, waiting, distance and problems reported.
 type LogEntry = { id: string; kind: string; value: string; note?: string; by?: string; at: string };
@@ -44,16 +46,27 @@ export default function TripTimes({ assignmentID, onError }: { assignmentID: str
         </tbody>
       </PagedTable>
       {act.exceptions.length > 0 && (
-        <ul>{act.exceptions.map((e) => <li key={e.id}>{fmtDateTime(e.at)} · <strong>{label(e.value)}</strong>{e.note ? `: ${e.note}` : ""} ({e.by})</li>)}</ul>
+        <div><PagedList items={newestFirst(act.exceptions)} render={(e) => <p key={e.id}>{fmtDateTime(e.at)} · <strong>{label(e.value)}</strong>{e.note ? `: ${e.note}` : ""} ({e.by})</p>} /></div>
       )}
-      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-        <select value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="">Record a problem…</option>
-          {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
-        </select>
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note" />
-        <button className="small" disabled={!kind} onClick={() => void report()}>Save</button>
-      </div>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (kind) void report(); }}>
+        <fieldset className="form-section">
+          <legend>Record a problem</legend>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor={`tt-${assignmentID}-kind`}>Problem <span className="req">*</span></label>
+              <select id={`tt-${assignmentID}-kind`} required value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="">Record a problem…</option>
+                {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`tt-${assignmentID}-note`}>Note</label>
+              <input id={`tt-${assignmentID}-note`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note" />
+            </div>
+          </div>
+        </fieldset>
+        <div className="form-actions"><button type="submit" className="small" disabled={!kind}>Save</button></div>
+      </form>
     </div>
   );
 }

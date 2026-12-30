@@ -3,6 +3,8 @@ import { api } from "../api";
 import Stats from "../components/Stats";
 import { fmtDateTime } from "../time";
 import PagedTable from "../components/PagedTable";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 
 // Cases (Phase 4): next-generation case management on top of the CRM —
 // owner, priority, SLA clock, tasks, timeline, and AI assist with engine
@@ -232,14 +234,23 @@ export default function Cases() {
 
       <section className="card">
         <h2>Open a case</h2>
-        <div className="form-row">
-          <input placeholder="title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <input
-            placeholder="describe the client request (AI triages kind/priority/SLA)"
-            value={text} onChange={(e) => setText(e.target.value)}
-          />
-          <button onClick={() => void createCase()} disabled={!title || !text}>Open</button>
-        </div>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); if (title && text) void createCase(); }}>
+          <div className="form-grid">
+            <div className="field span-2">
+              <label htmlFor="case-title">Title <span className="req">*</span></label>
+              <input id="case-title" required placeholder="title" value={title} onChange={(e) => setTitle(e.target.value)} />
+            </div>
+            <div className="field span-2">
+              <label htmlFor="case-text">What the client asked for <span className="req">*</span></label>
+              <textarea id="case-text" required rows={3}
+                placeholder="describe the client request (AI triages kind/priority/SLA)"
+                value={text} onChange={(e) => setText(e.target.value)}
+              />
+              <small className="hint">The assistant sets the kind, priority and response time from this.</small>
+            </div>
+          </div>
+          <div className="form-actions"><button type="submit" disabled={!title || !text}>Open</button></div>
+        </form>
       </section>
 
       <section>
@@ -255,7 +266,7 @@ export default function Cases() {
             <tr><th>Title</th><th>Kind</th><th>Priority</th><th>State</th><th>SLA</th><th>Sorted by</th></tr>
           </thead>
           <tbody>
-            {cases.map((c) => (
+            {newestFirst(cases).map((c) => (
               <tr key={c.id} onClick={() => void open(c)} className="clickable">
                 <td>{c.escalated && <span className="badge badge-bad" title="Escalated: SLA at risk">Escalated</span>} {c.title}</td>
                 <td>{c.kind}</td>
@@ -290,27 +301,25 @@ export default function Cases() {
             <div>
               <h3>Reply to client (operator approval required)</h3>
               <p className="notice">Draft engine: <code>{replyEngine}</code> — edit freely; nothing sends until you approve.</p>
-              <div className="form-row">
-                <textarea
-                  rows={4}
-                  style={{ flex: 1 }}
-                  value={replyBody}
-                  onChange={(e) => setReplyBody(e.target.value)}
-                />
-              </div>
-              <div className="form-row">
-                <button onClick={() => void sendReply()} disabled={!replyBody}>Approve & send</button>
-                <button onClick={() => setReplyOpen(false)}>Discard</button>
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (replyBody) void sendReply(); }}>
+                <div className="field span-2">
+                  <label htmlFor="case-reply">Reply</label>
+                  <textarea id="case-reply" rows={4} value={replyBody} onChange={(e) => setReplyBody(e.target.value)} />
+                </div>
+                <div className="form-actions">
+                  <button type="submit" disabled={!replyBody}>Approve & send</button>
+                  <button type="button" className="secondary" onClick={() => setReplyOpen(false)}>Discard</button>
+                </div>
+              </form>
               {replyResult && <p className="notice">{replyResult}</p>}
             </div>
           )}
 
           <h3>Tasks</h3>
-          <div className="form-row">
-            <input placeholder="new task" value={newTask} onChange={(e) => setNewTask(e.target.value)} />
-            <button onClick={() => void addTask()} disabled={!newTask}>Add</button>
-          </div>
+          <form className="form-inline form-row" onSubmit={(e) => { e.preventDefault(); if (newTask) void addTask(); }}>
+            <input aria-label="New task" placeholder="new task" value={newTask} onChange={(e) => setNewTask(e.target.value)} />
+            <button type="submit" disabled={!newTask}>Add</button>
+          </form>
           <ul>
             {tasks.map((t) => (
               <li key={t.id}>
@@ -320,15 +329,15 @@ export default function Cases() {
           </ul>
 
           <h3>Timeline</h3>
-          <div className="form-row">
-            <input placeholder="add a note" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
-            <button onClick={() => void addNote()} disabled={!newNote}>Note</button>
+          <form className="form-inline form-row" onSubmit={(e) => { e.preventDefault(); if (newNote) void addNote(); }}>
+            <input aria-label="Add a note" placeholder="add a note" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
+            <button type="submit" disabled={!newNote}>Note</button>
+          </form>
+          <div className="timeline">
+            <PagedList items={newestFirst(notes)} render={(n) => (
+              <p key={n.id}><b>{n.author}</b>: {n.body} <i>({fmtDateTime(n.created_at)})</i></p>
+            )} />
           </div>
-          <ul>
-            {notes.map((n) => (
-              <li key={n.id}><b>{n.author}</b>: {n.body} <i>({fmtDateTime(n.created_at)})</i></li>
-            ))}
-          </ul>
 
           {similar.length > 0 && (
             <>

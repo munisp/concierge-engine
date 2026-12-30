@@ -238,62 +238,82 @@ export default function Capture() {
     <div>
       <h1>Arrange your journey</h1>
       <p className="muted">One price, one payment, one timeline.</p>
-      <div className="card">
-        <div className="row">
-          <div><label>Name</label><input value={name} onChange={(e) => setName(e.target.value)} /></div>
-          <div><label>Phone (WhatsApp)</label><input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-          <div><label>Guest e-mail</label><input type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} placeholder="for the booking e-mails" aria-invalid={guestEmailBad} />
-            {guestEmailBad && <p className="error" style={{ margin: "4px 0 0" }}>This does not look like an e-mail address.</p>}</div>
-        </div>
-        <div className="row">
-          <div><label>Pickup</label><input value={pickup} onChange={(e) => setPickup(e.target.value)} /></div>
-          <div><label>Destination</label><input value={dropoff} onChange={(e) => setDropoff(e.target.value)} /></div>
-        </div>
-        <div className="row">
-          <div>
-            <label>Pickup time ({zoneLabel()} time)</label>
-            <input type="datetime-local" value={pickupAt}
-              min={msToZonedInput(Date.now())}
-              onChange={(e) => setPickupAt(e.target.value)} />
-            {pickupPast && <p className="error">Pickup time is in the past — pick a future time.</p>}
-          </div>
-          <div><label>Passengers</label><input type="number" min={1} max={16} value={passengers} onChange={(e) => setPassengers(Number(e.target.value))} /></div>
-          <div>
-            <label>Vehicle class</label>
-            <select aria-label="Vehicle class" value={vehicleClass} onChange={(e) => setVehicleClass(e.target.value)}>
-              <option value="business">Business</option>
-              <option value="first">First</option>
-              <option value="suv">SUV</option>
-            </select>
-          </div>
-        </div>
-        {services.length > 0 && (
-          <div className="row">
-            <div style={{ flex: 1 }}>
-              <label>Service</label>
-              <select aria-label="Service" value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={{ width: "100%" }}>
-                <option value="">Point-to-point transfer (default)</option>
-                {services.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}{s.base_minor > 0 ? ` — from ${money(s.base_minor, s.currency)}` : ""}
-                  </option>
-                ))}
-              </select>
+      <form className="card form" onSubmit={(e) => { e.preventDefault(); if (canSubmit) submit(); }} noValidate>
+        <fieldset className="form-section">
+          <legend>Guest</legend>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="cap-name">Name <span className="req">*</span></label>
+              <input id="cap-name" required autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="cap-phone">Phone (WhatsApp) <span className="req">*</span></label>
+              <input id="cap-phone" type="tel" required autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+351 912 345 678" />
+            </div>
+            <div className="field span-2">
+              <label htmlFor="cap-email">Guest e-mail</label>
+              <input id="cap-email" type="email" autoComplete="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} placeholder="for the booking e-mails" aria-invalid={guestEmailBad} aria-describedby={guestEmailBad ? "cap-email-err" : "cap-email-hint"} />
+              {guestEmailBad
+                ? <small id="cap-email-err" className="field-error">This does not look like an e-mail address.</small>
+                : <small id="cap-email-hint" className="hint">Confirmations, chauffeur details and changes are sent here.</small>}
             </div>
           </div>
-        )}
-        <details style={{ marginTop: 12 }}>
-          <summary>More details (flight, reference, who pays, stops)</summary>
-          <div className="row">
-            <div style={{ flex: 1 }}><label>Flight number</label><input value={det.flight_number} onChange={setD("flight_number")} placeholder="e.g. TP1234" /></div>
-            <div style={{ flex: 1 }}><label>Client reference</label><input value={det.client_reference} onChange={setD("client_reference")} placeholder="optional" /></div>
-            <div style={{ flex: 1 }}><label>Child seat</label><input value={det.child_seat} onChange={setD("child_seat")} placeholder="e.g. 1 booster seat" /></div>
+        </fieldset>
+        <fieldset className="form-section">
+          <legend>Journey</legend>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="cap-pickup">Pickup <span className="req">*</span></label>
+              <input id="cap-pickup" required value={pickup} onChange={(e) => setPickup(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="cap-dropoff">Destination <span className="req">*</span></label>
+              <input id="cap-dropoff" required value={dropoff} onChange={(e) => setDropoff(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="cap-at">Pickup time ({zoneLabel()} time) <span className="req">*</span></label>
+              <input id="cap-at" type="datetime-local" required value={pickupAt}
+                min={msToZonedInput(Date.now())} aria-invalid={pickupPast}
+                onChange={(e) => setPickupAt(e.target.value)} />
+              {pickupPast && <small className="field-error">Pickup time is in the past — pick a future time.</small>}
+            </div>
+            <div className="field">
+              <label htmlFor="cap-pax">Passengers</label>
+              <input id="cap-pax" type="number" min={1} max={16} value={passengers} onChange={(e) => setPassengers(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label htmlFor="cap-class">Vehicle class</label>
+              <select id="cap-class" aria-label="Vehicle class" value={vehicleClass} onChange={(e) => setVehicleClass(e.target.value)}>
+                <option value="business">Business</option>
+                <option value="first">First</option>
+                <option value="suv">SUV</option>
+              </select>
+            </div>
+            {services.length > 0 && (
+              <div className="field">
+                <label htmlFor="cap-service">Service</label>
+                <select id="cap-service" aria-label="Service" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
+                  <option value="">Point-to-point transfer (default)</option>
+                  {services.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}{s.base_minor > 0 ? ` — from ${money(s.base_minor, s.currency)}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
-          <div className="row">
-            <div style={{ flex: 1 }}><label>Billing contact</label><input value={det.billing_name} onChange={setD("billing_name")} placeholder="if not the guest" /></div>
-            <div style={{ flex: 1 }}><label>Billing e-mail</label><input type="email" value={det.billing_email} onChange={setD("billing_email")} /></div>
-            <div style={{ flex: 1 }}><label>Payment method</label>
-              <select value={det.payment_method} onChange={setD("payment_method")} style={{ width: "100%" }}>
+        </fieldset>
+        <details className="form-section">
+          <summary>More details (flight, reference, who pays, stops)</summary>
+          <div className="form-grid">
+            <div className="field"><label htmlFor="cap-flight">Flight number</label><input id="cap-flight" value={det.flight_number} onChange={setD("flight_number")} placeholder="e.g. TP1234" /></div>
+            <div className="field"><label htmlFor="cap-ref">Client reference</label><input id="cap-ref" value={det.client_reference} onChange={setD("client_reference")} placeholder="optional" /></div>
+            <div className="field span-2"><label htmlFor="cap-seat">Child seat</label><input id="cap-seat" value={det.child_seat} onChange={setD("child_seat")} placeholder="e.g. 1 booster seat" /></div>
+            <div className="field"><label htmlFor="cap-bname">Billing contact</label><input id="cap-bname" value={det.billing_name} onChange={setD("billing_name")} placeholder="if not the guest" /></div>
+            <div className="field"><label htmlFor="cap-bemail">Billing e-mail</label><input id="cap-bemail" type="email" value={det.billing_email} onChange={setD("billing_email")} /></div>
+            <div className="field"><label htmlFor="cap-pm">Payment method</label>
+              <select id="cap-pm" value={det.payment_method} onChange={setD("payment_method")}>
                 <option value="">Not set</option>
                 <option value="card">Card</option>
                 <option value="bank transfer">Bank transfer</option>
@@ -303,21 +323,22 @@ export default function Capture() {
             </div>
           </div>
           {stops.map((st, i) => (
-            <div className="row" key={i}>
-              <div style={{ flex: 3 }}><label>Stop {i + 1}</label><input value={st.address} onChange={(e) => setStops(stops.map((x, j) => j === i ? { ...x, address: e.target.value } : x))} /></div>
-              <div style={{ flex: 1 }}><label>Wait (min)</label><input type="number" min={0} max={1440} value={st.wait_minutes} onChange={(e) => setStops(stops.map((x, j) => j === i ? { ...x, wait_minutes: Number(e.target.value) } : x))} /></div>
-              <button type="button" className="secondary" onClick={() => setStops(stops.filter((_, j) => j !== i))}>Remove</button>
+            <div className="form-grid" key={i}>
+              <div className="field"><label htmlFor={`cap-stop-${i}`}>Stop {i + 1}</label><input id={`cap-stop-${i}`} value={st.address} onChange={(e) => setStops(stops.map((x, j) => j === i ? { ...x, address: e.target.value } : x))} /></div>
+              <div className="field"><label htmlFor={`cap-wait-${i}`}>Wait (min)</label><input id={`cap-wait-${i}`} type="number" min={0} max={1440} value={st.wait_minutes} onChange={(e) => setStops(stops.map((x, j) => j === i ? { ...x, wait_minutes: Number(e.target.value) } : x))} /></div>
+              <div className="form-actions span-2"><button type="button" className="secondary small" onClick={() => setStops(stops.filter((_, j) => j !== i))}>Remove stop {i + 1}</button></div>
             </div>
           ))}
-          {stops.length < 10 && <button type="button" className="secondary" onClick={() => setStops([...stops, { address: "", wait_minutes: 0 }])}>Add a stop</button>}
+          {stops.length < 10 && <div className="form-actions"><button type="button" className="secondary" onClick={() => setStops([...stops, { address: "", wait_minutes: 0 }])}>Add a stop</button></div>}
         </details>
-        <p />
-        <button disabled={!canSubmit} onClick={submit}>
-          Get instant quote
-        </button>
-        {error && <p className="error">{error}</p>}
+        <div className="form-actions">
+          <button type="submit" disabled={!canSubmit}>
+            {busy ? "Getting your quote…" : "Get instant quote"}
+          </button>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
         {dupWarn && <p className="error" role="status">{dupWarn}</p>}
-      </div>
+      </form>
 
       {quote && (
         <div className="card">
@@ -334,10 +355,10 @@ export default function Capture() {
           ) : null}
           <p className="muted">Valid until {fmtDateTime(quote.expires_at)}</p>
           {!paymentUrl && (
-            <div className="row">
-              <input placeholder="Promo code" value={promo} onChange={(e) => setPromo(e.target.value)} />
-              <button onClick={applyPromo} disabled={!promo}>Apply</button>
-            </div>
+            <form className="form-inline row" onSubmit={(e) => { e.preventDefault(); applyPromo(); }}>
+              <input aria-label="Promo code" placeholder="Promo code" value={promo} onChange={(e) => setPromo(e.target.value)} />
+              <button type="submit" className="secondary" disabled={!promo}>Apply</button>
+            </form>
           )}
           {promoMsg && <p className="muted">{promoMsg}</p>}
           {!paymentUrl
@@ -376,11 +397,11 @@ export default function Capture() {
           {chatSent.map((m, i) => (
             <p key={i} className="muted">You: {m}</p>
           ))}
-          <div className="row">
-            <input placeholder="Anything else we should know?" value={chatBody}
+          <form className="form-inline row" onSubmit={(e) => { e.preventDefault(); sendChat(); }}>
+            <input aria-label="Message" placeholder="Anything else we should know?" value={chatBody}
               onChange={(e) => setChatBody(e.target.value)} />
-            <button onClick={sendChat} disabled={!chatBody.trim()}>Send</button>
-          </div>
+            <button type="submit" disabled={!chatBody.trim()}>Send</button>
+          </form>
           {chatErr && <p className="error">{chatErr}</p>}
         </div>
       )}

@@ -52,12 +52,20 @@ export default function BookingAddons({ bookingID, onError }: { bookingID: strin
       {data?.offers.map(({ experience: e, slots }) => (
         <div key={e.id} style={{ marginTop: 8 }}>
           <p><strong>{e.name}</strong> <span className="muted">· {e.supplier_name} · {money(e.price_minor, e.currency)} per guest · {e.duration_minutes} min</span></p>
-          <label>Guests <input type="number" min={1} max={e.capacity} value={guests[e.id] ?? 1} style={{ width: 70 }}
-            onChange={(ev) => setGuests({ ...guests, [e.id]: Math.max(1, Number(ev.target.value) || 1) })} /></label>{" "}
-          {slots.map((s) => (
-            <button key={s.at} className="secondary small" disabled={busy || !s.bookable || s.left < (guests[e.id] ?? 1)} title={s.why}
-              onClick={() => void add(e.id, s)}>{s.time} · {s.bookable ? `${s.left} left` : s.why}</button>
-          ))}
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor={`ad-${bookingID}-${e.id}`}>Guests</label>
+              <input id={`ad-${bookingID}-${e.id}`} type="number" min={1} max={e.capacity} value={guests[e.id] ?? 1}
+                onChange={(ev) => setGuests({ ...guests, [e.id]: Math.max(1, Number(ev.target.value) || 1) })} />
+              <small className="hint">Up to {e.capacity} per start.</small>
+            </div>
+          </div>
+          <div className="form-actions" role="group" aria-label={`Start times for ${e.name}`}>
+            {slots.map((s) => (
+              <button type="button" key={s.at} className="secondary small" disabled={busy || !s.bookable || s.left < (guests[e.id] ?? 1)} title={s.why}
+                onClick={() => void add(e.id, s)}>{s.time} · {s.bookable ? `${s.left} left` : s.why}</button>
+            ))}
+          </div>
         </div>
       ))}
     </div>

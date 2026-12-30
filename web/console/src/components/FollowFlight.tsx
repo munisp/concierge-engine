@@ -16,10 +16,11 @@ export default function FollowFlight({ bookingID, onError }: { bookingID: string
   if (done) return <span className="muted"> {done} </span>;
   if (!open) return <button className="secondary" onClick={() => setOpen(true)}>Follow flight</button>;
   return (
-    <span className="row" style={{ gap: 4, display: "inline-flex" }}>
-      <input value={origin} maxLength={3} onChange={(e) => setOrigin(e.target.value)} placeholder="From (e.g. LHR)" style={{ width: 110 }} />
-      <button className="small" onClick={() => void follow()}>Follow</button>
-      <button className="secondary small" onClick={() => setOpen(false)}>Cancel</button>
-    </span>
+    <form className="form-inline row" style={{ gap: 4, display: "inline-flex" }} onSubmit={(e) => { e.preventDefault(); void follow(); }}>
+      <label htmlFor={`ff-${bookingID}`} className="sr-only">Flying from (airport code)</label>
+      <input id={`ff-${bookingID}`} value={origin} maxLength={3} onChange={(e) => setOrigin(e.target.value)} placeholder="From (e.g. LHR)" style={{ width: 110 }} />
+      <button type="submit" className="small">Follow</button>
+      <button type="button" className="secondary small" onClick={() => setOpen(false)}>Cancel</button>
+    </form>
   );
 }

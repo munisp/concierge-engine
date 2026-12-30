@@ -25,6 +25,7 @@ type siteLegalView struct {
 	Kind       string // privacy | contact
 	Tenant     string
 	HomeURL    string
+	Lang       string
 	RequestURL string
 	PrivacyURL string
 	ContactURL string
@@ -48,11 +49,12 @@ func (h *handlers) siteLegal(kind string) http.HandlerFunc {
 			httpx.WriteError(w, err)
 			return
 		}
+		lang := siteLang(r, t)
 		p := h.basePage(r, t, defaultLocale(t), "/og.png")
 		base := h.siteBase(r, t.Slug)
 		v := siteLegalView{
-			Kind: kind, Tenant: t.Name, HomeURL: p.HomeURL,
-			RequestURL: base + "/request", PrivacyURL: base + "/privacy", ContactURL: base + "/contact",
+			Lang: lang, Kind: kind, Tenant: t.Name, HomeURL: p.HomeURL,
+			RequestURL: withLang(base+"/request", lang), PrivacyURL: withLang(base+"/privacy", lang), ContactURL: withLang(base+"/contact", lang),
 			ThemeCSS: p.ThemeCSS, FontsURL: p.FontsURL, WhatsApp: p.WhatsApp,
 			Email: brandString(t, "contact_email"), Phone: brandString(t, "contact_phone"),
 			Address: brandString(t, "address"),
@@ -68,9 +70,9 @@ func (h *handlers) siteLegal(kind string) http.HandlerFunc {
 	}
 }
 
-var siteLegalTmpl = template.Must(template.New("legal").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+var siteLegalTmpl = template.Must(template.New("legal").Funcs(template.FuncMap{"tr": siteTr}).Parse(`<!doctype html><html lang="{{.Lang}}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{if eq .Kind "privacy"}}Privacy{{else}}Contact{{end}} | {{.Tenant}}</title>
+<title>{{if eq .Kind "privacy"}}{{tr .Lang "Privacy"}}{{else}}{{tr .Lang "Contact"}}{{end}} | {{.Tenant}}</title>
 {{if .FontsURL}}<link rel="stylesheet" href="{{.FontsURL}}">{{end}}
 <style>
 :root{--ink:#0e1626;--accent:#c9a227;--muted:#5b6672;--surface:#faf9f6;--surface-raised:#fff;--on-accent:#0e1626;--hairline:#e3ddc9;--radius:8px;--font-main:Georgia,serif;--font-body:system-ui,-apple-system,sans-serif}
@@ -89,25 +91,25 @@ footer{text-align:center;color:var(--muted);font-size:.85rem;padding:24px}footer
 <nav class="nav"><a href="{{.HomeURL}}">{{.Tenant}}</a></nav>
 <main>
 {{if eq .Kind "privacy"}}
-<h1>Privacy</h1>
-<p class="muted">How {{.Tenant}} uses the details you give when you ask for a booking.</p>
-<h2>What we collect</h2>
-<p>Your name, phone number, e-mail address if you give one, the pick-up and drop-off places, the date and time, the number of passengers and any notes you add. If you book by WhatsApp or chat, we keep the messages of that conversation.</p>
-<h2>Why</h2>
-<p>To price your trip, confirm it with you, send you a payment link, arrange your driver and look after you during and after the trip. We do not sell your details.</p>
-<h2>Who sees them</h2>
-<p>The {{.Tenant}} team, and the driver given your trip (they see your name, phone number and trip details). Payments are handled by the payment provider named on the payment page; we never see your full card number.</p>
-<h2>Your choices</h2>
-<p>You can ask {{.Tenant}} for a copy of your details, to correct them, or to delete them, and you can ask us to stop sending you offers at any time. Use the details on the <a href="{{.ContactURL}}">contact page</a>.</p>
+<h1>{{tr .Lang "Privacy"}}</h1>
+<p class="muted">{{printf (tr .Lang "How %s uses the details you give when you ask for a booking.") .Tenant}}</p>
+<h2>{{tr .Lang "What we collect"}}</h2>
+<p>{{tr .Lang "Your name, phone number, e-mail address if you give one, the pick-up and drop-off places, the date and time, the number of passengers and any notes you add. If you book by WhatsApp or chat, we keep the messages of that conversation."}}</p>
+<h2>{{tr .Lang "Why"}}</h2>
+<p>{{tr .Lang "To price your trip, confirm it with you, send you a payment link, arrange your driver and look after you during and after the trip. We do not sell your details."}}</p>
+<h2>{{tr .Lang "Who sees them"}}</h2>
+<p>{{printf (tr .Lang "The %s team, and the driver given your trip (they see your name, phone number and trip details). Payments are handled by the payment provider named on the payment page; we never see your full card number.") .Tenant}}</p>
+<h2>{{tr .Lang "Your choices"}}</h2>
+<p>{{printf (tr .Lang "You can ask %s for a copy of your details, to correct them, or to delete them, and you can ask us to stop sending you offers at any time. Use the details on the") .Tenant}} <a href="{{.ContactURL}}">{{tr .Lang "contact page"}}</a>.</p>
 {{else}}
-<h1>Contact</h1>
-<p class="muted">How to reach {{.Tenant}}.</p>
-{{if .WhatsApp}}<div class="card"><strong>WhatsApp</strong><br><a href="{{.WhatsApp}}">Chat with us on WhatsApp</a></div>{{end}}
-{{if .Phone}}<div class="card"><strong>Phone</strong><br>{{.Phone}}</div>{{end}}
-{{if .Email}}<div class="card"><strong>E-mail</strong><br><a href="mailto:{{.Email}}">{{.Email}}</a></div>{{end}}
-{{if .Address}}<div class="card"><strong>Address</strong><br>{{.Address}}</div>{{end}}
-<div class="card"><strong>Booking</strong><br>Send a request and we will get back to you.<br><a class="btn" href="{{.RequestURL}}">Request a booking</a></div>
+<h1>{{tr .Lang "Contact"}}</h1>
+<p class="muted">{{printf (tr .Lang "How to reach %s.") .Tenant}}</p>
+{{if .WhatsApp}}<div class="card"><strong>WhatsApp</strong><br><a href="{{.WhatsApp}}">{{tr .Lang "Chat with us on WhatsApp"}}</a></div>{{end}}
+{{if .Phone}}<div class="card"><strong>{{tr .Lang "Phone"}}</strong><br>{{.Phone}}</div>{{end}}
+{{if .Email}}<div class="card"><strong>{{tr .Lang "E-mail"}}</strong><br><a href="mailto:{{.Email}}">{{.Email}}</a></div>{{end}}
+{{if .Address}}<div class="card"><strong>{{tr .Lang "Address"}}</strong><br>{{.Address}}</div>{{end}}
+<div class="card"><strong>{{tr .Lang "Booking"}}</strong><br>{{tr .Lang "Send a request and we will get back to you."}}<br><a class="btn" href="{{.RequestURL}}">{{tr .Lang "Request a booking"}}</a></div>
 {{end}}
 </main>
-<footer><a href="{{.HomeURL}}">{{.Tenant}}</a> · <a href="{{.PrivacyURL}}">Privacy</a> · <a href="{{.ContactURL}}">Contact</a></footer>
+<footer><a href="{{.HomeURL}}">{{.Tenant}}</a> · <a href="{{.PrivacyURL}}">{{tr .Lang "Privacy"}}</a> · <a href="{{.ContactURL}}">{{tr .Lang "Contact"}}</a></footer>
 </body></html>`))

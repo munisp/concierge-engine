@@ -205,6 +205,9 @@ func financeWrite(p string) bool {
 			return true
 		}
 	}
+	if strings.HasPrefix(p, "/v1/partners/") && strings.HasSuffix(p, "/billing") {
+		return true // invoicing details (FIN-07)
+	}
 	return strings.HasPrefix(p, "/v1/bookings/") && strings.Contains(p, "/money")
 }
 

@@ -94,6 +94,8 @@ type Services struct {
 	Sequences     *SequenceService
 	PartnerOps    *PartnerOpsService
 	Leads         *LeadService
+	Experiences   *ExperienceService
+	Invoicing     *InvoicingService
 	Campaigns     *CampaignService
 	Acquisition   *AcquisitionService
 	Retention     *RetentionService
@@ -199,6 +201,8 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Sequences = &SequenceService{s: s}
 	s.PartnerOps = &PartnerOpsService{s: s}
 	s.Leads = &LeadService{s: s}
+	s.Experiences = &ExperienceService{s: s}
+	s.Invoicing = &InvoicingService{s: s}
 	s.Campaigns = &CampaignService{s: s}
 	s.Studio = NewStudioService(s, NewCaseAssistClient(deps.AgentURL))
 	s.Insights = NewInsightsService(s)

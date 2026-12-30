@@ -282,6 +282,11 @@ func (svc *ProfitService) AddEntry(ctx context.Context, tenantID, bookingID, act
 	default:
 		return nil, bad("side is cost or extra")
 	}
+	return svc.addDirect(ctx, tenantID, b, e)
+}
+
+// addDirect saves a money line that is already checked (extras also go on the partner's open statement).
+func (svc *ProfitService) addDirect(ctx context.Context, tenantID string, b *model.Booking, e model.MoneyEntry) (*model.MoneyEntry, error) {
 	if e.Side == model.EntryExtra {
 		e.OnStatement = svc.moveStatement(ctx, tenantID, b, e.AmountMinor)
 	}

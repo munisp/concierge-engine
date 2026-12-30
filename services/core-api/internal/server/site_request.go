@@ -56,6 +56,7 @@ type siteRequestForm struct {
 }
 
 type siteRequestView struct {
+	Lang       string
 	Tenant     string
 	HomeURL    string
 	Action     string
@@ -271,14 +272,15 @@ func siteServiceName(name string) string {
 
 func (h *handlers) renderSiteRequest(w http.ResponseWriter, r *http.Request, t *model.Tenant,
 	services []model.CatalogService, f siteRequestForm, problems []string, quote, ref string) {
+	lang := siteLang(r, t)
 	p := h.basePage(r, t, defaultLocale(t), "/og.png")
-	v := siteRequestView{
+	v := siteRequestView{Lang: lang,
 		Tenant: t.Name, HomeURL: p.HomeURL, ThemeCSS: p.ThemeCSS, FontsURL: p.FontsURL,
 		Action: h.siteBase(r, t.Slug) + "/request", Services: services, Form: f, Errors: problems,
 		Started: strconv.FormatInt(time.Now().Unix(), 10), WhatsApp: p.WhatsApp,
 		Today: time.Now().In(siteZone(t, services)).Format("2006-01-02"),
 		Done:  ref != "", Quote: quote, Reference: ref,
-		PrivacyURL: p.PrivacyURL, ContactURL: p.ContactURL,
+		PrivacyURL: withLang(p.PrivacyURL, lang), ContactURL: withLang(p.ContactURL, lang),
 	}
 	if ref == "received" {
 		v.Reference = "" // spam guard: same page, nothing saved
@@ -292,16 +294,17 @@ func (h *handlers) renderSiteRequest(w http.ResponseWriter, r *http.Request, t *
 
 var siteRequestTmpl = template.Must(template.New("request").Funcs(template.FuncMap{
 	"svcName": siteServiceName,
+	"tr":      siteTr,
 	"price": func(s model.CatalogService) string {
 		if s.BaseMinor <= 0 {
 			return ""
 		}
-		return fmt.Sprintf("from %s %.2f", s.Currency, float64(s.BaseMinor)/100)
+		return fmt.Sprintf("%s %.2f", s.Currency, float64(s.BaseMinor)/100)
 	},
-}).Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+}).Parse(`<!doctype html><html lang="{{.Lang}}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Request a booking | {{.Tenant}}</title>
+<title>{{tr .Lang "Request a booking"}} | {{.Tenant}}</title>
 {{if .FontsURL}}<link rel="stylesheet" href="{{.FontsURL}}">{{end}}
 <style>
 :root{--ink:#0e1626;--accent:#c9a227;--muted:#5b6672;--surface:#faf9f6;--surface-raised:#fff;--on-accent:#0e1626;--hairline:#e3ddc9;--radius:8px;--font-main:Georgia,serif;--font-body:system-ui,-apple-system,sans-serif}
@@ -328,46 +331,47 @@ button{font:inherit;font-weight:700;padding:14px;border:0;border-radius:var(--ra
 <main>
 {{if .Done}}
 <div class="done">
-<h1>Thank you{{if .Form.Name}}, {{.Form.Name}}{{end}}</h1>
-<p class="lead">We have your request{{if .Reference}} (reference {{.Reference}}){{end}}. Your concierge will confirm the details with you{{if .Form.Phone}} on {{.Form.Phone}}{{end}} shortly.</p>
-{{if .Quote}}<p class="muted">Your price</p><p class="price">{{.Quote}}</p><p class="muted">We send a secure payment link when we confirm.</p>{{end}}
-<a class="btn" href="{{.HomeURL}}">Back to {{.Tenant}}</a>
+<h1>{{tr .Lang "Thank you"}}{{if .Form.Name}}, {{.Form.Name}}{{end}}</h1>
+<p class="lead">{{tr .Lang "We have your request"}}{{if .Reference}} ({{tr .Lang "reference"}} {{.Reference}}){{end}}. {{tr .Lang "Your concierge will confirm the details with you"}}{{if .Form.Phone}} {{tr .Lang "on"}} {{.Form.Phone}}{{end}} {{tr .Lang "shortly."}}</p>
+{{if .Quote}}<p class="muted">{{tr .Lang "Your price"}}</p><p class="price">{{.Quote}}</p><p class="muted">{{tr .Lang "We send a secure payment link when we confirm."}}</p>{{end}}
+<a class="btn" href="{{.HomeURL}}">{{tr .Lang "Back to"}} {{.Tenant}}</a>
 </div>
 {{else}}
-<h1>Request a booking</h1>
-<p class="lead">Tell us about your trip. We confirm every booking personally, usually within minutes.</p>
-{{if .Errors}}<div class="errors" role="alert">{{range .Errors}}<div>{{.}}</div>{{end}}</div>{{end}}
+<h1>{{tr .Lang "Request a booking"}}</h1>
+<p class="lead">{{tr .Lang "Tell us about your trip. We confirm every booking personally, usually within minutes."}}</p>
+{{if .Errors}}<div class="errors" role="alert">{{range .Errors}}<div>{{tr $.Lang .}}</div>{{end}}</div>{{end}}
 <form method="post" action="{{.Action}}">
-<label>Service
+<input type="hidden" name="lang" value="{{.Lang}}">
+<label>{{tr .Lang "Service"}}
 <select name="service" required>
-<option value="">Choose a service</option>
-{{range .Services}}<option value="{{.ID}}"{{if eq .ID $.Form.ServiceID}} selected{{end}}>{{svcName .Name}}{{with price .}} ({{.}}){{end}}</option>{{end}}
+<option value="">{{tr .Lang "Choose a service"}}</option>
+{{range .Services}}<option value="{{.ID}}"{{if eq .ID $.Form.ServiceID}} selected{{end}}>{{svcName .Name}}{{with price .}} ({{tr $.Lang "from"}} {{.}}){{end}}</option>{{end}}
 </select></label>
 <div class="row">
-<label>Pick-up<input name="pickup" required maxlength="200" value="{{.Form.Pickup}}" placeholder="e.g. Lisbon Airport, Terminal 1"></label>
-<label>Drop-off<input name="dropoff" required maxlength="200" value="{{.Form.Dropoff}}" placeholder="Hotel or address"></label>
+<label>{{tr .Lang "Pick-up"}}<input name="pickup" required maxlength="200" value="{{.Form.Pickup}}" placeholder="{{tr .Lang "e.g. Lisbon Airport, Terminal 1"}}"></label>
+<label>{{tr .Lang "Drop-off"}}<input name="dropoff" required maxlength="200" value="{{.Form.Dropoff}}" placeholder="{{tr .Lang "Hotel or address"}}"></label>
 </div>
 <div class="row">
-<label>Date<input type="date" name="date" required min="{{.Today}}" value="{{.Form.Date}}"></label>
-<label>Pick-up time<input type="time" name="time" required value="{{.Form.Time}}"></label>
+<label>{{tr .Lang "Date"}}<input type="date" name="date" required min="{{.Today}}" value="{{.Form.Date}}"></label>
+<label>{{tr .Lang "Pick-up time"}}<input type="time" name="time" required value="{{.Form.Time}}"></label>
 </div>
 <div class="row">
-<label>Guests<input type="number" name="passengers" min="1" max="50" required value="{{.Form.Passengers}}"></label>
-<label>Your name<input name="name" required maxlength="120" autocomplete="name" value="{{.Form.Name}}"></label>
+<label>{{tr .Lang "Guests"}}<input type="number" name="passengers" min="1" max="50" required value="{{.Form.Passengers}}"></label>
+<label>{{tr .Lang "Your name"}}<input name="name" required maxlength="120" autocomplete="name" value="{{.Form.Name}}"></label>
 </div>
 <div class="row">
-<label>Phone (WhatsApp is fine)<input type="tel" name="phone" required maxlength="24" autocomplete="tel" value="{{.Form.Phone}}" placeholder="+351 ..."></label>
-<label>E-mail <span class="opt">(optional)</span><input type="email" name="email" maxlength="254" autocomplete="email" value="{{.Form.Email}}"></label>
+<label>{{tr .Lang "Phone (WhatsApp is fine)"}}<input type="tel" name="phone" required maxlength="24" autocomplete="tel" value="{{.Form.Phone}}" placeholder="+351 ..."></label>
+<label>{{tr .Lang "E-mail"}} <span class="opt">({{tr .Lang "optional"}})</span><input type="email" name="email" maxlength="254" autocomplete="email" value="{{.Form.Email}}"></label>
 </div>
-<label>Anything else? <span class="opt">(flight number, child seat, luggage)</span><textarea name="notes" maxlength="500">{{.Form.Notes}}</textarea></label>
+<label>{{tr .Lang "Anything else?"}} <span class="opt">({{tr .Lang "flight number, child seat, luggage"}})</span><textarea name="notes" maxlength="500">{{.Form.Notes}}</textarea></label>
 <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
 <input type="hidden" name="started" value="{{.Started}}">
 <input type="hidden" name="channel" value="{{.Form.Channel}}">
 <input type="hidden" name="campaign" value="{{.Form.Campaign}}">
-<button type="submit">Send my request</button>
-<p class="muted" style="margin:0;font-size:.88rem">We use your details only to arrange this trip.{{if .WhatsApp}} Prefer to chat? <a href="{{.WhatsApp}}">Message us on WhatsApp</a>.{{end}}</p>
+<button type="submit">{{tr .Lang "Send my request"}}</button>
+<p class="muted" style="margin:0;font-size:.88rem">{{tr .Lang "We use your details only to arrange this trip."}}{{if .WhatsApp}} {{tr .Lang "Prefer to chat?"}} <a href="{{.WhatsApp}}">{{tr .Lang "Message us on WhatsApp"}}</a>.{{end}}</p>
 </form>
 {{end}}
 </main>
-<p style="text-align:center;font-size:.85rem;padding:0 16px 24px"><a style="color:var(--muted)" href="{{.PrivacyURL}}">Privacy</a> · <a style="color:var(--muted)" href="{{.ContactURL}}">Contact</a></p>
+<p style="text-align:center;font-size:.85rem;padding:0 16px 24px"><a style="color:var(--muted)" href="{{.PrivacyURL}}">{{tr .Lang "Privacy"}}</a> · <a style="color:var(--muted)" href="{{.ContactURL}}">{{tr .Lang "Contact"}}</a></p>
 </body></html>`))

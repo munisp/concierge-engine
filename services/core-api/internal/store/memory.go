@@ -50,6 +50,11 @@ type memory struct {
 	noticeSettings map[string]*model.NoticeSettings
 	bookingNotices map[string]*model.BookingNotice
 	amendments     []model.BookingAmendment
+	supplierTerms  map[string]model.SupplierTerms
+	experiences    map[string]model.Experience
+	expBookings    map[string]model.ExperienceBooking
+	billing        map[string]model.BillingDetails
+	invoiceRefs    map[string]model.InvoiceRef
 	money          map[string]*model.MoneyEntry // tenant/id
 	settings       map[string][]byte            // tenant/name
 	fleetRecords   map[string]*model.FleetRecord

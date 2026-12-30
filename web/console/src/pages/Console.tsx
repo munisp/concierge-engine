@@ -107,7 +107,7 @@ export default function Console() {
               <span className="desk-item-top"><span className="badge">{TRIGGER[h.trigger] ?? h.trigger.toLowerCase()}</span>
                 <small>{fmtDateTime(h.created_at)}</small></span>
               <span className="desk-item-why">{plainReason(h.reason)}</span>
-              {h.brief.recent_messages[0] && <span className="desk-item-last">“{h.brief.recent_messages[h.brief.recent_messages.length - 1]}”</span>}
+              {h.brief.recent_messages[0] && <span className="desk-item-last">“{h.brief.recent_messages[h.brief.recent_messages.length - 1].replace(/^[A-Z_]+:\s*/, "")}”</span>}
             </button>
           ))}
         </aside>

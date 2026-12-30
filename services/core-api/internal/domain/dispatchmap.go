@@ -62,57 +62,65 @@ func (svc *DispatchService) Map(ctx context.Context, tenantID, day string) (*Dis
 		start = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, zone)
 	}
 	end := start.Add(24 * time.Hour)
-	rows, _, err := svc.Bookings(ctx, tenantID, 5000, 0)
+	// Only the day's jobs are looked at closely: bookings and their requests are read in bulk, then filtered by
+	// pick-up time, so a busy business is not read one booking at a time.
+	st := svc.s.Store
+	bookings, err := st.Bookings().List(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	crewName, fleetName := map[string]string{}, map[string]string{}
-	if crew, err := svc.s.Store.Dispatch().ListCrew(ctx, tenantID); err == nil {
-		for _, c := range crew {
-			crewName[c.ID] = c.FullName
+	reqIDs := make([]string, 0, len(bookings))
+	for _, b := range bookings {
+		if b.RequestID != "" && b.State != "CANCELLED" {
+			reqIDs = append(reqIDs, b.RequestID)
 		}
 	}
-	if fleet, err := svc.s.Store.Dispatch().ListFleet(ctx, tenantID); err == nil {
-		for _, f := range fleet {
-			fleetName[f.ID] = f.Label
-		}
-	}
-	asg := map[string]model.Assignment{}
-	if list, err := svc.s.Store.Dispatch().ListAssignments(ctx, tenantID); err == nil {
-		for _, a := range list {
-			asg[a.ID] = a
-		}
-	}
-	out := &DispatchMap{Day: start.Format("2006-01-02"), Jobs: []MapJob{}, Conflicts: []MapConflict{}}
-	reqIDs := []string{}
-	for _, r := range rows {
-		if r.PickupAt < start.Unix() || r.PickupAt >= end.Unix() || r.State == "CANCELLED" {
-			continue
-		}
-		reqIDs = append(reqIDs, r.RequestID)
-	}
-	items := map[string]model.ServiceItem{}
+	reqs := map[string]model.ServiceRequest{}
 	for i := 0; i < len(reqIDs); i += 1000 {
-		got, err := svc.s.Store.Requests().ByIDs(ctx, tenantID, reqIDs[i:min(i+1000, len(reqIDs))])
+		got, err := st.Requests().ByIDs(ctx, tenantID, reqIDs[i:min(i+1000, len(reqIDs))])
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range got {
-			if len(r.Items) > 0 {
-				items[r.ID] = r.Items[0]
+			if len(r.Items) > 0 && r.State != model.StateCancelled && r.Items[0].PickupAt >= start.Unix() && r.Items[0].PickupAt < end.Unix() {
+				reqs[r.ID] = r
 			}
 		}
 	}
-	for _, r := range rows {
-		it, ok := items[r.RequestID]
-		if !ok || r.PickupAt < start.Unix() || r.PickupAt >= end.Unix() {
+	out := &DispatchMap{Day: start.Format("2006-01-02"), Jobs: []MapJob{}, Conflicts: []MapConflict{}}
+	if len(reqs) == 0 {
+		return out, nil
+	}
+	crewName, fleetName := map[string]string{}, map[string]string{}
+	if crew, err := st.Dispatch().ListCrew(ctx, tenantID); err == nil {
+		for _, c := range crew {
+			crewName[c.ID] = c.FullName
+		}
+	}
+	if fleet, err := st.Dispatch().ListFleet(ctx, tenantID); err == nil {
+		for _, f := range fleet {
+			fleetName[f.ID] = f.Label
+		}
+	}
+	asg := map[string]model.Assignment{} // latest assignment per booking
+	if list, err := st.Dispatch().ListAssignments(ctx, tenantID); err == nil {
+		for _, a := range list {
+			if prev, ok := asg[a.BookingID]; !ok || a.SLADeadline.After(prev.SLADeadline) {
+				asg[a.BookingID] = a
+			}
+		}
+	}
+	for _, bk := range bookings {
+		req, ok := reqs[bk.RequestID]
+		if !ok || bk.State == "CANCELLED" {
 			continue
 		}
-		if req, err := svc.s.Store.Requests().Get(ctx, tenantID, r.RequestID); err == nil && req.State == model.StateCancelled {
-			continue
-		}
-		j := MapJob{BookingID: r.ID, ClientName: r.ClientName, PickupAt: r.PickupAt, Pickup: it.PickupAddress, Dropoff: it.DropoffAddress,
+		it := req.Items[0]
+		j := MapJob{BookingID: bk.ID, PickupAt: it.PickupAt, Pickup: it.PickupAddress, Dropoff: it.DropoffAddress,
 			PickupLat: it.PickupLat, PickupLng: it.PickupLng, DropoffLat: it.DropoffLat, DropoffLng: it.DropoffLng, Status: "UNASSIGNED"}
+		if c, err := st.Clients().Get(ctx, tenantID, req.ClientID); err == nil {
+			j.ClientName = c.FullName
+		}
 		if j.PickupLat == 0 && j.PickupLng == 0 && svc.s.Geo != nil && it.PickupAddress != "" {
 			if g, err := svc.s.Geo.Geocode(ctx, it.PickupAddress); err == nil {
 				j.PickupLat, j.PickupLng = g.Lat, g.Lng
@@ -124,10 +132,10 @@ func (svc *DispatchService) Map(ctx context.Context, tenantID, day string) (*Dis
 			}
 		}
 		j.NoLocation = j.PickupLat == 0 && j.PickupLng == 0
-		if a, ok := asg[r.AssignmentID]; ok && a.Status != "CANCELLED_TRIP" {
+		if a, ok := asg[bk.ID]; ok && a.Status != "CANCELLED_TRIP" {
 			j.Status, j.CrewID, j.Chauffeur, j.Vehicle = a.Status, a.CrewMemberID, crewName[a.CrewMemberID], fleetName[a.FleetResourceID]
 			if liveTrip[a.Status] {
-				if g, err := svc.s.Store.Dispatch().LatestGeoStamp(ctx, tenantID, a.ID); err == nil && g != nil {
+				if g, err := st.Dispatch().LatestGeoStamp(ctx, tenantID, a.ID); err == nil && g != nil {
 					j.CarLat, j.CarLng, j.CarAt = g.Lat, g.Lng, g.At.Format(time.RFC3339)
 				}
 			}

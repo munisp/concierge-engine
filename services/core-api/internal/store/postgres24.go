@@ -26,6 +26,14 @@ func (s pgRequests) InStates(ctx context.Context, tenantID string, states []mode
 	return s.listWhere(ctx, tenantID, `state = ANY($1::text[])`, ss, limit)
 }
 
+// ByIDs: the given requests and their items in two queries.
+func (s pgRequests) ByIDs(ctx context.Context, tenantID string, ids []string) ([]model.ServiceRequest, error) {
+	if len(ids) == 0 {
+		return []model.ServiceRequest{}, nil
+	}
+	return s.listWhere(ctx, tenantID, `id = ANY($1::uuid[])`, ids, len(ids))
+}
+
 // listWhere: requests matching one condition on $1, newest first, items
 // loaded in a single extra query.
 func (s pgRequests) listWhere(ctx context.Context, tenantID, where string, arg any, limit int) ([]model.ServiceRequest, error) {

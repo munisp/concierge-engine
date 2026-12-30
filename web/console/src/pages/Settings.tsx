@@ -507,10 +507,10 @@ export default function Settings() {
           duration sizes windows when the booking carries no hours.
         </p>
         <label>Turnaround buffer (minutes)</label>
-        <input type="number" value={turnaround}
+        <input aria-label="Turnaround buffer (minutes)" type="number" value={turnaround}
           onChange={(e) => setTurnaround(Number(e.target.value))} />
         <label>Default service duration (minutes)</label>
-        <input type="number" value={duration}
+        <input aria-label="Default service duration (minutes)" type="number" value={duration}
           onChange={(e) => setDuration(Number(e.target.value))} />
         <label>Guest tracking link stays open after the trip (hours)</label>
         <input type="number" min={1} max={2160} value={trackHours} aria-label="Tracking link hours"
@@ -541,13 +541,13 @@ export default function Settings() {
             onChange={(e) => setLcDisabled(e.target.checked)} /> Disable lifecycle follow-ups
         </label>
         <label>Post-trip follow-up delay (hours)</label>
-        <input type="number" value={lcPostTrip}
+        <input aria-label="Post-trip follow-up delay (hours)" type="number" value={lcPostTrip}
           onChange={(e) => setLcPostTrip(Number(e.target.value))} />
         <label>Win-back after days without a booking</label>
-        <input type="number" value={lcWinBack}
+        <input aria-label="Win-back after days without a booking" type="number" value={lcWinBack}
           onChange={(e) => setLcWinBack(Number(e.target.value))} />
         <label>Nudge dormant leads after days without a first booking</label>
-        <input type="number" value={lcLeadNudge}
+        <input aria-label="Nudge dormant leads after days without a first booking" type="number" value={lcLeadNudge}
           onChange={(e) => setLcLeadNudge(Number(e.target.value))} />
         <p />
         <SaveButton onSave={() => save({
@@ -574,13 +574,13 @@ export default function Settings() {
             onChange={(e) => setRetDisabled(e.target.checked)} /> Disable retention sweeps for this tenant
         </label>
         <label>Keep geo stamps (days, default 90)</label>
-        <input type="number" value={retGeoDays}
+        <input aria-label="Keep geo stamps (days, default 90)" type="number" value={retGeoDays}
           onChange={(e) => setRetGeoDays(Number(e.target.value))} />
         <label>Keep message bodies in closed conversations (days, default 730)</label>
-        <input type="number" value={retMsgDays}
+        <input aria-label="Keep message bodies in closed conversations (days, default 730)" type="number" value={retMsgDays}
           onChange={(e) => setRetMsgDays(Number(e.target.value))} />
         <label>Keep attribution events (days, default 730)</label>
-        <input type="number" value={retAttrDays}
+        <input aria-label="Keep attribution events (days, default 730)" type="number" value={retAttrDays}
           onChange={(e) => setRetAttrDays(Number(e.target.value))} />
         <p />
         <SaveButton onSave={() => save({
@@ -605,14 +605,14 @@ export default function Settings() {
             onChange={(e) => setAcqDisabled(e.target.checked)} /> Disable acquisition fee &amp; pacing
         </label>
         <label>Acquisition fee (% of captured amount)</label>
-        <input type="number" step="0.1" value={acqFeePct}
+        <input aria-label="Acquisition fee (% of captured amount)" type="number" step="0.1" value={acqFeePct}
           onChange={(e) => setAcqFeePct(Number(e.target.value))} />
         <label>Attributed channels (comma-separated)</label>
-        <input value={acqChannels} onChange={(e) => setAcqChannels(e.target.value)} />
+        <input aria-label="Attributed channels (comma-separated)" value={acqChannels} onChange={(e) => setAcqChannels(e.target.value)} />
         <label>Cohort goal (new clients)</label>
-        <input type="number" value={acqGoal} onChange={(e) => setAcqGoal(Number(e.target.value))} />
+        <input aria-label="Cohort goal (new clients)" type="number" value={acqGoal} onChange={(e) => setAcqGoal(Number(e.target.value))} />
         <label>Cohort window (days)</label>
-        <input type="number" value={acqDays} onChange={(e) => setAcqDays(Number(e.target.value))} />
+        <input aria-label="Cohort window (days)" type="number" value={acqDays} onChange={(e) => setAcqDays(Number(e.target.value))} />
         <p />
         <SaveButton onSave={() => save({
           acquisition_config: {
@@ -632,15 +632,15 @@ export default function Settings() {
           domain — search authority compounds on your brand, not ours.
         </p>
         <label>Custom domains (one per line)</label>
-        <textarea rows={2} style={{ width: "100%" }} value={siteDomains}
+        <textarea aria-label="Custom domains (one per line)" rows={2} style={{ width: "100%" }} value={siteDomains}
           onChange={(e) => setSiteDomains(e.target.value)}
           placeholder={"concierge.yourbrand.com"} />
         <label>Google Search Console verification token</label>
-        <input style={{ width: "100%" }} value={siteVerify}
+        <input aria-label="Google Search Console verification token" style={{ width: "100%" }} value={siteVerify}
           onChange={(e) => setSiteVerify(e.target.value)}
           placeholder="from Search Console → Settings → Ownership verification (HTML tag)" />
         <label>Site locale (BCP-47, e.g. en-GB)</label>
-        <input value={siteLocale} onChange={(e) => setSiteLocale(e.target.value)} placeholder="en" />
+        <input aria-label="Site locale (BCP-47, e.g. en-GB)" value={siteLocale} onChange={(e) => setSiteLocale(e.target.value)} placeholder="en" />
         <label>Content locales (comma-separated — first is the default, served at the
           canonical URL; each additional locale gets its own URL tree with hreflang,
           e.g. pt-PT, en)</label>
@@ -652,7 +652,7 @@ export default function Settings() {
           render localized navigation with English guide text.
         </p>
         <label>Social profile URLs (one per line — shown as sameAs to search engines)</label>
-        <textarea rows={3} style={{ width: "100%" }} value={siteSocial}
+        <textarea aria-label="Social profile URLs (one per line — shown as sameAs to search engines)" rows={3} style={{ width: "100%" }} value={siteSocial}
           onChange={(e) => setSiteSocial(e.target.value)}
           placeholder={"https://instagram.com/yourbrand\nhttps://x.com/yourbrand"} />
         <p />
@@ -671,16 +671,16 @@ export default function Settings() {
       <div className="card">
         <h2>Tax</h2>
         <label>Engine</label>
-        <select value={taxEngine} onChange={(e) => setTaxEngine(e.target.value)}>
+        <select aria-label="Engine" value={taxEngine} onChange={(e) => setTaxEngine(e.target.value)}>
           <option value="">none (B2B/exempt)</option>
           <option value="flat">flat rate (VAT/GST)</option>
           <option value="stripe-tax">Stripe Tax (live)</option>
         </select>
         <label>Registration country (ISO alpha-2)</label>
-        <input value={taxCountry} maxLength={2} placeholder="NL"
+        <input aria-label="Registration country (ISO alpha-2)" value={taxCountry} maxLength={2} placeholder="NL"
           onChange={(e) => setTaxCountry(e.target.value.toUpperCase())} />
         <label>Rate (basis points — 2100 = 21%)</label>
-        <input type="number" value={vatBP} onChange={(e) => setVatBP(Number(e.target.value))} />
+        <input aria-label="Rate (basis points — 2100 = 21%)" type="number" value={vatBP} onChange={(e) => setVatBP(Number(e.target.value))} />
         <label>
           <input type="checkbox" checked={taxInclusive}
             onChange={(e) => setTaxInclusive(e.target.checked)} /> Prices include tax (EU B2C)
@@ -715,22 +715,22 @@ export default function Settings() {
             onChange={(e) => setRewardsDisabled(e.target.checked)} /> Program disabled (kill-switch)
         </label>
         <label>Referrer reward (% of referee's first booking)</label>
-        <input type="number" step="0.5" value={referrerPct}
+        <input aria-label="Referrer reward (% of referee's first booking)" type="number" step="0.5" value={referrerPct}
           onChange={(e) => setReferrerPct(Number(e.target.value))} />
         <label>Referee welcome credit (%)</label>
-        <input type="number" step="0.5" value={refereePct}
+        <input aria-label="Referee welcome credit (%)" type="number" step="0.5" value={refereePct}
           onChange={(e) => setRefereePct(Number(e.target.value))} />
         <label>Max reward per accrual (minor units, 0 = uncapped)</label>
-        <input type="number" value={maxReward}
+        <input aria-label="Max reward per accrual (minor units, 0 = uncapped)" type="number" value={maxReward}
           onChange={(e) => setMaxReward(Number(e.target.value))} />
         <label>Credit expiry (days, 0 = never)</label>
-        <input type="number" value={expiryDays}
+        <input aria-label="Credit expiry (days, 0 = never)" type="number" value={expiryDays}
           onChange={(e) => setExpiryDays(Number(e.target.value))} />
         <label>Referral boost until (RFC3339, empty = no boost window)</label>
-        <input placeholder="2026-12-31T23:59:59Z" value={boostUntil}
+        <input aria-label="Referral boost until (RFC3339, empty = no boost window)" placeholder="2026-12-31T23:59:59Z" value={boostUntil}
           onChange={(e) => setBoostUntil(e.target.value)} />
         <label>Boost multiplier (e.g. 2 = double rewards during the window)</label>
-        <input type="number" step="0.5" value={boostMult}
+        <input aria-label="Boost multiplier (e.g. 2 = double rewards during the window)" type="number" step="0.5" value={boostMult}
           onChange={(e) => setBoostMult(Number(e.target.value))} />
         <p />
         <SaveButton onSave={() => save({
@@ -743,9 +743,9 @@ export default function Settings() {
       <div className="card">
         <h2>Outreach &amp; SLA</h2>
         <label>Marketing sends per client per 7 days (0 = platform default of 3)</label>
-        <input type="number" value={mktCap} onChange={(e) => setMktCap(Number(e.target.value))} />
+        <input aria-label="Marketing sends per client per 7 days (0 = platform default of 3)" type="number" value={mktCap} onChange={(e) => setMktCap(Number(e.target.value))} />
         <label>Quote SLA (seconds)</label>
-        <input type="number" value={quoteSLA} onChange={(e) => setQuoteSLA(Number(e.target.value))} />
+        <input aria-label="Quote SLA (seconds)" type="number" value={quoteSLA} onChange={(e) => setQuoteSLA(Number(e.target.value))} />
         <p />
         <SaveButton onSave={() => save({ outreach_config: { marketing_cap_7d: mktCap } })} />
         <p />

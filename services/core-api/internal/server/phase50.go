@@ -118,11 +118,13 @@ func securityHeaders(next http.Handler) http.Handler {
 	const media = "img-src 'self' data: https:; media-src 'self' https:; " +
 		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
 		"font-src 'self' https://fonts.gstatic.com; "
-	script := "script-src 'self' " + siteMotionCSPHash + "; "
+	// Cloudflare's edge adds its Web Analytics beacon to every page it serves; allow just that script and its
+	// reporting host (as the console's gateway policy does) so the page does not log a policy error.
+	script := "script-src 'self' " + siteMotionCSPHash + " https://static.cloudflareinsights.com; "
+	connect := "connect-src 'self' https://cloudflareinsights.com"
 	csp := "default-src 'self'; " + media + script +
-		"connect-src 'self'; frame-ancestors 'self'; base-uri 'self'"
-	cspEmbeddable := "default-src 'self'; " + media + script +
-		"connect-src 'self'"
+		connect + "; frame-ancestors 'self'; base-uri 'self'"
+	cspEmbeddable := "default-src 'self'; " + media + script + connect
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")

@@ -113,7 +113,7 @@ export default function Catalog() {
   if (!tenant) return <p className="muted">Set a tenant id on the capture page first.</p>;
 
   const mediaSelect = (value: string, onChange: (v: string) => void) => (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <select aria-label="Image" value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">No image (monogram tile)</option>
       {media.map((m) => (
         <option key={m.id} value={m.id}>

@@ -326,7 +326,7 @@ export default function Studio() {
           PUT /v1/studio/theme with preset "custom" + hex overrides.
         </p>
         <label>Active selection (reference)</label>
-        <input value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="custom overrides via API" />
+        <input aria-label="Active selection (reference)" value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="custom overrides via API" />
       </div>
 
       <div className="card">
@@ -493,11 +493,11 @@ export default function Studio() {
           engine; nothing publishes until you apply it.
         </p>
         <label>Business case</label>
-        <textarea rows={4} style={{ width: "100%" }} value={biz}
+        <textarea aria-label="Business case" rows={4} style={{ width: "100%" }} value={biz}
           onChange={(e) => setBiz(e.target.value)}
           placeholder="Luxury airport transfers and private day tours in Lisbon for international hotel guests…" />
         <label>Locale</label>
-        <input value={locale} onChange={(e) => setLocale(e.target.value)} placeholder="en" />
+        <input aria-label="Locale" value={locale} onChange={(e) => setLocale(e.target.value)} placeholder="en" />
         <p /><button onClick={generate} disabled={!biz.trim()}>Generate draft</button>
         {draft && (
           <div style={{ marginTop: 12 }}>

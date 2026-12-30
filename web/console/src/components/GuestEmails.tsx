@@ -4,7 +4,8 @@ import { fmtDateTime } from "../time";
 
 // DDPortugal guest e-mails for one booking: what was sent, a preview in English or Portuguese, and send again.
 type Notice = { key: string; kind: string; lang: string; recipients: string[]; status: string; subject: string; sent_at: string };
-const KINDS: [string, string][] = [["confirmation", "Booking confirmation"], ["chauffeur", "Chauffeur details"], ["cancellation", "Cancellation"]];
+const KINDS: [string, string][] = [["confirmation", "Booking confirmation"], ["chauffeur", "Chauffeur details"],
+  ["on_the_way", "Chauffeur on the way"], ["arrived", "Chauffeur arrived"], ["changed", "Booking updated"], ["cancellation", "Cancellation"]];
 const STATUS: Record<string, string> = { sent: "Sent", sandbox: "Test mode (not delivered)" };
 
 export default function GuestEmails({ bookingID, onError }: { bookingID: string; onError: (m: string) => void }) {

@@ -8,6 +8,10 @@ const (
 	NoticeConfirmation = "confirmation"
 	NoticeChauffeur    = "chauffeur"
 	NoticeCancellation = "cancellation"
+	// DDPortugal TRK-05 (2026-12-30): trip and change messages, with the live tracking link.
+	NoticeOnTheWay = "on_the_way"
+	NoticeArrived  = "arrived"
+	NoticeChanged  = "changed"
 )
 
 // NoticeSettings: per business. No row (or Enabled false) = nothing is sent.
@@ -17,6 +21,9 @@ type NoticeSettings struct {
 	ConfirmationOff      bool              `json:"confirmation_off,omitempty"`
 	ChauffeurOff         bool              `json:"chauffeur_off,omitempty"`
 	CancellationOff      bool              `json:"cancellation_off,omitempty"`
+	OnTheWayOff          bool              `json:"on_the_way_off,omitempty"`
+	ArrivedOff           bool              `json:"arrived_off,omitempty"`
+	ChangedOff           bool              `json:"changed_off,omitempty"`
 	ChauffeurHoursBefore int               `json:"chauffeur_hours_before,omitempty"` // 0 = 24
 	CopyTo               string            `json:"copy_to,omitempty"`                // the business's own inbox
 	ReplyTo              string            `json:"reply_to,omitempty"`

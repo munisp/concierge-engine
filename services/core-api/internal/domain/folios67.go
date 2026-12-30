@@ -82,6 +82,10 @@ func (svc *FolioService) Aging(ctx context.Context, tenantID string) (*model.Fol
 		if overdue > row.OldestOverdueDays {
 			row.OldestOverdueDays = overdue
 		}
+		if f.OpenDispute() != nil {
+			row.DisputedFolios++
+			row.DisputedMinor += f.DisputedMinor()
+		}
 	}
 	report := &model.FolioAgingReport{TermsDays: terms, Rows: []model.FolioAgingRow{}}
 	for _, row := range rows {
@@ -113,7 +117,7 @@ func (svc *FolioService) RunDunning(ctx context.Context, tenantID string) (*Dunn
 	now := svc.s.Now()
 	for i := range issued {
 		f := &issued[i]
-		if f.NextReminderDue(now, terms) == 0 {
+		if f.NextReminderDue(now, terms) == 0 || f.OpenDispute() != nil { // no chasing while disputed (FIN-06)
 			continue
 		}
 		if svc.sendReminder(ctx, tenantID, f, terms) == model.FolioReminderSent {

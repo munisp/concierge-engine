@@ -49,6 +49,7 @@ type memory struct {
 	tripAcks       map[string]*model.TripAck
 	noticeSettings map[string]*model.NoticeSettings
 	bookingNotices map[string]*model.BookingNotice
+	amendments     []model.BookingAmendment
 	money          map[string]*model.MoneyEntry // tenant/id
 	settings       map[string][]byte            // tenant/name
 	fleetRecords   map[string]*model.FleetRecord

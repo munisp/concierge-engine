@@ -405,6 +405,12 @@ type NoticeStore interface {
 	Has(ctx context.Context, tenantID, bookingID, key string) (bool, error)
 }
 
+// AmendmentStore (DDPortugal BKG-03): changes to confirmed bookings, oldest first.
+type AmendmentStore interface {
+	Add(ctx context.Context, a *model.BookingAmendment) error
+	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingAmendment, error)
+}
+
 // TripAckStore (DDPortugal DSP-07): one confirmation per assignment; Create refuses a second (ErrConflict).
 type TripAckStore interface {
 	Create(ctx context.Context, a *model.TripAck) error
@@ -715,6 +721,7 @@ type Store interface {
 	RateCards() RateCardStore
 	Cancellations() CancellationStore
 	TripAcks() TripAckStore
+	Amendments() AmendmentStore
 	Notices() NoticeStore
 	Money() MoneyStore
 	Fleet() FleetStore

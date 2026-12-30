@@ -158,7 +158,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
             <div className="side-group-label">{g.group}</div>
             {g.items
               .filter((i) => !i.adminOnly || !session || session.isPlatformAdmin)
-              .filter((i) => !i.ownerOnly || !session || session.isPlatformAdmin || session.role === "tenant-owner") // core-api ownerOnly()
+              .filter((i) => !i.ownerOnly || !session || session.isPlatformAdmin || session.role === "tenant-owner" || session.role === "finance") // core-api ownerOnly(); finance may view (ROLE-08)
               .map((i) => (
                 <NavLink key={i.to} to={i.to} onClick={onNavigate} className={({ isActive }) => (isActive ? "active" : "")}>
                   {i.label}

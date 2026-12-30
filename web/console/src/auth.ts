@@ -26,7 +26,7 @@ export type Session = {
 type AuthConfig = { url: string; realm: string; clientId: string };
 
 const PUBLIC_PAGES = ["/track", "/chauffeur", "/partner"];
-const APP_ROLES = ["platform-admin", "tenant-owner", "concierge", "dispatcher", "chauffeur", "viewer", "partner"];
+const APP_ROLES = ["platform-admin", "tenant-owner", "concierge", "dispatcher", "finance", "marketing", "chauffeur", "viewer", "partner"];
 
 let kc: Keycloak | null = null;
 let session: Session | null = null;

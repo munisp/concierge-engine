@@ -76,6 +76,14 @@ func (svc *NoticeService) ForBooking(ctx context.Context, tenantID, bookingID st
 	return svc.s.Store.Notices().ForBooking(ctx, tenantID, bookingID)
 }
 
+func validNoticeKind(k string) bool {
+	switch k {
+	case model.NoticeConfirmation, model.NoticeChauffeur, model.NoticeCancellation, model.NoticeOnTheWay, model.NoticeArrived, model.NoticeChanged:
+		return true
+	}
+	return false
+}
+
 func kindOff(st *model.NoticeSettings, kind string) bool {
 	switch kind {
 	case model.NoticeConfirmation:
@@ -84,6 +92,12 @@ func kindOff(st *model.NoticeSettings, kind string) bool {
 		return st.ChauffeurOff
 	case model.NoticeCancellation:
 		return st.CancellationOff
+	case model.NoticeOnTheWay:
+		return st.OnTheWayOff
+	case model.NoticeArrived:
+		return st.ArrivedOff
+	case model.NoticeChanged:
+		return st.ChangedOff
 	}
 	return true
 }
@@ -209,6 +223,7 @@ func (svc *NoticeService) SweepChauffeur(ctx context.Context, tenantID string) (
 
 type noticeView struct {
 	Kind, Lang, Business, ContactPhone, ContactEmail string
+	TrackURL                                         string // DDPortugal TRK-05: on-the-way and arrived e-mails
 	To                                               []string
 	Ref                                              string
 	CreatedOn, Pickup                                time.Time
@@ -231,7 +246,7 @@ func pickLang(locale, def string) string {
 }
 
 func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind, lang string) (*noticeView, error) {
-	if kind != model.NoticeConfirmation && kind != model.NoticeChauffeur && kind != model.NoticeCancellation {
+	if !validNoticeKind(kind) {
 		return nil, httpx.ErrValidation
 	}
 	st := svc.Settings(ctx, tenantID)
@@ -295,6 +310,9 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 	}
 	v.Lang = lang
 	if a := svc.latestAssignment(ctx, tenantID, b.ID); a != nil {
+		if kind == model.NoticeOnTheWay || kind == model.NoticeArrived {
+			v.TrackURL = svc.s.ConsoleBase() + "/track?token=" + svc.s.Trips.ClientTokenFor(tenantID, a.ID)
+		}
 		if crew, err := svc.s.Store.Dispatch().ListCrew(ctx, tenantID); err == nil {
 			for _, c := range crew {
 				if c.ID == a.CrewMemberID {
@@ -361,6 +379,13 @@ var noticeWords = map[string]map[string]string{
 		"Pick-up": "Pick-up", "Stops": "Additional stops", "Drop-off": "Drop-off", "Notes": "Notes",
 		"Chauffeur": "Chauffeur", "Chauffeur phone": "Chauffeur phone", "Vehicle": "Vehicle", "Plate": "Licence plate",
 		"wait": "wait", "Terms": "Terms & Conditions", "Rules": "Ground rules",
+		"subj_on_the_way": "Your chauffeur is on the way — booking %s — %s", "subj_arrived": "Your chauffeur has arrived — booking %s — %s",
+		"subj_changed":    "Booking %s updated — %s",
+		"head_on_the_way": "Chauffeur on the way", "head_arrived": "Chauffeur arrived", "head_changed": "Booking updated",
+		"intro_on_the_way": "Your chauffeur has left and is on the way to the pick-up point.",
+		"intro_arrived":    "Your chauffeur has arrived at the pick-up point and is waiting for you.",
+		"intro_changed":    "Booking %s has been updated. Please check the new details below and tell us straight away if anything is not right.",
+		"track":            "Follow your chauffeur live: %s",
 	},
 	"pt": {
 		"subj_confirmation": "Confirmação de reserva %s — %s", "subj_chauffeur": "Motorista atribuído à reserva %s — %s",
@@ -379,6 +404,13 @@ var noticeWords = map[string]map[string]string{
 		"Pick-up": "Recolha", "Stops": "Paragens adicionais", "Drop-off": "Destino", "Notes": "Notas",
 		"Chauffeur": "Motorista", "Chauffeur phone": "Telefone do motorista", "Vehicle": "Viatura", "Plate": "Matrícula",
 		"wait": "espera", "Terms": "Termos e Condições", "Rules": "Regras",
+		"subj_on_the_way": "O seu motorista está a caminho — reserva %s — %s", "subj_arrived": "O seu motorista chegou — reserva %s — %s",
+		"subj_changed":    "Reserva %s atualizada — %s",
+		"head_on_the_way": "Motorista a caminho", "head_arrived": "Motorista chegou", "head_changed": "Reserva atualizada",
+		"intro_on_the_way": "O seu motorista já saiu e está a caminho do local de recolha.",
+		"intro_arrived":    "O seu motorista chegou ao local de recolha e está à sua espera.",
+		"intro_changed":    "A reserva %s foi atualizada. Por favor verifique os novos dados abaixo e avise-nos de imediato se algo não estiver correto.",
+		"track":            "Acompanhe o seu motorista em tempo real: %s",
 	},
 }
 
@@ -433,7 +465,8 @@ func (v *noticeView) rows() []noticeRow {
 		rows = append(rows, noticeRow{fmt.Sprintf("%s %d", w["Stops"], i+1), s.Address + fmtWait(s.WaitMinutes, v.Lang)})
 	}
 	rows = append(rows, noticeRow{w["Drop-off"], it.DropoffAddress}, noticeRow{w["Notes"], it.Notes})
-	if v.Kind == model.NoticeChauffeur || (v.Kind == model.NoticeConfirmation && v.Chauffeur != "") {
+	if v.Kind == model.NoticeChauffeur || v.Kind == model.NoticeOnTheWay || v.Kind == model.NoticeArrived ||
+		((v.Kind == model.NoticeConfirmation || v.Kind == model.NoticeChanged) && v.Chauffeur != "") {
 		rows = append(rows, noticeRow{w["Chauffeur"], v.Chauffeur}, noticeRow{w["Chauffeur phone"], v.ChauffeurPhone},
 			noticeRow{w["Vehicle"], v.Vehicle}, noticeRow{w["Plate"], v.Plate})
 	}
@@ -462,6 +495,13 @@ func (v *noticeView) render() (subject, text, htm string) {
 		}
 	case model.NoticeChauffeur:
 		intro = append(intro, w["intro_chauffeur"])
+	case model.NoticeOnTheWay, model.NoticeArrived:
+		intro = append(intro, w["intro_"+v.Kind])
+		if v.TrackURL != "" {
+			intro = append(intro, fmt.Sprintf(w["track"], v.TrackURL))
+		}
+	case model.NoticeChanged:
+		intro = append(intro, fmt.Sprintf(w["intro_changed"], v.Ref))
 	case model.NoticeCancellation:
 		intro = append(intro, fmt.Sprintf(w["intro_cancellation"], v.Ref))
 		if c := v.Charge; c != nil && c.FeeMinor > 0 {

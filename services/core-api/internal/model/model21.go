@@ -96,6 +96,9 @@ type FolioAgingRow struct {
 	// OldestOverdueDays is the worst-case age across the row's folios —
 	// the sort key for the operator's collection queue.
 	OldestOverdueDays int `json:"oldest_overdue_days"`
+	// DDPortugal FIN-06: statements under dispute and the amount in question (part of TotalMinor).
+	DisputedFolios int   `json:"disputed_folios"`
+	DisputedMinor  int64 `json:"disputed_minor"`
 }
 
 // FolioAgingReport is the tenant-wide receivables view over issued,

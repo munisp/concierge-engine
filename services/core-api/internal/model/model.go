@@ -170,6 +170,12 @@ type AcquisitionConfig struct {
 	GoalClients     int      `json:"goal_clients,omitempty"`
 	GoalDays        int      `json:"goal_days,omitempty"`
 	CohortStartedAt string   `json:"cohort_started_at,omitempty"` // RFC3339
+	// DDPortugal §10.1 (2026-12-30): what counts as platform-generated demand. LiveFrom (YYYY-MM-DD): clients
+	// on file before it are the business's own and never carry the fee. IntroducedPartnerIDs: the only
+	// partners whose bookings may carry it (partners the platform brought in); every other hotel or agency
+	// is an existing relationship. Imported clients and staff-entered channels never carry it.
+	LiveFrom             string   `json:"live_from,omitempty"`
+	IntroducedPartnerIDs []string `json:"introduced_partner_ids,omitempty"`
 	// FirstBookingCreditMinor (Phase 35, A8): welcome credit posted to a
 	// NEW client's rewards ledger the moment their first booking is
 	// confirmed. 0 = disabled. Posted once per client (ledger idempotency

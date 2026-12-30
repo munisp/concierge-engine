@@ -166,12 +166,55 @@ func scopeOK(r *http.Request, scopes []string) bool {
 	// export and the AI autonomy dial. "webhooks:manage" is the owner scope
 	// (tenant-owner, platform-admin, or an owner-issued key).
 	if ownerOnly(r) {
-		return has(scopes, "webhooks:manage")
+		if has(scopes, "webhooks:manage") {
+			return true
+		}
+		return has(scopes, "finance") && financeOwnerRead(r) // DDPortugal ROLE-08
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return has(scopes, "read")
 	}
-	return has(scopes, "write")
+	if has(scopes, "write") {
+		return true
+	}
+	// DDPortugal ROLE-08 / ROLE-09 (2026-12-30): finance and marketing staff read everything their role
+	// allows but change only their own area.
+	if has(scopes, "finance") && financeWrite(r.URL.Path) {
+		return true
+	}
+	return has(scopes, "marketing") && marketingWrite(r.URL.Path)
+}
+
+// financeOwnerRead: the owner-only views a finance user may also open — profit, incentives and list exports.
+// Changing the profit formula, targets or incentive rules, and the full data export, stay with the owner.
+func financeOwnerRead(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	p := r.URL.Path
+	return strings.HasPrefix(p, "/v1/profit/") || strings.HasSuffix(p, "/profit") ||
+		strings.HasPrefix(p, "/v1/incentives/") || strings.HasPrefix(p, "/v1/partner-targets") ||
+		(strings.HasPrefix(p, "/v1/export/") && p != "/v1/export/all")
+}
+
+// financeWrite: statements, payments, invoices, payment links, booking costs and extras, incentive credits.
+func financeWrite(p string) bool {
+	for _, pre := range []string{"/v1/folios/", "/v1/corporate/", "/v1/payments/links", "/v1/dunning/run", "/v1/incentives/awards"} {
+		if strings.HasPrefix(p, pre) {
+			return true
+		}
+	}
+	return strings.HasPrefix(p, "/v1/bookings/") && strings.Contains(p, "/money")
+}
+
+// marketingWrite: leads, campaigns and messages, offers, referrals, follow-ups and the website.
+func marketingWrite(p string) bool {
+	for _, pre := range []string{"/v1/leads", "/v1/outreach/", "/v1/promos", "/v1/referrals", "/v1/attribution", "/v1/followups/run", "/v1/studio/", "/v1/meta/"} {
+		if strings.HasPrefix(p, pre) {
+			return true
+		}
+	}
+	return false
 }
 
 // ownerOnly: routes that need the business owner, not just write access.

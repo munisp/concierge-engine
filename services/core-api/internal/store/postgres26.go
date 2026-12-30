@@ -79,10 +79,10 @@ func (s pgFolios) AccrueLine(ctx context.Context, f *model.Folio, line model.Fol
 
 func scanFolio(row interface{ Scan(...any) error }) (*model.Folio, error) {
 	var f model.Folio
-	var lines, reminders, payments, deliveries, credits []byte
+	var lines, reminders, payments, deliveries, credits, disputes []byte
 	var issuedAt, settledAt *time.Time
 	err := row.Scan(&f.ID, &f.TenantID, &f.PartnerID, &f.Period, &f.Currency,
-		&f.State, &f.TotalMinor, &lines, &f.CreatedAt, &issuedAt, &settledAt, &reminders, &payments, &deliveries, &credits)
+		&f.State, &f.TotalMinor, &lines, &f.CreatedAt, &issuedAt, &settledAt, &reminders, &payments, &deliveries, &credits, &disputes)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -91,6 +91,8 @@ func scanFolio(row interface{ Scan(...any) error }) (*model.Folio, error) {
 	_ = json.Unmarshal(payments, &f.Payments)
 	_ = json.Unmarshal(deliveries, &f.Deliveries)
 	_ = json.Unmarshal(credits, &f.Credits)
+	_ = json.Unmarshal(disputes, &f.Disputes)
+	f.Disputed = f.OpenDispute() != nil
 	if issuedAt != nil {
 		f.IssuedAt = *issuedAt
 	}
@@ -100,7 +102,7 @@ func scanFolio(row interface{ Scan(...any) error }) (*model.Folio, error) {
 	return &f, nil
 }
 
-const folioCols = `id, tenant_id, partner_id, period, currency, state, total_minor, lines, created_at, issued_at, settled_at, reminders, payments, deliveries, credits`
+const folioCols = `id, tenant_id, partner_id, period, currency, state, total_minor, lines, created_at, issued_at, settled_at, reminders, payments, deliveries, credits, disputes`
 
 func (s pgFolios) ListForPartner(ctx context.Context, tenantID, partnerID string) ([]model.Folio, error) {
 	tx, err := s.p.tenantTx(ctx, tenantID)
@@ -201,18 +203,22 @@ func writeFolio(ctx context.Context, tx *sql.Tx, f *model.Folio) error {
 	if credits == nil {
 		credits = []model.FolioCredit{}
 	}
-	var js [4]string
-	for i, v := range []any{reminders, payments, deliveries, credits} {
+	disputes := f.Disputes
+	if disputes == nil {
+		disputes = []model.FolioDispute{}
+	}
+	var js [5]string
+	for i, v := range []any{reminders, payments, deliveries, credits, disputes} {
 		var err error
 		if js[i], err = enc(v); err != nil {
 			return err
 		}
 	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE partner_folios SET state=$3, total_minor=$4, issued_at=$5, settled_at=$6, reminders=$7, payments=$8, deliveries=$9, credits=$10
+		`UPDATE partner_folios SET state=$3, total_minor=$4, issued_at=$5, settled_at=$6, reminders=$7, payments=$8, deliveries=$9, credits=$10, disputes=$11
 		 WHERE tenant_id=$1 AND id=$2`,
 		f.TenantID, f.ID, f.State, f.TotalMinor,
-		nullTime(f.IssuedAt), nullTime(f.SettledAt), js[0], js[1], js[2], js[3])
+		nullTime(f.IssuedAt), nullTime(f.SettledAt), js[0], js[1], js[2], js[3], js[4])
 	if err != nil {
 		return err
 	}

@@ -191,6 +191,7 @@ function BusinessBasics({ tenant }: { tenant: Tenant }) {
 // Guest e-mails (DDPortugal, 2026-12-21): booking confirmation, chauffeur details before pickup, cancellation.
 type NoticeSettings = {
   enabled: boolean; confirmation_off?: boolean; chauffeur_off?: boolean; cancellation_off?: boolean;
+  on_the_way_off?: boolean; arrived_off?: boolean; changed_off?: boolean;
   chauffeur_hours_before?: number; copy_to?: string; reply_to?: string; contact_phone?: string; default_lang?: string;
   terms?: Record<string, string>; ground_rules?: Record<string, string>;
 };
@@ -206,12 +207,16 @@ function GuestEmailSettings() {
       <h2>Guest e-mails</h2>
       <p className="muted">Sent automatically to the guest, the booking's billing contact and the partner who booked, with a copy
         to your inbox: a confirmation when a booking is confirmed, the chauffeur's details (name, phone, car, plate) before pickup
-        — and again if the chauffeur changes — and a confirmation when a booking is cancelled, with any fee. In Portuguese for
+        — and again if the chauffeur changes — when the chauffeur sets off (with the live map link) and arrives, when a booking's
+        details are changed, and a confirmation when a booking is cancelled, with any fee. In Portuguese for
         guests whose language is Portuguese. Staff can preview and resend them from the dispatch board.</p>
       <label><input type="checkbox" checked={s.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Send guest e-mails</label>
       <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
         <label><input type="checkbox" checked={!s.confirmation_off} onChange={(e) => set({ confirmation_off: !e.target.checked })} /> Booking confirmation</label>
         <label><input type="checkbox" checked={!s.chauffeur_off} onChange={(e) => set({ chauffeur_off: !e.target.checked })} /> Chauffeur details</label>
+        <label><input type="checkbox" checked={!s.on_the_way_off} onChange={(e) => set({ on_the_way_off: !e.target.checked })} /> Chauffeur on the way (with live map)</label>
+        <label><input type="checkbox" checked={!s.arrived_off} onChange={(e) => set({ arrived_off: !e.target.checked })} /> Chauffeur arrived</label>
+        <label><input type="checkbox" checked={!s.changed_off} onChange={(e) => set({ changed_off: !e.target.checked })} /> Booking updated</label>
         <label><input type="checkbox" checked={!s.cancellation_off} onChange={(e) => set({ cancellation_off: !e.target.checked })} /> Cancellation</label>
       </div>
       <div className="row" style={{ flexWrap: "wrap" }}>

@@ -79,13 +79,37 @@ func (svc *DispatchService) Bookings(ctx context.Context, tenantID string, limit
 		}
 	}
 	clients := map[string]*model.Client{}
+	// Requests in batches of 1,000 rather than one read per booking (the
+	// full export lists every booking: ~8,000 took over a minute).
+	reqs := map[string]*model.ServiceRequest{}
+	ids := make([]string, 0, len(bookings))
+	for _, b := range bookings {
+		if b.RequestID != "" {
+			ids = append(ids, b.RequestID)
+		}
+	}
+	for start := 0; start < len(ids); start += 1000 {
+		got, err := st.Requests().ByIDs(ctx, tenantID, ids[start:min(start+1000, len(ids))])
+		if err != nil {
+			break // fall back to one read per booking below
+		}
+		for i := range got {
+			reqs[got[i].ID] = &got[i]
+		}
+	}
 	out := make([]DispatchBooking, 0, len(bookings))
 	for _, b := range bookings {
 		row := DispatchBooking{ID: b.ID, State: b.State, CreatedAt: b.CreatedAt, RequestID: b.RequestID}
 		if q, err := st.Quotes().Get(ctx, tenantID, b.QuoteID); err == nil {
 			row.TotalMinor, row.Currency = q.TotalMinor, q.Currency
 		}
-		if r, err := st.Requests().Get(ctx, tenantID, b.RequestID); err == nil {
+		r, ok := reqs[b.RequestID]
+		if !ok {
+			if got, err := st.Requests().Get(ctx, tenantID, b.RequestID); err == nil {
+				r = got
+			}
+		}
+		if r != nil {
 			if len(r.Items) > 0 {
 				it := r.Items[0]
 				row.PickupAddress, row.DropoffAddress = it.PickupAddress, it.DropoffAddress

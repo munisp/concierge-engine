@@ -87,7 +87,7 @@ func (svc *Services) SegmentClients(ctx context.Context, tenantID string, r mode
 }
 
 // clientBookingStats joins bookings to clients through the request anchor
-// (memoized per request — the N+1 pattern bounded by memo).
+// (requests read in batches).
 func (svc *Services) clientBookingStats(ctx context.Context, tenantID string) (map[string]clientStats, error) {
 	bookings, err := svc.Store.Bookings().List(ctx, tenantID)
 	if err != nil {
@@ -96,20 +96,40 @@ func (svc *Services) clientBookingStats(ctx context.Context, tenantID string) (m
 	reqClient := map[string]string{}
 	reqVerticals := map[string][]string{}
 	out := map[string]clientStats{}
+	// One read per 1,000 requests, not a Get per booking: a business with
+	// thousands of bookings took ~50 s to draw its public site.
+	var ids []string
+	seen := map[string]bool{}
+	for _, b := range bookings {
+		if b.RequestID != "" && !seen[b.RequestID] {
+			seen[b.RequestID] = true
+			ids = append(ids, b.RequestID)
+		}
+	}
+	for start := 0; start < len(ids); start += 1000 {
+		end := min(start+1000, len(ids))
+		reqs, err := svc.Store.Requests().ByIDs(ctx, tenantID, ids[start:end])
+		if err != nil { // e.g. a malformed id: read this batch one by one, skipping misses as before
+			reqs = reqs[:0]
+			for _, id := range ids[start:end] {
+				if sr, err := svc.Store.Requests().Get(ctx, tenantID, id); err == nil {
+					reqs = append(reqs, *sr)
+				}
+			}
+		}
+		for _, sr := range reqs {
+			reqClient[sr.ID] = sr.ClientID
+			for _, it := range sr.Items {
+				if it.Vertical != "" {
+					reqVerticals[sr.ID] = append(reqVerticals[sr.ID], it.Vertical)
+				}
+			}
+		}
+	}
 	for _, b := range bookings {
 		cid, ok := reqClient[b.RequestID]
 		if !ok {
-			sr, err := svc.Store.Requests().Get(ctx, tenantID, b.RequestID)
-			if err != nil {
-				continue
-			}
-			cid = sr.ClientID
-			reqClient[b.RequestID] = cid
-			for _, it := range sr.Items {
-				if it.Vertical != "" {
-					reqVerticals[b.RequestID] = append(reqVerticals[b.RequestID], it.Vertical)
-				}
-			}
+			continue
 		}
 		st := out[cid]
 		st.Bookings++

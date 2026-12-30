@@ -72,6 +72,9 @@ type RequestStore interface {
 	// InStates: requests in any of these states, newest first: the staff
 	// "waiting for payment" queue (audit BUG-01).
 	InStates(ctx context.Context, tenantID string, states []model.RequestState, limit int) ([]model.ServiceRequest, error)
+	// ByIDs: these requests with their items, in one read; ids not found
+	// are left out. For whole-business figures that used a Get per booking.
+	ByIDs(ctx context.Context, tenantID string, ids []string) ([]model.ServiceRequest, error)
 }
 
 type QuoteStore interface {

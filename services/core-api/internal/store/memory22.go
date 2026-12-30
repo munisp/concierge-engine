@@ -29,6 +29,20 @@ func (s *memRequests) ForSource(_ context.Context, tenantID, partnerID string, l
 	return out, nil
 }
 
+func (s *memRequests) ByIDs(_ context.Context, tenantID string, ids []string) ([]model.ServiceRequest, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	out := []model.ServiceRequest{}
+	for _, id := range ids {
+		if r, ok := s.m.requests[id]; ok && r.TenantID == tenantID {
+			cp := *r
+			cp.Items = append([]model.ServiceItem(nil), r.Items...)
+			out = append(out, cp)
+		}
+	}
+	return out, nil
+}
+
 func (s *memRequests) InStates(_ context.Context, tenantID string, states []model.RequestState, limit int) ([]model.ServiceRequest, error) {
 	s.m.mu.RLock()
 	defer s.m.mu.RUnlock()

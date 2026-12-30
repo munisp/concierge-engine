@@ -595,7 +595,6 @@ export default function Dispatch() {
       <h1>Dispatch board</h1>
       <p><ExportCSV list="bookings" label="Export bookings (CSV)" /></p>
       <ServiceAlert />
-      <EmailFollowUps />
       {error && <p className="error">{error}</p>}
       <PossibleDuplicates onError={setError} />
       <Tabs tabs={[
@@ -755,6 +754,10 @@ export default function Dispatch() {
               </div>
             </div>
         </>) },
+        { id: "emails", label: "E-mails to follow up", content: (<>
+            <EmailFollowUps />
+            <p className="muted">Guest e-mails from the last 7 days that did not reach anyone are listed here.</p>
+          </>) },
         { id: "fleet", label: "Fleet and crew", content: (<>
             <div className="card">
               <h2>Fleet availability</h2>

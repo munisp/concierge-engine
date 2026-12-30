@@ -495,7 +495,7 @@ var noticeWords = map[string]map[string]string{
 		"intro_changed":    "Booking %s has been updated. Please check the new details below and tell us straight away if anything is not right.",
 		"track":            "Follow your chauffeur live: %s",
 		"subj_job":         "New job %s — %s", "head_job": "New job",
-		"Account": "Account number", "dear": "Dear %s,", "Chauffeur photo": "Chauffeur photo",
+		"Account": "Account number", "Airport": "Airport", "Airline": "Airline", "dear": "Dear %s,", "Chauffeur photo": "Chauffeur photo",
 		"attached":        "Your reservation is attached as a PDF, with a calendar entry for the pick-up.",
 		"attached_cancel": "A calendar update is attached to remove the pick-up from your calendar.",
 		"intro_job":       "You have been given this job. Open your job page to confirm it and update the trip as you go:",
@@ -525,7 +525,7 @@ var noticeWords = map[string]map[string]string{
 		"intro_changed":    "A reserva %s foi atualizada. Por favor verifique os novos dados abaixo e avise-nos de imediato se algo não estiver correto.",
 		"track":            "Acompanhe o seu motorista em tempo real: %s",
 		"subj_job":         "Novo serviço %s — %s", "head_job": "Novo serviço",
-		"Account": "N.º de conta", "dear": "Caro(a) %s,", "Chauffeur photo": "Fotografia do motorista",
+		"Account": "N.º de conta", "Airport": "Aeroporto", "Airline": "Companhia aérea", "dear": "Caro(a) %s,", "Chauffeur photo": "Fotografia do motorista",
 		"attached":        "Segue em anexo a sua reserva em PDF, com uma entrada de calendário para a recolha.",
 		"attached_cancel": "Segue em anexo uma atualização de calendário para retirar a recolha do seu calendário.",
 		"intro_job":       "Foi-lhe atribuído este serviço. Abra a página do serviço para o confirmar e atualizar a viagem:",
@@ -577,9 +577,10 @@ func (v *noticeView) rows() []noticeRow {
 	}
 	rows = append(rows, noticeRow{w["Service"], v.Service}, noticeRow{w["Hours"], hours},
 		noticeRow{w["Passenger"], v.Passenger}, noticeRow{w["Phone"], v.PassengerPhone}, noticeRow{w["Passengers"], pax},
-		noticeRow{w["Child seat"], it.ChildSeat}, noticeRow{w["Flight"], it.FlightNumber},
+		noticeRow{w["Child seat"], it.ChildSeat},
 		noticeRow{w["Vehicle type"], it.VehicleClass}, noticeRow{w["Billing"], it.BillingName}, noticeRow{w["Payment"], it.PaymentMethod},
-		noticeRow{w["Pick-up"], it.PickupAddress})
+		noticeRow{w["Pick-up"], it.PickupAddress}, noticeRow{w["Airport"], pickupAirport(it)},
+		noticeRow{w["Airline"], flightAirline(it)}, noticeRow{w["Flight"], it.FlightNumber})
 	for i, s := range it.Stops {
 		rows = append(rows, noticeRow{fmt.Sprintf("%s %d", w["Stops"], i+1), s.Address + fmtWait(s.WaitMinutes, v.Lang)})
 	}
@@ -689,11 +690,17 @@ func (v *noticeView) render() (subject, text, htm string) {
 	hb.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px;font-size:14px">`)
 	for _, r := range rows {
 		val := e(r.v)
+		pickup := r.k == w["Pick-up"] || r.k == w["Airport"] || r.k == w["Airline"] || r.k == w["Flight"]
 		// A cancelled booking's addresses are struck through, as in the business's current e-mail.
-		if v.Kind == model.NoticeCancellation && (r.k == w["Pick-up"] || r.k == w["Drop-off"] || strings.HasPrefix(r.k, w["Stops"])) {
+		if v.Kind == model.NoticeCancellation && (r.k == w["Pick-up"] || r.k == w["Airport"] || r.k == w["Drop-off"] || strings.HasPrefix(r.k, w["Stops"])) {
 			val = `<s>` + val + `</s>`
 		}
-		fmt.Fprintf(&hb, `<tr><td style="border:1px solid #e4e0d8;padding:8px 10px;font-weight:bold;width:40%%;vertical-align:top">%s</td><td style="border:1px solid #e4e0d8;padding:8px 10px;white-space:pre-line">%s</td></tr>`, e(r.k), val)
+		// The pick-up box: pick-up, airport, airline and flight shaded together.
+		bg := ""
+		if pickup {
+			bg = "background:#f6f1e6;"
+		}
+		fmt.Fprintf(&hb, `<tr><td style="%sborder:1px solid #e4e0d8;padding:8px 10px;font-weight:bold;width:40%%;vertical-align:top">%s</td><td style="%sborder:1px solid #e4e0d8;padding:8px 10px;white-space:pre-line">%s</td></tr>`, bg, e(r.k), bg, val)
 	}
 	if v.ChauffeurPhoto != "" && (v.Kind == model.NoticeChauffeur || v.Kind == model.NoticeOnTheWay || v.Kind == model.NoticeArrived) {
 		fmt.Fprintf(&hb, `<tr><td style="border:1px solid #e4e0d8;padding:8px 10px;font-weight:bold;vertical-align:top">%s</td><td style="border:1px solid #e4e0d8;padding:8px 10px"><img src="%s" alt="%s" width="120" style="display:block;width:120px;border-radius:6px;border:0"></td></tr>`,

@@ -1,3 +1,4 @@
+import { currencyChoices, useDefaultCurrency } from "../currency";
 import { useEffect, useState, useCallback } from "react";
 import { api } from "../api";
 import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
@@ -225,7 +226,7 @@ export default function Growth() {
   const [cohort, setCohort] = useState<Cohort | null>(null);
   const [invoice, setInvoice] = useState<FeeInvoice | null>(null);
   const [pCredit, setPCredit] = useState("");
-  const [pCurrency, setPCurrency] = useState("EUR");
+  const [pCurrency, setPCurrency] = useState("");
   const [pMax, setPMax] = useState("");
   const [pDays, setPDays] = useState("");
   // Phase 35: leaderboard, broadcasts, campaign funnel, link builder.
@@ -251,7 +252,9 @@ export default function Growth() {
   const [spCampaign, setSpCampaign] = useState("");
   const [spChannel, setSpChannel] = useState("");
   const [spAmount, setSpAmount] = useState("");
-  const [spCurrency, setSpCurrency] = useState("NGN");
+  const [spCurrency, setSpCurrency] = useState("");
+  const biz = useDefaultCurrency(spCurrency, setSpCurrency);
+  useDefaultCurrency(pCurrency, setPCurrency);
   const [spNote, setSpNote] = useState("");
   const [spMsg, setSpMsg] = useState("");
   // Phase 41: email suppression list.
@@ -672,8 +675,7 @@ export default function Growth() {
           <input placeholder="channel (paid_search…)" value={spChannel} onChange={(e) => setSpChannel(e.target.value)} />
           <input placeholder="amount (2500.00)" value={spAmount} onChange={(e) => setSpAmount(e.target.value)} />
           <select value={spCurrency} onChange={(e) => setSpCurrency(e.target.value)}>
-            <option value="NGN">NGN</option><option value="EUR">EUR</option>
-            <option value="USD">USD</option><option value="GBP">GBP</option>
+            {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
           <input placeholder="note (invoice ref…)" value={spNote} onChange={(e) => setSpNote(e.target.value)} />
           <button onClick={recordSpend} disabled={!spCampaign || !spAmount}>Record spend</button>
@@ -791,8 +793,7 @@ export default function Growth() {
           <input placeholder="code (e.g. SUMMER25)" value={pCode} onChange={(e) => setPCode(e.target.value)} />
           <input placeholder="credit (25.00)" value={pCredit} onChange={(e) => setPCredit(e.target.value)} />
           <select value={pCurrency} onChange={(e) => setPCurrency(e.target.value)}>
-            <option value="EUR">EUR</option><option value="USD">USD</option>
-            <option value="GBP">GBP</option><option value="NGN">NGN</option>
+            {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
           <input placeholder="max redemptions" value={pMax} onChange={(e) => setPMax(e.target.value)} />
           <input placeholder="valid days" value={pDays} onChange={(e) => setPDays(e.target.value)} />

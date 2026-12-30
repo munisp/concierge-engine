@@ -25,6 +25,9 @@ func (svc *CorporateService) CreateAccount(ctx context.Context, a *model.Corpora
 	if a.PaymentTermsDays == 0 {
 		a.PaymentTermsDays = 30
 	}
+	if a.Currency == "" { // the business's own currency, not a guessed one
+		a.Currency = svc.s.BusinessCurrency(ctx, a.TenantID)
+	}
 	if a.Currency == "" {
 		a.Currency = "EUR"
 	}

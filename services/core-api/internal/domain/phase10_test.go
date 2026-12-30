@@ -236,6 +236,12 @@ func TestPaystackEndToEnd(t *testing.T) {
 	ctx := context.Background()
 	tenantID := seedTenant(t, s)
 	clientID := outreachClient(t, s, tenantID, "+2348012345678", false)
+	// A Lagos business prices in naira (services must match the business's currency).
+	tn, _ := s.Store.Tenants().Get(ctx, tenantID)
+	tn.PricingRules.Currency = "NGN"
+	if err := s.Store.Tenants().UpdateConfig(ctx, tn); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := s.Catalog.Add(ctx, &model.CatalogService{
 		TenantID: tenantID, Vertical: "CHAUFFEUR_POINT_TO_POINT", Name: "Sedan|business",

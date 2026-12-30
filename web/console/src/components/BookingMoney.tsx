@@ -1,3 +1,4 @@
+import { useBusinessCurrency } from "../currency";
 import { useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
@@ -15,6 +16,7 @@ type Profit = { currency: string; fare_minor: number; extras_minor: number; vat_
 const UNIT: Record<string, string> = { minute: "minutes", hour: "hours", km: "km", each: "" };
 
 export default function BookingMoney({ bookingID, onError }: { bookingID: string; onError: (m: string) => void }) {
+  const biz = useBusinessCurrency();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Entry[]>([]);
   const [st, setSt] = useState<Settings | null>(null);
@@ -106,7 +108,7 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
         <button className="small" disabled={!cat || (byQty ? !qty : !amount)} onClick={() => void add()}>Add</button>
       </div>
       {byQty && rate && (
-        <p className="muted">{money(rate.unit_minor, profit?.currency ?? rows[0]?.currency ?? "EUR")} per {rate.unit}
+        <p className="muted">{money(rate.unit_minor, profit?.currency ?? rows[0]?.currency ?? biz)} per {rate.unit}
           {rate.free_units ? `, the first ${rate.free_units} free` : ""}. Added to the partner's open statement when the booking is billed there.</p>
       )}
       {profit && (

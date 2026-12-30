@@ -1,3 +1,4 @@
+import { useBusinessCurrency } from "../currency";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDate, fmtDateTime, fmtTime, msToZonedInput, zonedInputToMs } from "../time";
@@ -100,6 +101,7 @@ function WeekView({ week, setWeek, cal }: { week: string; setWeek: (w: string) =
 }
 
 function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings: Settings; onError: (m: string) => void; onChange: () => void }) {
+  const biz = useBusinessCurrency();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [showMissing, setShowMissing] = useState(false);
   const [subject, setSubject] = useState("");
@@ -120,7 +122,7 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
         subject_kind: row!.kind, subject_id: subject, kind: f.kind, title: f.title, reference: f.reference, note: f.note,
         ...(f.expires ? { expires_at: iso(`${f.expires}T23:59`) } : {}),
         ...(f.start ? { start_at: iso(f.start) } : {}), ...(f.end ? { end_at: iso(f.end) } : {}),
-        downtime: f.downtime, cost_minor: f.cost ? Math.round(Number(f.cost.replace(",", ".")) * 100) : 0, currency: "EUR",
+        downtime: f.downtime, cost_minor: f.cost ? Math.round(Number(f.cost.replace(",", ".")) * 100) : 0, currency: biz,
       });
       setF({ kind: "", title: "", reference: "", expires: "", downtime: false, start: "", end: "", cost: "", note: "" });
       void loadList(subject); void loadAlerts(); onChange();
@@ -166,7 +168,7 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
                     <td>{kindLabel(r.kind)}{r.title ? `: ${r.title}` : ""}</td><td>{r.reference}</td>
                     <td>{r.expires_at ? fmtDate(r.expires_at) : "—"}</td>
                     <td>{r.downtime && r.start_at && r.end_at ? `${fmtDateTime(r.start_at)} – ${fmtDateTime(r.end_at)}` : "—"}</td>
-                    <td>{r.cost_minor ? money(r.cost_minor, r.currency || "EUR") : ""}</td><td>{r.note}</td>
+                    <td>{r.cost_minor ? money(r.cost_minor, r.currency || biz) : ""}</td><td>{r.note}</td>
                     <td><button className="secondary small" onClick={() => void remove(r)}>Delete</button></td>
                   </tr>
                 ))}</tbody>

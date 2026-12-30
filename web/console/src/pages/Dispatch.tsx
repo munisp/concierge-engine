@@ -8,6 +8,7 @@ import GuestEmails from "../components/GuestEmails";
 import ImageUpload from "../components/ImageUpload";
 import { ServiceAlert } from "../components/Wave5Cards";
 import BookingMoney from "../components/BookingMoney";
+import { businessCurrency, useBusinessCurrency } from "../currency";
 import TripTimes from "../components/TripTimes";
 import FollowFlight from "../components/FollowFlight";
 import ExportCSV from "../components/ExportCSV";
@@ -60,10 +61,13 @@ const LIVERYOS_STATUS: Record<string, string> = {
   settled: "Driven, invoiced and paid",
 };
 
+// A price without its own currency is in the business's currency (never a guessed one).
 function money(minor: number, currency?: string) {
+  const cur = currency || businessCurrency();
+  if (!cur) return (minor / 100).toFixed(2);
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "NGN" }).format(minor / 100);
-  } catch { return `${(minor / 100).toFixed(2)} ${currency ?? ""}`; }
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(minor / 100);
+  } catch { return `${(minor / 100).toFixed(2)} ${cur}`; }
 }
 
 // Open requests (GET /v1/requests/open): priced or waiting for a price, not booked yet.
@@ -344,6 +348,7 @@ async function loadBookings(want: number): Promise<{ rows: DeskBooking[]; total:
 }
 
 export default function Dispatch() {
+  useBusinessCurrency(); // re-render once the business currency is known
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [bookings, setBookings] = useState<DeskBooking[]>([]);
   // The bookings list is paged newest first (GET /v1/bookings, X-Total-Count): the board

@@ -263,6 +263,9 @@ func (h *handlers) updateCatalogService(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.Currency != nil {
 		v, err := domain.CleanCatalogCurrency(*body.Currency)
+		if err == nil {
+			v, err = h.svc.MatchBusinessCurrency(r.Context(), svc.TenantID, v)
+		}
 		if err != nil {
 			httpx.WriteError(w, err)
 			return

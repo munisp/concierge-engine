@@ -1,3 +1,4 @@
+import { currencyChoices, useDefaultCurrency } from "../currency";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api, askChangeReason } from "../api";
@@ -246,7 +247,8 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
   const [vertical, setVertical] = useState("");
   const [kind, setKind] = useState<RateCard["kind"]>("pct_discount");
   const [value, setValue] = useState("");
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState("");
+  useDefaultCurrency(currency, setCurrency);
   const [vehicleClass, setVehicleClass] = useState("");
   const [days, setDays] = useState<string[]>([]);
   const [timeFrom, setTimeFrom] = useState("");
@@ -603,7 +605,8 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
 // settlement statement for reconciliation.
 function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: (m: string) => void }) {
   const [partnerID, setPartnerID] = useState("");
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState("");
+  const biz = useDefaultCurrency(currency, setCurrency);
   const [statement, setStatement] = useState<Statement | null>(null);
   const [batches, setBatches] = useState<Batch[]>([]);
 
@@ -646,7 +649,7 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
           ))}
         </select>
         <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-          <option>EUR</option><option>USD</option><option>GBP</option><option>NGN</option><option>KES</option><option>AED</option>
+          {[...new Set([...currencyChoices(biz), "KES", "AED"])].map((c) => <option key={c}>{c}</option>)}
         </select>
         <button disabled={!partnerID} onClick={() => void act(() =>
           api.post("/v1/settlements/batches", {

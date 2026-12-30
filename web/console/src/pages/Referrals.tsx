@@ -1,3 +1,4 @@
+import { useBusinessCurrency } from "../currency";
 import { useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api } from "../api";
@@ -29,6 +30,7 @@ type Metrics = {
 };
 
 export default function Referrals() {
+  const biz = useBusinessCurrency();
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [receiver, setReceiver] = useState("");
@@ -60,7 +62,7 @@ export default function Referrals() {
         client_contact: clientContact,
         request_summary: summary,
         est_value_minor: Math.round(parseFloat(estValue) * 100),
-        currency: "EUR",
+        currency: biz,
         idempotency_key: `console-${Date.now()}`,
       });
       setClientName("");

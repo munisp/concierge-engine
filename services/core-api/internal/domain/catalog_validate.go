@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -86,4 +87,28 @@ func validateCatalogService(c *model.CatalogService) error {
 		}
 	}
 	return nil
+}
+
+// BusinessCurrency is the business's pricing currency ("" when it has none).
+func (s *Services) BusinessCurrency(ctx context.Context, tenantID string) string {
+	t, err := s.Store.Tenants().Get(ctx, tenantID)
+	if err != nil || t == nil {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(t.PricingRules.Currency))
+}
+
+// MatchBusinessCurrency fills an empty service currency with the business's and refuses any other: quotes are
+// worked out in the business's currency from the service's amounts, so a service priced in another currency
+// would quote, say, 45,000 naira as 45,000 euros.
+func (s *Services) MatchBusinessCurrency(ctx context.Context, tenantID, cur string) (string, error) {
+	cur = strings.ToUpper(strings.TrimSpace(cur))
+	biz := s.BusinessCurrency(ctx, tenantID)
+	if cur == "" {
+		cur = biz
+	}
+	if biz != "" && cur != biz {
+		return "", invalid("this business prices in %s; give the service its prices in %s", biz, biz)
+	}
+	return cur, nil
 }

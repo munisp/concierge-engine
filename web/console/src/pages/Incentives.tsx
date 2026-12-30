@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useDefaultCurrency } from "../currency";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
 
@@ -35,7 +36,9 @@ export default function Incentives() {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
-  const [tgt, setTgt] = useState({ partner: "", target: "", baseline: "", currency: "EUR" });
+  const [tgt, setTgt] = useState({ partner: "", target: "", baseline: "", currency: "" });
+  const setTgtCurrency = useCallback((c: string) => setTgt((t) => ({ ...t, currency: c })), []);
+  useDefaultCurrency(tgt.currency, setTgtCurrency);
   const [newTier, setNewTier] = useState({ label: "", growth: "", credit: "" });
 
   useEffect(() => {

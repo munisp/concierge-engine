@@ -49,7 +49,7 @@ export default function Catalog() {
   const [partners, setPartners] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { api.get<{ id: string; name: string }[]>("/v1/partners").then((l) => setPartners(Array.isArray(l) ? l : [])).catch(() => setPartners([])); }, []);
   const [media, setMedia] = useState<Media[]>([]);
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [create, setCreate] = useState<Draft>(EMPTY);
@@ -61,7 +61,7 @@ export default function Catalog() {
     api.get<CatalogService[]>("/v1/catalog").then(setServices).catch((e) => setErr(String(e)));
     api.get<Media[]>("/v1/media").then(setMedia).catch(() => {});
     api.get<Tenant>("/v1/tenant")
-      .then((t) => setCurrency(t.pricing_rules?.currency || "EUR"))
+      .then((t) => setCurrency(t.pricing_rules?.currency || ""))
       .catch(() => {});
   }, [tenant]);
 

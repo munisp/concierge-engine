@@ -75,8 +75,28 @@ func TestCatalogRefusesBadValues(t *testing.T) {
 	// Updates obey the same rules.
 	env.do("PUT", "/v1/catalog/"+got.ID, env.tenantID, map[string]any{"currency": "XYZ"}, http.StatusUnprocessableEntity, nil)
 	env.do("PUT", "/v1/catalog/"+got.ID, env.tenantID, map[string]any{"name": strings.Repeat("x", 500)}, http.StatusUnprocessableEntity, nil)
-	env.do("PUT", "/v1/catalog/"+got.ID, env.tenantID, map[string]any{"currency": "ngn"}, http.StatusOK, &got)
-	if got.Currency != "NGN" {
+	env.do("PUT", "/v1/catalog/"+got.ID, env.tenantID, map[string]any{"currency": " eur "}, http.StatusOK, &got)
+	if got.Currency != "EUR" {
 		t.Fatalf("update currency not cleaned: %q", got.Currency)
+	}
+	// A service must be priced in the business's own currency: quotes are worked out in it from the service's
+	// amounts, so naira amounts on a euro business would be quoted as euros.
+	env.do("PUT", "/v1/catalog/"+got.ID, env.tenantID, map[string]any{"currency": "ngn"}, http.StatusUnprocessableEntity, nil)
+	other := ok
+	other.Currency = "NGN"
+	env.do("POST", "/v1/catalog", env.tenantID, other, http.StatusUnprocessableEntity, nil)
+	// No currency given: the business's.
+	none := ok
+	none.Currency, none.Name = "", "Airport Transfer (no currency)"
+	var gotNone model.CatalogService
+	env.do("POST", "/v1/catalog", env.tenantID, none, http.StatusCreated, &gotNone)
+	if gotNone.Currency != "EUR" {
+		t.Fatalf("empty currency not filled with the business's: %q", gotNone.Currency)
+	}
+	// Corporate accounts take the business's currency when none is given.
+	var acct model.CorporateAccount
+	env.do("POST", "/v1/corporate/accounts", env.tenantID, map[string]any{"name": "Currency Test Corp"}, http.StatusCreated, &acct)
+	if acct.Currency != "EUR" {
+		t.Fatalf("corporate account currency: %q", acct.Currency)
 	}
 }

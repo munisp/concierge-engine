@@ -59,6 +59,7 @@ func (svc *ClientService) ResolveV2(ctx context.Context, tenantID string, in Res
 		if c, err := svc.s.Store.Clients().FindByPhone(ctx, tenantID, in.Phone); err == nil {
 			if !in.StrictName || SameName(c.FullName, in.Name) {
 				svc.backfillLocale(ctx, c, in)
+				svc.backfillEmail(ctx, c, in)
 				return &ResolveResult{Client: c, Confidence: 0.99, IsNew: false}, nil
 			}
 			shared = c
@@ -228,4 +229,15 @@ func (svc *ClientService) DeletePreferences(ctx context.Context, tenantID, clien
 	}
 	svc.s.Events.Emit(ctx, tenantID, "client", clientID, "dsar.preferences_deleted", nil)
 	return nil
+}
+
+// backfillEmail: staff typed the guest's e-mail for a client found by phone who has none on file; keep it.
+// Public forms (StrictName) never write to an existing record, and an e-mail already on file is not replaced.
+func (svc *ClientService) backfillEmail(ctx context.Context, c *model.Client, in ResolveInput) {
+	e := strings.TrimSpace(in.Email)
+	if in.StrictName || c.Erased() || c.Email != "" || e == "" || !validEmail(e) {
+		return
+	}
+	c.Email = e
+	_ = svc.s.Store.Clients().Upsert(ctx, c)
 }

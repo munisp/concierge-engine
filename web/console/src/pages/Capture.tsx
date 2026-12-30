@@ -33,6 +33,9 @@ export default function Capture() {
   const q0 = new URLSearchParams(window.location.search);
   const [name, setName] = useState(q0.get("name") ?? "");
   const [phone, setPhone] = useState(q0.get("phone") ?? "");
+  // The guest's own e-mail: booking confirmations, chauffeur details and changes go here (and to any billing e-mail).
+  const [guestEmail, setGuestEmail] = useState(q0.get("email") ?? "");
+  const guestEmailBad = guestEmail.trim() !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail.trim());
   const [pickup, setPickup] = useState(q0.get("pickup") ?? "");
   const [dropoff, setDropoff] = useState(q0.get("dropoff") ?? "");
   // An ISO time with a zone or offset is shown in the business's zone; a bare "YYYY-MM-DDTHH:mm" is
@@ -93,7 +96,7 @@ export default function Capture() {
 
   // Phase 79: pickup must be in the future (15 min grace for clock skew).
   const pickupPast = pickupAt !== "" && zonedInputToMs(pickupAt) < Date.now() - 15 * 60 * 1000;
-  const canSubmit = !busy && !!name && !!phone && !!pickup && !!dropoff && !!pickupAt && !pickupPast;
+  const canSubmit = !busy && !!name && !!phone && !!pickup && !!dropoff && !!pickupAt && !pickupPast && !guestEmailBad;
 
   async function submit() {
     setBusy(true);
@@ -102,7 +105,7 @@ export default function Capture() {
       // Phase 16: registration context — browser locale/timezone localize
       // the Stripe checkout page and outreach scheduling for EU/US clients.
       const resolved = await api.post<{ client: { id: string } }>("/v1/clients/resolve", {
-        phone, name,
+        phone, name, email: guestEmail.trim(),
         locale: navigator.language,
         timezone: businessZone(),
       });
@@ -122,7 +125,10 @@ export default function Capture() {
           vertical: selectedService?.vertical ?? "CHAUFFEUR_POINT_TO_POINT",
           // The clicked catalog service rides as an attribute (the item
           // schema is strict) — pricing/quote copy can trace it.
-          ...(selectedService ? { attributes: { catalog_service_id: selectedService.id } } : {}),
+          ...(selectedService || guestEmail.trim() ? { attributes: {
+            ...(selectedService ? { catalog_service_id: selectedService.id } : {}),
+            ...(guestEmail.trim() ? { guest_email: guestEmail.trim() } : {}),
+          } } : {}),
           pickup_address: pickup,
           dropoff_address: dropoff,
           pickup_at: Math.floor(zonedInputToMs(pickupAt) / 1000),
@@ -236,6 +242,8 @@ export default function Capture() {
         <div className="row">
           <div><label>Name</label><input value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><label>Phone (WhatsApp)</label><input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+          <div><label>Guest e-mail</label><input type="email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} placeholder="for the booking e-mails" aria-invalid={guestEmailBad} />
+            {guestEmailBad && <p className="error" style={{ margin: "4px 0 0" }}>This does not look like an e-mail address.</p>}</div>
         </div>
         <div className="row">
           <div><label>Pickup</label><input value={pickup} onChange={(e) => setPickup(e.target.value)} /></div>

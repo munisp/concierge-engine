@@ -380,6 +380,7 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 	if len(r.Items) > 0 {
 		v.Item = r.Items[0]
 		v.Pickup = time.Unix(v.Item.PickupAt, 0).In(zone)
+		add(v.Item.Attributes["guest_email"]) // the guest e-mail typed on a staff booking
 		add(v.Item.BillingEmail)
 		if id := v.Item.Attributes["catalog_service_id"]; id != "" {
 			if cs, err := svc.s.Store.Catalog().Get(ctx, tenantID, id); err == nil {

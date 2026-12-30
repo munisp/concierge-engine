@@ -104,9 +104,10 @@ func (svc *InsightsService) Overview(ctx context.Context, tenantID string, days 
 	if err != nil {
 		return nil, err
 	}
-	quotes := map[string]*model.Quote{}
-	requests := map[string]*model.ServiceRequest{}
-	byService := map[string]*ServiceKPI{}
+	// Two batch reads instead of one quote and one request lookup per booking (17k bookings took ~58 s).
+	inWindow := []model.Booking{}
+	reqIDs := []string{}
+	seenReq := map[string]bool{}
 	for _, b := range bookings {
 		if b.CreatedAt.Before(from) {
 			continue
@@ -115,14 +116,38 @@ func (svc *InsightsService) Overview(ctx context.Context, tenantID string, days 
 		if b.State != "CONFIRMED" && b.State != "COMPLETED" {
 			continue
 		}
+		inWindow = append(inWindow, b)
+		if b.RequestID != "" && !seenReq[b.RequestID] {
+			seenReq[b.RequestID] = true
+			reqIDs = append(reqIDs, b.RequestID)
+		}
+	}
+	quotes := map[string]*model.Quote{}
+	requests := map[string]*model.ServiceRequest{}
+	const chunk = 2000
+	for i := 0; i < len(reqIDs); i += chunk {
+		part := reqIDs[i:min(i+chunk, len(reqIDs))]
+		qs, err := svc.s.Store.Quotes().ForRequests(ctx, tenantID, part)
+		if err != nil {
+			return nil, err
+		}
+		for j := range qs {
+			quotes[qs[j].ID] = &qs[j]
+		}
+		rs, err := svc.s.Store.Requests().ByIDs(ctx, tenantID, part)
+		if err != nil {
+			return nil, err
+		}
+		for j := range rs {
+			requests[rs[j].ID] = &rs[j]
+		}
+	}
+	byService := map[string]*ServiceKPI{}
+	for _, b := range inWindow {
 		o.Totals.BookingsConfirmed++
 		q, ok := quotes[b.QuoteID]
 		if !ok {
-			q, err = svc.s.Store.Quotes().Get(ctx, tenantID, b.QuoteID)
-			if err != nil {
-				continue // missing quote rows don't break the dashboard
-			}
-			quotes[b.QuoteID] = q
+			continue // missing quote rows don't break the dashboard
 		}
 		o.Totals.GMVMinor += q.TotalMinor
 		if o.Totals.Currency == "" {
@@ -132,11 +157,7 @@ func (svc *InsightsService) Overview(ctx context.Context, tenantID string, days 
 		// matched against the catalog for a display name.
 		r, ok := requests[b.RequestID]
 		if !ok {
-			r, err = svc.s.Store.Requests().Get(ctx, tenantID, b.RequestID)
-			if err != nil {
-				continue
-			}
-			requests[b.RequestID] = r
+			continue
 		}
 		if len(r.Items) > 0 {
 			key := r.Items[0].Vertical

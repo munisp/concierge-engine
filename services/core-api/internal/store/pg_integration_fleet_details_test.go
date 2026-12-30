@@ -8,6 +8,7 @@ package store
 import (
 	"context"
 	"testing"
+	"time"
 
 	"concierge-engine/services/core-api/internal/model"
 )
@@ -50,5 +51,11 @@ func TestPGFleetDetails(t *testing.T) {
 	}
 	if cr, _ := s.Dispatch().ListCrew(ctx, tenant); cr[0].Email != "" || len(cr[0].VehicleIDs) != 0 {
 		t.Fatalf("cleared: %+v", cr[0])
+	}
+	// DSP-02: the job e-mail is recorded like the guest e-mails.
+	n := &model.BookingNotice{TenantID: tenant, BookingID: newTestUUID(), Key: "job:" + newTestUUID(), Kind: model.NoticeJob, Lang: "en",
+		Recipients: []string{"rui@ddp.example"}, Status: "sent", Subject: "New job", SentAt: time.Now().UTC()}
+	if err := s.Notices().Record(ctx, n); err != nil {
+		t.Fatalf("job notice not recorded: %v", err)
 	}
 }

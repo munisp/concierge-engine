@@ -167,7 +167,21 @@ export default function Track() {
         <div className="card"><h2>This tracking link has expired</h2>
           <p className="muted">The trip is over, so its details are no longer shown here. Contact the business if you need anything about it.</p></div>
       )}
-      {view && !view.expired && (
+      {view && !view.expired && !view.assignment_id && (
+        <div className="card">
+          <h2>{cancelled ? "Your booking was cancelled" : "Your booking is confirmed"}</h2>
+          <p>
+            <strong>Pickup:</strong> {view.pickup_address || "—"}
+            {view.pickup_at > 0 && <> at {fmtDateTime(view.pickup_at)}</>}
+          </p>
+          {view.dropoff_address && <p><strong>Drop-off:</strong> {view.dropoff_address}</p>}
+          {view.vehicle_class && <p><strong>Vehicle:</strong> {view.vehicle_class}</p>}
+          {!cancelled && (
+            <p className="muted">Your chauffeur's name, car and a live map appear here once your chauffeur is assigned.</p>
+          )}
+        </div>
+      )}
+      {view && !view.expired && view.assignment_id && (
         <>
           <div className="card">
             <h2>{cancelled ? STEP_LABELS[view.status] : (STEP_LABELS[view.status] ?? view.status)}</h2>

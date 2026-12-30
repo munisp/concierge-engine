@@ -1680,5 +1680,8 @@
   "Bookings and requests": "Reservas e pedidos",
   "Cases and messages": "Casos e mensagens",
   "E-mails to follow up": "E-mails a acompanhar",
-  "Guest e-mails from the last 7 days that did not reach anyone are listed here.": "Aqui aparecem os e-mails aos clientes dos últimos 7 dias que não chegaram a ninguém."
+  "Guest e-mails from the last 7 days that did not reach anyone are listed here.": "Aqui aparecem os e-mails aos clientes dos últimos 7 dias que não chegaram a ninguém.",
+  "Your booking is confirmed": "A sua reserva está confirmada",
+  "Your booking was cancelled": "A sua reserva foi cancelada",
+  "Your chauffeur's name, car and a live map appear here once your chauffeur is assigned.": "O nome do seu motorista, a viatura e um mapa em direto aparecem aqui assim que o motorista for atribuído."
 }

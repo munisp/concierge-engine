@@ -84,7 +84,7 @@ func (h *handlers) trackChauffeurLink(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	_, assignmentID, err := h.svc.Trips.ParseClientToken(r.PathValue("token"))
+	_, assignmentID, err := h.svc.Trips.ClientAssignment(r.Context(), r.PathValue("token"))
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

@@ -218,7 +218,7 @@ func (h *handlers) reviewSummary(w http.ResponseWriter, r *http.Request) {
 // assignment; the client anchor is resolved assignment → booking →
 // request, so a forged rating cannot attach to someone else's trip.
 func (h *handlers) submitTrackReview(w http.ResponseWriter, r *http.Request) {
-	tenantID, assignmentID, err := h.svc.Trips.ParseClientToken(r.PathValue("token"))
+	tenantID, assignmentID, err := h.svc.Trips.ClientAssignment(r.Context(), r.PathValue("token"))
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

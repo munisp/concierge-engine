@@ -404,6 +404,11 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 		lang = pickLang(locale, st.DefaultLang)
 	}
 	v.Lang = lang
+	// The confirmation and chauffeur e-mails carry the booking's own tracking link: the booking before dispatch,
+	// then its trip live (it follows a change of chauffeur).
+	if kind == model.NoticeConfirmation || kind == model.NoticeChauffeur {
+		v.TrackURL = svc.s.ConsoleBase() + "/track?token=" + svc.s.Trips.BookingTrackTokenFor(tenantID, b.ID)
+	}
 	if a := svc.latestAssignment(ctx, tenantID, b.ID); a != nil {
 		if kind == model.NoticeOnTheWay || kind == model.NoticeArrived {
 			v.TrackURL = svc.s.ConsoleBase() + "/track?token=" + svc.s.Trips.ClientTokenFor(tenantID, a.ID)
@@ -496,6 +501,9 @@ var noticeWords = map[string]map[string]string{
 		"intro_arrived":    "Your chauffeur has arrived at the pick-up point and is waiting for you.",
 		"intro_changed":    "Booking %s has been updated. Please check the new details below and tell us straight away if anything is not right.",
 		"track":            "Follow your chauffeur live: %s",
+		"track_booking":    "Follow your booking here; your chauffeur and the car appear on the same page once assigned: %s",
+		"btn_track":        "Track your booking",
+		"btn_job":          "Open your job page",
 		"subj_job":         "New job %s — %s", "head_job": "New job",
 		"Account": "Account number", "Airport": "Airport", "Airline": "Airline", "dear": "Dear %s,", "Chauffeur photo": "Chauffeur photo",
 		"attached":        "Your reservation is attached as a PDF, with a calendar entry for the pick-up.",
@@ -526,6 +534,9 @@ var noticeWords = map[string]map[string]string{
 		"intro_arrived":    "O seu motorista chegou ao local de recolha e está à sua espera.",
 		"intro_changed":    "A reserva %s foi atualizada. Por favor verifique os novos dados abaixo e avise-nos de imediato se algo não estiver correto.",
 		"track":            "Acompanhe o seu motorista em tempo real: %s",
+		"track_booking":    "Acompanhe a sua reserva aqui; o seu motorista e a viatura aparecem na mesma página assim que forem atribuídos: %s",
+		"btn_track":        "Acompanhar a reserva",
+		"btn_job":          "Abrir a página do serviço",
 		"subj_job":         "Novo serviço %s — %s", "head_job": "Novo serviço",
 		"Account": "N.º de conta", "Airport": "Aeroporto", "Airline": "Companhia aérea", "dear": "Caro(a) %s,", "Chauffeur photo": "Fotografia do motorista",
 		"attached":        "Segue em anexo a sua reserva em PDF, com uma entrada de calendário para a recolha.",
@@ -622,8 +633,14 @@ func (v *noticeView) render() (subject, text, htm string) {
 		if v.Chauffeur == "" {
 			intro = append(intro, fmt.Sprintf(w["no_chauffeur_yet"], v.HoursBefore))
 		}
+		if v.TrackURL != "" {
+			intro = append(intro, fmt.Sprintf(w["track_booking"], v.TrackURL))
+		}
 	case model.NoticeChauffeur:
 		intro = append(intro, w["intro_chauffeur"])
+		if v.TrackURL != "" {
+			intro = append(intro, fmt.Sprintf(w["track"], v.TrackURL))
+		}
 	case model.NoticeOnTheWay, model.NoticeArrived:
 		intro = append(intro, w["intro_"+v.Kind])
 		if v.TrackURL != "" {
@@ -687,7 +704,22 @@ func (v *noticeView) render() (subject, text, htm string) {
 		logo, e(v.Business), e(w["head_"+v.Kind]), e(v.Ref))
 	hb.WriteString(`<tr><td style="padding:20px 24px;font-size:15px;line-height:1.5">`)
 	for _, p := range intro {
-		fmt.Fprintf(&hb, `<p style="margin:0 0 10px">%s</p>`, e(p))
+		// Our own links (tracking page, chauffeur's job page) show as a button, not a long address.
+		url, label := "", ""
+		switch {
+		case v.TrackURL != "" && strings.Contains(p, v.TrackURL):
+			url, label = v.TrackURL, w["btn_track"]
+		case v.JobURL != "" && strings.Contains(p, v.JobURL):
+			url, label = v.JobURL, w["btn_job"]
+		}
+		if url == "" {
+			fmt.Fprintf(&hb, `<p style="margin:0 0 10px">%s</p>`, e(p))
+			continue
+		}
+		if before := strings.TrimSuffix(strings.TrimSpace(strings.Replace(p, url, "", 1)), ":"); before != "" {
+			fmt.Fprintf(&hb, `<p style="margin:0 0 10px">%s</p>`, e(before))
+		}
+		fmt.Fprintf(&hb, `<p style="margin:0 0 14px"><a href="%s" style="display:inline-block;background:#1d1d1f;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:bold">%s</a></p>`, e(url), e(label))
 	}
 	hb.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px;font-size:14px">`)
 	for _, r := range rows {

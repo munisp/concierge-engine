@@ -700,6 +700,8 @@ type FleetResource struct {
 	// DDPortugal FLT-01: seats for passengers (0 = not set) and features such as "child seat" or "wifi".
 	Capacity int      `json:"capacity,omitempty"`
 	Features []string `json:"features,omitempty"`
+	// CreatedAt: when the car was added (newest first on the Fleet page).
+	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
 type CrewMember struct {
@@ -724,6 +726,8 @@ type CrewMember struct {
 	// Vetted: a staff member has checked this chauffeur (2026-12-15). Unvetted crew cannot be assigned or
 	// matched. Set only through PUT /v1/dispatch/crew/{id}/vetting, never on create.
 	Vetted bool `json:"vetted"`
+	// CreatedAt: when the chauffeur was added (newest first on the Fleet page).
+	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
 type Assignment struct {

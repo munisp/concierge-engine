@@ -807,7 +807,7 @@ func (s pgDispatch) ListFleet(ctx context.Context, tenantID string) ([]model.Fle
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, tenant_id, kind, label, coalesce(partner_id::text,''), quality_score, active, plate, capacity, features FROM fleet_resources ORDER BY label`)
+		`SELECT id, tenant_id, kind, label, coalesce(partner_id::text,''), quality_score, active, plate, capacity, features, created_at FROM fleet_resources ORDER BY label`)
 	if err != nil {
 		return nil, err
 	}
@@ -816,7 +816,7 @@ func (s pgDispatch) ListFleet(ctx context.Context, tenantID string) ([]model.Fle
 	for rows.Next() {
 		var f model.FleetResource
 		var feats []byte
-		if err := rows.Scan(&f.ID, &f.TenantID, &f.Kind, &f.Label, &f.PartnerID, &f.QualityScore, &f.Active, &f.Plate, &f.Capacity, &feats); err != nil {
+		if err := rows.Scan(&f.ID, &f.TenantID, &f.Kind, &f.Label, &f.PartnerID, &f.QualityScore, &f.Active, &f.Plate, &f.Capacity, &feats, &f.CreatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(feats, &f.Features)
@@ -854,7 +854,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted, phone, email, vehicle_ids, photo_url FROM crew_members ORDER BY full_name`)
+		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted, phone, email, vehicle_ids, photo_url, created_at FROM crew_members ORDER BY full_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -863,7 +863,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	for rows.Next() {
 		var c model.CrewMember
 		var certs, langs, styles, vids []byte
-		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted, &c.Phone, &c.Email, &vids, &c.PhotoURL); err != nil {
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted, &c.Phone, &c.Email, &vids, &c.PhotoURL, &c.CreatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(vids, &c.VehicleIDs)

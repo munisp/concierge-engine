@@ -578,6 +578,9 @@ func (s *memDispatch) AddFleetResource(_ context.Context, f *model.FleetResource
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
 	cp := *f
+	if cp.CreatedAt.IsZero() {
+		cp.CreatedAt = time.Now()
+	}
 	s.m.fleet[f.TenantID+"/"+f.ID] = &cp
 	return nil
 }
@@ -599,6 +602,9 @@ func (s *memDispatch) AddCrewMember(_ context.Context, c *model.CrewMember) erro
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
 	cp := *c
+	if cp.CreatedAt.IsZero() {
+		cp.CreatedAt = time.Now()
+	}
 	s.m.crew[c.TenantID+"/"+c.ID] = &cp
 	return nil
 }

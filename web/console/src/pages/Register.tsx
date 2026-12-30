@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import BusinessForm from "../components/BusinessForm";
+import BusinessForm, { BUSINESS_FIELDS } from "../components/BusinessForm";
 import { emptyForm, readAnswer, toBody, type RegForm } from "../registerShared";
 
 // Register your business (public, no sign-in). Step 1 the form; step 2 the e-mail link (/register/confirm);
@@ -53,10 +53,11 @@ function RegisterForm() {
           It takes about two minutes; our team checks each business before it goes live.</p>
       </div>
       <Steps at={0} />
-      <form className="card reg-card" onSubmit={(e) => void submit(e)} noValidate={false}>
-        <BusinessForm f={f} set={set} field={err.field} />
-        {err.message && <p className="error" role="alert">{err.message}</p>}
-        <div className="reg-actions">
+      <form className="card reg-card form" onSubmit={(e) => void submit(e)} noValidate={false}>
+        <p className="muted"><span className="req" aria-hidden="true">*</span> Required</p>
+        <BusinessForm f={f} set={set} field={err.field} message={err.message} />
+        {err.message && !BUSINESS_FIELDS.includes(err.field ?? "") && <p className="error" role="alert">{err.message}</p>}
+        <div className="form-actions reg-actions">
           <button type="submit" disabled={busy}>{busy ? "Sending…" : "Register"}</button>
           <span className="muted">Already registered? <a href="/">Sign in</a></span>
         </div>

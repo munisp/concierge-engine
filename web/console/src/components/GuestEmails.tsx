@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, apiFetch } from "../api";
 import { fmtDateTime } from "../time";
 import PagedTable from "./PagedTable";
+import { newestFirst } from "../lists";
 
 // DDPortugal guest e-mails for one booking: what was sent, a preview in English or Portuguese, and send again.
 type Notice = { key: string; kind: string; lang: string; recipients: string[]; status: string; subject: string; sent_at: string; delivery?: string; follow_up?: string; channel?: string };
@@ -45,7 +46,7 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
       {rows.length === 0 ? <p className="muted">None sent yet.</p> : (
         <PagedTable>
           <thead><tr><th>When</th><th>By</th><th>Message</th><th>To</th><th>Result</th><th>Delivery</th></tr></thead>
-          <tbody>{rows.map((n) => (
+          <tbody>{newestFirst(rows, "sent_at").map((n) => (
             <tr key={n.key}>
               <td>{fmtDateTime(n.sent_at)}</td>
               <td>{CHANNEL[n.channel ?? "email"] ?? n.channel}</td>

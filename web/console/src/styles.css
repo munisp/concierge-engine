@@ -327,3 +327,10 @@ h1 + .muted { margin-top: -8px; margin-bottom: 16px; }
 .tabs .tab:hover { background: var(--sunk); color: var(--ink); border-color: transparent; border-bottom-color: var(--line-strong); }
 .tabs .tab.on { color: var(--ink); border-bottom-color: var(--accent); }
 .tabs .tab:focus-visible { outline-offset: -2px; }
+
+/* Phones: the top bar wraps instead of pushing the page sideways (business, person, language, sign out). */
+@media (max-width: 560px) {
+  .topbar { flex-wrap: wrap; padding: 8px 12px; }
+  .session { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
+  .session select { width: auto; max-width: 9.5rem; }
+}

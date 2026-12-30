@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
 import PagedTable from "./PagedTable";
+import { newestFirst } from "../lists";
 
 // DDPortugal Release 2: costs (fuel, tolls, a supplier...) and extras (waiting time, extra km...) on one booking,
 // with its contribution when the signed-in user is the owner.
@@ -40,6 +41,8 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
   const kinds = side === "cost" ? (st?.cost_categories ?? []).map((c) => ({ key: c.key, label: c.label })) : (st?.extra_rates ?? []);
   const rate = side === "extra" ? st?.extra_rates.find((r) => r.key === cat) : undefined;
   const byQty = !!rate && !rate.at_cost && rate.unit_minor > 0;
+  const amountBad = !byQty && amount.trim() !== "" && !Number.isFinite(Number(amount.replace(",", ".")));
+  const canAdd = !!cat && (byQty ? !!qty : !!amount && !amountBad);
   const label = (e: Entry) => (e.side === "cost" ? st?.cost_categories.find((c) => c.key === e.category)?.label
     : st?.extra_rates.find((r) => r.key === e.category)?.label) ?? e.category;
 
@@ -72,7 +75,7 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
       {rows.length === 0 ? <p className="muted">Nothing recorded yet.</p> : (
         <PagedTable>
           <thead><tr><th>Type</th><th>What</th><th>Amount</th><th>Note</th><th /></tr></thead>
-          <tbody>{rows.map((e) => (
+          <tbody>{newestFirst(rows).map((e) => (
             <tr key={e.id}>
               <td>{e.side === "cost" ? "Cost" : "Extra charged"}</td>
               <td>{label(e)}{e.quantity ? ` (${e.quantity} ${UNIT[st?.extra_rates.find((r) => r.key === e.category)?.unit ?? "each"] ?? ""})` : ""}</td>
@@ -83,37 +86,48 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
           ))}</tbody>
         </PagedTable>
       )}
-      <div className="row" style={{ gap: 6, alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
-        <label>Type
-          <select value={side} onChange={(e) => { setSide(e.target.value as "cost" | "extra"); setCat(""); }}>
-            <option value="cost">Cost (we paid)</option>
-            <option value="extra">Extra (charge the client)</option>
-          </select>
-        </label>
-        <label>What
-          <select value={cat} onChange={(e) => setCat(e.target.value)}>
-            <option value="">Choose…</option>
-            {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
-          </select>
-        </label>
-        {byQty ? (
-          <label>How many {UNIT[rate!.unit]}
-            <input type="number" min={0} value={qty} onChange={(e) => setQty(e.target.value)} style={{ width: 90 }} />
-          </label>
-        ) : (
-          <label>Amount
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" style={{ width: 90 }} />
-          </label>
-        )}
-        <label>Note<input value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" /></label>
-        <button className="small" disabled={!cat || (byQty ? !qty : !amount)} onClick={() => void add()}>Add</button>
-      </div>
-      {byQty && rate && (
-        <p className="muted">{money(rate.unit_minor, profit?.currency ?? rows[0]?.currency ?? biz)} per {rate.unit}
-          {rate.free_units ? `, the first ${rate.free_units} free` : ""}. Added to the partner's open statement when the booking is billed there.</p>
-      )}
+      <form className="form" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); if (canAdd) void add(); }} noValidate>
+        <fieldset className="form-section">
+          <legend>Add a cost or extra</legend>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor={`bm-${bookingID}-side`}>Type</label>
+              <select id={`bm-${bookingID}-side`} value={side} onChange={(e) => { setSide(e.target.value as "cost" | "extra"); setCat(""); }}>
+                <option value="cost">Cost (we paid)</option>
+                <option value="extra">Extra (charge the client)</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`bm-${bookingID}-cat`}>What <span className="req">*</span></label>
+              <select id={`bm-${bookingID}-cat`} required value={cat} onChange={(e) => setCat(e.target.value)}>
+                <option value="">Choose…</option>
+                {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+              </select>
+            </div>
+            {byQty ? (
+              <div className="field">
+                <label htmlFor={`bm-${bookingID}-qty`}>How many {UNIT[rate!.unit]} <span className="req">*</span></label>
+                <input id={`bm-${bookingID}-qty`} type="number" min={0} required value={qty} onChange={(e) => setQty(e.target.value)} />
+                {rate && <small className="hint">{money(rate.unit_minor, profit?.currency ?? rows[0]?.currency ?? biz)} per {rate.unit}
+                  {rate.free_units ? `, the first ${rate.free_units} free` : ""}. Added to the partner's open statement when the booking is billed there.</small>}
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor={`bm-${bookingID}-amount`}>Amount <span className="req">*</span></label>
+                <input id={`bm-${bookingID}-amount`} inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" aria-invalid={amountBad} />
+                {amountBad && <small className="field-error">Enter an amount, e.g. 12.50.</small>}
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor={`bm-${bookingID}-note`}>Note</label>
+              <input id={`bm-${bookingID}-note`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" />
+            </div>
+          </div>
+        </fieldset>
+        <div className="form-actions"><button type="submit" className="small" disabled={!canAdd}>Add</button></div>
+      </form>
       {profit && (
-        <PagedTable style={{ marginTop: 8 }}>
+        <PagedTable style={{ marginTop: 8 }} pageSize={100}>
           <tbody>
             <tr><td>Fare (without VAT)</td><td>{money(profit.fare_minor, profit.currency)}</td></tr>
             <tr><td>Extras (without VAT)</td><td>{money(profit.extras_minor, profit.currency)}</td></tr>

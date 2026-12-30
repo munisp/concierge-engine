@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import PagedTable from "../components/PagedTable";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 
 // Corporate accounts (Phase 2): EA bookers on consolidated monthly invoices.
 
@@ -33,6 +35,7 @@ export default function Corporate() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
+  const emailBad = email.trim() !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
   const load = useCallback(async () => {
     try {
@@ -85,13 +88,23 @@ export default function Corporate() {
       {error && <p className="error">{error}</p>}
       <div className="card">
         <h3>New account</h3>
-        <div className="row" style={{ gap: 8 }}>
-          <input placeholder="Company" value={name} onChange={(e) => setName(e.target.value)} />
-          <input placeholder="Billing email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button onClick={() => void create()} disabled={!name}>Create</button>
-        </div>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); if (name && !emailBad) void create(); }} noValidate>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="corp-name">Company <span className="req">*</span></label>
+              <input id="corp-name" required placeholder="Company" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="corp-email">Billing e-mail</label>
+              <input id="corp-email" type="email" placeholder="Billing email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={emailBad} />
+              {emailBad ? <small className="field-error">This does not look like an e-mail address.</small>
+                : <small className="hint">Monthly invoices are sent here.</small>}
+            </div>
+          </div>
+          <div className="form-actions"><button type="submit" disabled={!name || emailBad}>Create</button></div>
+        </form>
       </div>
-      {accounts.map((a) => (
+      <PagedList items={newestFirst(accounts)} render={(a) => (
         <div className="card" key={a.id}>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h3>{a.name}</h3>
@@ -106,7 +119,7 @@ export default function Corporate() {
               <tr><th>Period</th><th>Total</th><th>State</th><th /></tr>
             </thead>
             <tbody>
-              {(invoices[a.id] ?? []).map((inv) => (
+              {newestFirst(invoices[a.id], "period_start").map((inv) => (
                 <tr key={inv.id}>
                   <td>{inv.period_start.slice(0, 10)} → {inv.period_end.slice(0, 10)}</td>
                   <td>{fmtMinor(inv.total_minor, inv.currency)}</td>
@@ -121,7 +134,7 @@ export default function Corporate() {
             </tbody>
           </PagedTable>
         </div>
-      ))}
+      )} />
     </section>
   );
 }

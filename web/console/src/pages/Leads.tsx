@@ -3,6 +3,8 @@ import { api } from "../api";
 import { fmtDate } from "../time";
 import ExportCSV from "../components/ExportCSV";
 import PagedTable from "../components/PagedTable";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 
 // Phase 36: lead engine — pipeline board, capture form and conversion
 // actions for person / corporate / partner / event leads.
@@ -122,6 +124,9 @@ export default function Leads() {
   const [venue, setVenue] = useState("");
   const [verticals, setVerticals] = useState("");
   const [consent, setConsent] = useState(false);
+
+  const emailBad = email.trim() !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const canCapture = !!name && (!!phone || !!email) && !emailBad;
 
   // bulk import (Phase 37)
   const [importText, setImportText] = useState("");
@@ -251,32 +256,62 @@ export default function Leads() {
 
       <div className="card">
         <h3>Capture lead</h3>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
-            {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          {(kind === "corporate" || kind === "partner") && (
-            <input placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
-          )}
+        <form className="form" onSubmit={(e) => { e.preventDefault(); if (canCapture) void capture(); }} noValidate>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="lead-kind">Kind</label>
+              <select id="lead-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+                {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="lead-name">Name <span className="req">*</span></label>
+              <input id="lead-name" required placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="lead-phone">Phone</label>
+              <input id="lead-phone" type="tel" placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <small className="hint">A phone number or an e-mail is needed.</small>
+            </div>
+            <div className="field">
+              <label htmlFor="lead-email">E-mail</label>
+              <input id="lead-email" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={emailBad} />
+              {emailBad && <small className="field-error">This does not look like an e-mail address.</small>}
+            </div>
+            {(kind === "corporate" || kind === "partner") && (
+              <div className="field span-2">
+                <label htmlFor="lead-company">Company</label>
+                <input id="lead-company" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
+              </div>
+            )}
+          </div>
           {kind === "event" && (
-            <>
-              <input placeholder="Event type" value={eventType} onChange={(e) => setEventType(e.target.value)} />
-              <input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
-              <input placeholder="Headcount" value={headcount} onChange={(e) => setHeadcount(e.target.value)} style={{ width: 90 }} />
-              <input placeholder="Venue" value={venue} onChange={(e) => setVenue(e.target.value)} />
-            </>
+            <fieldset className="form-section">
+              <legend>Event</legend>
+              <div className="form-grid">
+                <div className="field"><label htmlFor="lead-etype">Event type</label><input id="lead-etype" placeholder="Event type" value={eventType} onChange={(e) => setEventType(e.target.value)} /></div>
+                <div className="field"><label htmlFor="lead-edate">Event date</label><input id="lead-edate" type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} /></div>
+                <div className="field"><label htmlFor="lead-head">Headcount</label><input id="lead-head" type="number" min={1} placeholder="Headcount" value={headcount} onChange={(e) => setHeadcount(e.target.value)} /></div>
+                <div className="field"><label htmlFor="lead-venue">Venue</label><input id="lead-venue" placeholder="Venue" value={venue} onChange={(e) => setVenue(e.target.value)} /></div>
+              </div>
+            </fieldset>
           )}
           {kind === "partner" && (
-            <input placeholder="Verticals (comma-separated)" value={verticals} onChange={(e) => setVerticals(e.target.value)} />
+            <div className="field span-2">
+              <label htmlFor="lead-verticals">Verticals</label>
+              <input id="lead-verticals" placeholder="Verticals (comma-separated)" value={verticals} onChange={(e) => setVerticals(e.target.value)} />
+              <small className="hint">Separate with commas, e.g. chauffeur, yacht.</small>
+            </div>
           )}
-          <label>
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> marketing consent
-          </label>
-          <button onClick={() => void capture()} disabled={!name || (!phone && !email)}>Capture</button>
-        </div>
+          <div className="field span-2">
+            <label>
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> marketing consent
+            </label>
+          </div>
+          <div className="form-actions">
+            <button type="submit" disabled={!canCapture}>Capture</button>
+          </div>
+        </form>
       </div>
 
       <div className="card">
@@ -290,17 +325,23 @@ export default function Leads() {
           anything else (the default for imports) is <code>b2b_legitimate_interest</code> — worked
           by human outreach until the prospect opts in on a reply.
         </p>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); if (!importing && importText.trim()) void runImport(); }}>
+        <div className="field span-2">
+        <label htmlFor="lead-import">Rows to import</label>
         <textarea
+          id="lead-import"
           rows={5}
           value={importText}
           onChange={(e) => setImportText(e.target.value)}
           placeholder={"kind,name,phone,email,company,channel,consent_marketing\nperson,Ada Lovelace,+351961234567,,,google,true\ncorporate,James Whitfield,+447700900123,james@apex.example,Apex Racing Hospitality,paid_social,true"}
         />
-        <div style={{ marginTop: 8 }}>
-          <button onClick={() => void runImport()} disabled={importing || !importText.trim()}>
+        </div>
+        <div className="form-actions">
+          <button type="submit" disabled={importing || !importText.trim()}>
             {importing ? "Importing…" : "Import leads"}
           </button>
         </div>
+        </form>
         {importReceipt && (
           <p className="notice" style={{ marginTop: 8 }}>
             Imported {importReceipt.created} new · {importReceipt.deduped} merged/duplicate · {importReceipt.rejected} rejected
@@ -324,11 +365,11 @@ export default function Leads() {
       </div>
 
       <div className="row" style={{ gap: 8, alignItems: "center" }}>
-        <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
+        <select aria-label="Kind" value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
           <option value="">all kinds</option>
           {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="">all statuses</option>
           {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
@@ -342,11 +383,11 @@ export default function Leads() {
       {view === "board" ? (
         <div className="kanban">
           {STATUSES.map((status) => {
-            const col = leads.filter((l) => l.status === status);
+            const col = newestFirst(leads).filter((l) => l.status === status);
             return (
               <div className="kanban-col" key={status}>
                 <div className="kanban-head">{status} <span className="muted">{col.length}</span></div>
-                {col.map((l) => (
+                <PagedList items={col} render={(l) => (
                   <div className="lead-card" key={l.id}>
                     <div className="lead-card-top">
                       <strong>{l.name}</strong>
@@ -370,7 +411,7 @@ export default function Leads() {
                     )}
                     <div className="lead-actions">{leadActions(l)}</div>
                   </div>
-                ))}
+                )} />
                 {col.length === 0 && <div className="muted" style={{ padding: 4 }}>—</div>}
               </div>
             );
@@ -384,7 +425,7 @@ export default function Leads() {
             </tr>
           </thead>
           <tbody>
-            {leads.map((l) => (
+            {newestFirst(leads).map((l) => (
               <tr key={l.id}>
                 <td>
                   {l.name}

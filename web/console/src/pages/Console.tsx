@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, getTenantId } from "../api";
 import type { HandoffItem, Message } from "../types";
 import { fmtDateTime, fmtTime } from "../time";
+import PagedList from "../components/PagedList";
 
 // Concierge console v0 (AI spec 5): thread view + handoff brief +
 // approve / edit / reject. The human replies as the tenant from the same
@@ -102,14 +103,14 @@ export default function Console() {
       <div className="desk-grid">
         <aside className="desk-queue" aria-label="Waiting for a person">
           {queue.length === 0 && <div className="card empty-state"><h2>All clear</h2><p className="muted">No conversation needs a person right now. New ones appear here by themselves.</p></div>}
-          {queue.map((h) => (
+          <PagedList items={queue} render={(h) => (
             <button key={h.id} className={"desk-item" + (selected?.id === h.id ? " on" : "")} onClick={() => void open(h)}>
               <span className="desk-item-top"><span className="badge">{TRIGGER[h.trigger] ?? h.trigger.toLowerCase()}</span>
                 <small>{fmtDateTime(h.created_at)}</small></span>
               <span className="desk-item-why">{plainReason(h.reason)}</span>
               {h.brief.recent_messages[0] && <span className="desk-item-last">“{h.brief.recent_messages[h.brief.recent_messages.length - 1].replace(/^[A-Z_]+:\s*/, "")}”</span>}
             </button>
-          ))}
+          )} />
         </aside>
         <section className="desk-detail">
           {selected ? (
@@ -131,13 +132,17 @@ export default function Console() {
                   </div>
                 ))}
               </div>
-              <label className="desk-reply">Your reply (sent as your business)
-                <textarea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Write to the guest…" /></label>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <button onClick={() => void sendStaffReply()} disabled={!draft.trim()}>Send reply</button>
-                <button className="secondary" onClick={() => void resolve(selected.id, "RESOLVED")}>Done: hand back to the AI</button>
-                <button className="danger secondary" onClick={() => void resolve(selected.id, "REJECTED")}>Don't send the AI's reply</button>
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); void sendStaffReply(); }}>
+                <div className="field span-2 desk-reply">
+                  <label htmlFor="desk-reply">Your reply (sent as your business)</label>
+                  <textarea id="desk-reply" rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Write to the guest…" />
+                </div>
+                <div className="form-actions">
+                  <button type="submit" disabled={!draft.trim()}>Send reply</button>
+                  <button type="button" className="secondary" onClick={() => void resolve(selected.id, "RESOLVED")}>Done: hand back to the AI</button>
+                  <button type="button" className="danger secondary" onClick={() => void resolve(selected.id, "REJECTED")}>Don't send the AI's reply</button>
+                </div>
+              </form>
             </div>
           ) : queue.length > 0 ? (
             <div className="card empty-state"><p className="muted">Choose a conversation on the left to read it and reply.</p></div>

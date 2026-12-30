@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
 import PagedTable from "./PagedTable";
+import { newestFirst } from "../lists";
 
 // DDPortugal BKG-03: change a confirmed booking with a reason; every change is kept (who, when, why, before
 // and after) and the guest and partner get the "booking updated" e-mail. The price is changed separately.
@@ -34,6 +35,8 @@ export default function ChangeBooking({ bookingID, onError, onSaved }: { booking
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const be = (form.billing_email ?? "").trim();
+  const emailBad = be !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(be);
 
   const load = async () => {
     try {
@@ -75,24 +78,43 @@ export default function ChangeBooking({ bookingID, onError, onSaved }: { booking
       </div>
       {!data?.details ? <p className="muted">Loading…</p> : (
         <>
-          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <label>{LABEL.pickup_at}<input type="datetime-local" value={form.pickup_at ?? ""} onChange={(e) => setForm({ ...form, pickup_at: e.target.value })} /></label>
-            <label>{LABEL.passengers}<input type="number" min={1} max={60} value={form.passengers ?? ""} onChange={(e) => setForm({ ...form, passengers: e.target.value })} /></label>
-            <label>{LABEL.hours}<input type="number" min={0} max={72} value={form.hours ?? ""} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></label>
-            {TEXT.map((k) => (
-              <label key={k}>{LABEL[k]}<input value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></label>
-            ))}
-          </div>
-          <label>Reason for the change (kept in the history)<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. the guest's flight moved" /></label>
-          <p className="muted">To change the price, use the price change on the booking; it keeps its own record.</p>
-          <button disabled={busy || !reason.trim()} onClick={() => void save()}>{busy ? "Saving…" : "Save changes"}</button>
-          {msg && <p className="muted" role="status">{msg}</p>}
+          <form className="form" onSubmit={(e) => { e.preventDefault(); if (!busy && reason.trim() && !emailBad) void save(); }} noValidate>
+            <fieldset className="form-section">
+              <legend>Trip</legend>
+              <div className="form-grid">
+                <div className="field"><label htmlFor={`cb-${bookingID}-pickup_at`}>{LABEL.pickup_at}</label><input id={`cb-${bookingID}-pickup_at`} type="datetime-local" value={form.pickup_at ?? ""} onChange={(e) => setForm({ ...form, pickup_at: e.target.value })} /></div>
+                <div className="field"><label htmlFor={`cb-${bookingID}-passengers`}>{LABEL.passengers}</label><input id={`cb-${bookingID}-passengers`} type="number" min={1} max={60} value={form.passengers ?? ""} onChange={(e) => setForm({ ...form, passengers: e.target.value })} /></div>
+                <div className="field"><label htmlFor={`cb-${bookingID}-hours`}>{LABEL.hours}</label><input id={`cb-${bookingID}-hours`} type="number" min={0} max={72} value={form.hours ?? ""} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></div>
+                {TEXT.map((k) => (
+                  <div key={k} className={"field" + (k === "notes" || k === "pickup_address" || k === "dropoff_address" ? " span-2" : "")}>
+                    <label htmlFor={`cb-${bookingID}-${k}`}>{LABEL[k]}</label>
+                    {k === "notes"
+                      ? <textarea id={`cb-${bookingID}-${k}`} rows={2} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
+                      : <input id={`cb-${bookingID}-${k}`} type={k === "billing_email" ? "email" : "text"} value={form[k] ?? ""}
+                          aria-invalid={k === "billing_email" ? emailBad : undefined}
+                          onChange={(e) => setForm({ ...form, [k]: e.target.value })} />}
+                    {k === "billing_email" && emailBad && <small className="field-error">This does not look like an e-mail address.</small>}
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+            <div className="field span-2">
+              <label htmlFor={`cb-${bookingID}-reason`}>Reason for the change (kept in the history) <span className="req">*</span></label>
+              <input id={`cb-${bookingID}-reason`} required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. the guest's flight moved" />
+              <small className="hint">To change the price, use the price change on the booking; it keeps its own record.</small>
+            </div>
+            <div className="form-actions">
+              <button type="submit" disabled={busy || !reason.trim() || emailBad}>{busy ? "Saving…" : "Save changes"}</button>
+              <button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button>
+            </div>
+            {msg && <p className="muted" role="status">{msg}</p>}
+          </form>
         </>
       )}
       {data && data.amendments.length > 0 && (
         <PagedTable style={{ marginTop: 8 }}>
           <thead><tr><th>When</th><th>Who</th><th>Why</th><th>What changed</th></tr></thead>
-          <tbody>{data.amendments.slice().reverse().map((a) => (
+          <tbody>{newestFirst(data.amendments).map((a) => (
             <tr key={a.id}>
               <td>{fmtDateTime(a.created_at)}</td>
               <td>{a.actor}</td>

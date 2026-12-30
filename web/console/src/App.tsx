@@ -51,12 +51,10 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/dispatch-map", label: "Dispatch map" },
     { to: "/flights", label: "Flights" },
     { to: "/cases", label: "Cases" },
-    { to: "/kyc", label: "KYC checks" },
   ] },
   { group: "Money & service", items: [
     { to: "/profit", label: "Profit", ownerOnly: true },
     { to: "/incentives", label: "Partner incentives", ownerOnly: true },
-    { to: "/receipts", label: "Receipts & SLA" },
     { to: "/aging", label: "Aging" },
     { to: "/invoicing", label: "Invoicing" },
     { to: "/geo", label: "Geo" },

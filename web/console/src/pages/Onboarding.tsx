@@ -169,15 +169,25 @@ export default function Onboarding() {
           Imported clients arrive with marketing consent OFF (consent is collected on first
           contact) and never count as platform acquisitions.
         </p>
-        <h3>Service catalog</h3>
-        <textarea rows={5} style={{ width: "100%" }} placeholder={CATALOG_EXAMPLE}
-          value={catalogJSON} onChange={(e) => setCatalogJSON(e.target.value)} />
-        <button onClick={() => void runImport("catalog")}>Import catalog</button>
-        <h3 style={{ marginTop: 16 }}>Client book</h3>
-        <textarea rows={5} style={{ width: "100%" }} placeholder={CLIENTS_EXAMPLE}
-          value={clientsJSON} onChange={(e) => setClientsJSON(e.target.value)} />
-        <button onClick={() => void runImport("clients")}>Import clients</button>
-        {importMsg && <p className="muted">{importMsg}</p>}
+        <form className="form form-section" onSubmit={(e) => { e.preventDefault(); void runImport("catalog"); }}>
+          <div className="field">
+            <label htmlFor="imp-catalog">Service catalog (JSON)</label>
+            <textarea id="imp-catalog" rows={5} spellCheck={false} placeholder={CATALOG_EXAMPLE}
+              value={catalogJSON} onChange={(e) => setCatalogJSON(e.target.value)} />
+            <small className="hint">Services with the same name are updated, not added twice.</small>
+          </div>
+          <div className="form-actions"><button type="submit">Import catalog</button></div>
+        </form>
+        <form className="form form-section" onSubmit={(e) => { e.preventDefault(); void runImport("clients"); }}>
+          <div className="field">
+            <label htmlFor="imp-clients">Client book (JSON)</label>
+            <textarea id="imp-clients" rows={5} spellCheck={false} placeholder={CLIENTS_EXAMPLE}
+              value={clientsJSON} onChange={(e) => setClientsJSON(e.target.value)} />
+            <small className="hint">Clients with the same phone number are updated, not added twice.</small>
+          </div>
+          <div className="form-actions"><button type="submit">Import clients</button></div>
+        </form>
+        {importMsg && <p className="muted" role="status">{importMsg}</p>}
       </div>
 
       <div className="card">

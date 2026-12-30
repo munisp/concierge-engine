@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, askChangeReason, getTenantId } from "../api";
 import MediaThumb from "../components/MediaThumb";
+import PagedList from "../components/PagedList";
 import PriceTester from "../components/PriceTester";
 import type { CatalogService, Media, Tenant } from "../types";
 import { money } from "../types";
@@ -42,6 +43,65 @@ function toDraft(s: CatalogService): Draft {
 function minor(major: string): number {
   const n = parseFloat(major);
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+// The fields of one service, for Add a service and for editing one. Top-level so inputs keep focus while typing.
+function ServiceFields({ id, d, set, media, currency, withActive }: {
+  id: string; d: Draft; set: (p: Partial<Draft>) => void; media: Media[]; currency?: string; withActive?: boolean;
+}) {
+  return (
+    <div className="form-grid">
+      <div className="field span-2">
+        <label htmlFor={`${id}-name`}>Name<span className="req" aria-hidden="true"> *</span></label>
+        <input id={`${id}-name`} required placeholder="e.g. Airport Transfer" value={d.name} onChange={(e) => set({ name: e.target.value })} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-vertical`}>Vertical</label>
+        <input id={`${id}-vertical`} value={d.vertical} onChange={(e) => set({ vertical: e.target.value })} />
+        <small className="hint">For example ground, air or yacht.</small>
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-ccy`}>Currency</label>
+        <input id={`${id}-ccy`} maxLength={3} autoCapitalize="characters" spellCheck={false} value={d.currency || currency || ""}
+          onChange={(e) => set({ currency: e.target.value })} />
+        <small className="hint">Three-letter code, e.g. EUR.</small>
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-base`}>Base price</label>
+        <input id={`${id}-base`} type="number" min={0} step="0.01" inputMode="decimal" value={d.base} onChange={(e) => set({ base: e.target.value })} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-km`}>Per km</label>
+        <input id={`${id}-km`} type="number" min={0} step="0.01" inputMode="decimal" value={d.per_km} onChange={(e) => set({ per_km: e.target.value })} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-hour`}>Per hour</label>
+        <input id={`${id}-hour`} type="number" min={0} step="0.01" inputMode="decimal" value={d.per_hour} onChange={(e) => set({ per_hour: e.target.value })} />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-image`}>Card image</label>
+        <select id={`${id}-image`} value={d.image_id} onChange={(e) => set({ image_id: e.target.value })}>
+          <option value="">No image (monogram tile)</option>
+          {media.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.kind} · {m.id.slice(0, 8)} ({Math.round(m.size_bytes / 1024)} KiB)
+            </option>
+          ))}
+        </select>
+        {media.length === 0 && <small className="hint">No images yet — upload card imagery in Site Studio → Media library.</small>}
+      </div>
+      <div className="field span-2">
+        <label className="row" style={{ alignItems: "center", gap: 6 }}>
+          <input type="checkbox" checked={d.auto_quotable} onChange={(e) => set({ auto_quotable: e.target.checked })} />
+          Auto-quotable (the concierge agent may quote it without you)
+        </label>
+        {withActive && <label className="row" style={{ alignItems: "center", gap: 6 }}>
+          <input type="checkbox" checked={d.active} onChange={(e) => set({ active: e.target.checked })} />
+          Active (shown on your site)
+        </label>}
+      </div>
+    </div>
+  );
 }
 
 export default function Catalog() {
@@ -115,17 +175,6 @@ export default function Catalog() {
 
   if (!tenant) return <p className="muted">Set a tenant id on the capture page first.</p>;
 
-  const mediaSelect = (value: string, onChange: (v: string) => void) => (
-    <select aria-label="Image" value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">No image (monogram tile)</option>
-      {media.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.kind} · {m.id.slice(0, 8)} ({Math.round(m.size_bytes / 1024)} KiB)
-        </option>
-      ))}
-    </select>
-  );
-
   return (
     <div>
       <h1>Catalog</h1>
@@ -136,37 +185,13 @@ export default function Catalog() {
       {err && <p className="error">{err}</p>}
       {msg && <p className="ok">{msg}</p>}
 
-      <div className="card">
+      <form className="card form" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <h2>Add a service</h2>
-        <div className="row">
-          <input placeholder="Name (e.g. Airport Transfer)" value={create.name}
-            onChange={(e) => setCreate({ ...create, name: e.target.value })} />
-          <input placeholder="Vertical" value={create.vertical} style={{ maxWidth: 120 }}
-            onChange={(e) => setCreate({ ...create, vertical: e.target.value })} />
-          <input placeholder="CCY" value={create.currency || currency} style={{ maxWidth: 70 }}
-            onChange={(e) => setCreate({ ...create, currency: e.target.value })} />
+        <ServiceFields id="new-svc" d={create} set={(p) => setCreate({ ...create, ...p })} media={media} currency={currency} />
+        <div className="form-actions">
+          <button type="submit" disabled={!create.name.trim()}>Create service</button>
         </div>
-        <div className="row">
-          <input placeholder="Base price" inputMode="decimal" value={create.base} style={{ maxWidth: 110 }}
-            onChange={(e) => setCreate({ ...create, base: e.target.value })} />
-          <input placeholder="Per km" inputMode="decimal" value={create.per_km} style={{ maxWidth: 100 }}
-            onChange={(e) => setCreate({ ...create, per_km: e.target.value })} />
-          <input placeholder="Per hour" inputMode="decimal" value={create.per_hour} style={{ maxWidth: 100 }}
-            onChange={(e) => setCreate({ ...create, per_hour: e.target.value })} />
-          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <input type="checkbox" checked={create.auto_quotable}
-              onChange={(e) => setCreate({ ...create, auto_quotable: e.target.checked })} />
-            Auto-quotable
-          </label>
-        </div>
-        <div className="row">
-          {mediaSelect(create.image_id, (v) => setCreate({ ...create, image_id: v }))}
-          <button onClick={add} disabled={!create.name.trim()}>Create service</button>
-        </div>
-        {media.length === 0 && (
-          <p className="muted">No images yet — upload card imagery in Site Studio → Media library.</p>
-        )}
-      </div>
+      </form>
 
       <div className="card">
         <h2>Services ({services.length})</h2>
@@ -176,45 +201,20 @@ export default function Catalog() {
             list on the Setup page.
           </p>
         )}
-        {services.map((s) => {
+        <PagedList items={services} render={(s) => {
           const d = edits[s.id];
           return (
             <div key={s.id} style={{ borderTop: "1px solid #e5e5e5", padding: "10px 0" }}>
               {d ? (
-                <>
-                  <div className="row">
-                    <input value={d.name} onChange={(e) => setEdit(s.id, { name: e.target.value })} />
-                    <input value={d.vertical} style={{ maxWidth: 120 }}
-                      onChange={(e) => setEdit(s.id, { vertical: e.target.value })} />
-                    <input value={d.currency} style={{ maxWidth: 70 }}
-                      onChange={(e) => setEdit(s.id, { currency: e.target.value })} />
-                  </div>
-                  <div className="row">
-                    <input value={d.base} inputMode="decimal" style={{ maxWidth: 110 }} title="Base price"
-                      onChange={(e) => setEdit(s.id, { base: e.target.value })} />
-                    <input value={d.per_km} inputMode="decimal" style={{ maxWidth: 100 }} title="Per km"
-                      onChange={(e) => setEdit(s.id, { per_km: e.target.value })} />
-                    <input value={d.per_hour} inputMode="decimal" style={{ maxWidth: 100 }} title="Per hour"
-                      onChange={(e) => setEdit(s.id, { per_hour: e.target.value })} />
-                    <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <input type="checkbox" checked={d.auto_quotable}
-                        onChange={(e) => setEdit(s.id, { auto_quotable: e.target.checked })} />
-                      Auto-quotable
-                    </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <input type="checkbox" checked={d.active}
-                        onChange={(e) => setEdit(s.id, { active: e.target.checked })} />
-                      Active
-                    </label>
-                  </div>
-                  <div className="row">
-                    {mediaSelect(d.image_id, (v) => setEdit(s.id, { image_id: v }))}
-                    <button onClick={() => save(s.id)} disabled={!d.name.trim()}>Save</button>
-                    <button onClick={() => setEdits((prev) => {
+                <form className="form" onSubmit={(e) => { e.preventDefault(); void save(s.id); }}>
+                  <ServiceFields id={`svc-${s.id}`} d={d} set={(p) => setEdit(s.id, p)} media={media} withActive />
+                  <div className="form-actions">
+                    <button type="submit" disabled={!d.name.trim()}>Save</button>
+                    <button type="button" className="secondary" onClick={() => setEdits((prev) => {
                       const n = { ...prev }; delete n[s.id]; return n;
                     })}>Cancel</button>
                   </div>
-                </>
+                </form>
               ) : (
                 <div className="row" style={{ alignItems: "center" }}>
                   {s.image_id && <MediaThumb id={s.image_id} />}
@@ -239,7 +239,7 @@ export default function Catalog() {
               )}
             </div>
           );
-        })}
+        }} />
       </div>
       <PriceTester services={services.filter((s) => s.active)} partners={partners} />
     </div>

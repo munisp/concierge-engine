@@ -7,6 +7,8 @@ import { api } from "../api";
 import { getSession, signOut } from "../auth";
 import { setBusinessZone } from "../time";
 import PagedTable from "../components/PagedTable";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 
 type Service = { id: string; name: string; currency: string; from_minor: number };
 type Me = {
@@ -176,43 +178,45 @@ function BookForm({ me, onBooked }: { me: Me; onBooked: () => void }) {
 
   const word = hotel ? "Guest" : "Passenger";
   return (
-    <form className="card desk-form" onSubmit={(e) => void submit(e)}>
-      <h2>{word}</h2>
-      <div className="desk-grid">
-        <label>{word} name<input name="guest_name" required value={f.guest_name} onChange={set("guest_name")} /></label>
-        <label>{hotel ? "Room" : "Your reference"}<input name="room" value={f.room} onChange={set("room")} placeholder={hotel ? "e.g. 412" : "optional"} /></label>
-        <label>Phone (WhatsApp)<input name="guest_phone" value={f.guest_phone} onChange={set("guest_phone")} placeholder="+351 …" /></label>
-        <label>E-mail<input name="guest_email" type="email" value={f.guest_email} onChange={set("guest_email")} placeholder="optional if phone given" /></label>
+    <form className="card form desk-form" onSubmit={(e) => void submit(e)}>
+      <fieldset className="form-section"><legend>{word}</legend>
+      <div className="form-grid desk-grid">
+        <div className="field"><label htmlFor="desk-guest_name">{word} name<span className="req" aria-hidden="true"> *</span></label><input id="desk-guest_name" name="guest_name" required value={f.guest_name} onChange={set("guest_name")} /></div>
+        <div className="field"><label htmlFor="desk-room">{hotel ? "Room" : "Your reference"}</label><input id="desk-room" name="room" value={f.room} onChange={set("room")} placeholder={hotel ? "e.g. 412" : "optional"} /></div>
+        <div className="field"><label htmlFor="desk-guest_phone">Phone (WhatsApp)</label><input id="desk-guest_phone" name="guest_phone" type="tel" value={f.guest_phone} onChange={set("guest_phone")} placeholder="+351 …" /></div>
+        <div className="field"><label htmlFor="desk-guest_email">E-mail</label><input id="desk-guest_email" name="guest_email" type="email" value={f.guest_email} onChange={set("guest_email")} /><small className="hint">Optional if a phone number is given.</small></div>
       </div>
-      <h2>Trip</h2>
+      </fieldset>
+      <fieldset className="form-section"><legend>Trip</legend>
       {me.has_location && (
         <label className="desk-check">
           <input type="checkbox" name="from_here" checked={f.from_here} onChange={set("from_here")} />
           Pick up at {me.partner_name}
         </label>
       )}
-      <div className="desk-grid">
-        {!f.from_here && <label>Pick-up<input name="pickup" required value={f.pickup} onChange={set("pickup")} placeholder="e.g. Lisbon Airport, Terminal 1" /></label>}
-        <label>Drop-off<input name="dropoff" required value={f.dropoff} onChange={set("dropoff")} placeholder="Address, airport or hotel" /></label>
-        <label>Date<input name="date" type="date" required value={f.date} onChange={set("date")} /></label>
-        <label>Pick-up time<input name="time" type="time" required value={f.time} onChange={set("time")} /></label>
-        <label>{hotel ? "Guests" : "Passengers"}<input name="passengers" type="number" min={1} max={50} required value={f.passengers} onChange={set("passengers")} /></label>
-        <label>Service
-          <select name="service_id" value={f.service_id} onChange={set("service_id")}>
+      <div className="form-grid desk-grid">
+        {!f.from_here && <div className="field"><label htmlFor="desk-pickup">Pick-up<span className="req" aria-hidden="true"> *</span></label><input id="desk-pickup" name="pickup" required value={f.pickup} onChange={set("pickup")} placeholder="e.g. Lisbon Airport, Terminal 1" /></div>}
+        <div className="field"><label htmlFor="desk-dropoff">Drop-off<span className="req" aria-hidden="true"> *</span></label><input id="desk-dropoff" name="dropoff" required value={f.dropoff} onChange={set("dropoff")} placeholder="Address, airport or hotel" /></div>
+        <div className="field"><label htmlFor="desk-date">Date<span className="req" aria-hidden="true"> *</span></label><input id="desk-date" name="date" type="date" required value={f.date} onChange={set("date")} /></div>
+        <div className="field"><label htmlFor="desk-time">Pick-up time<span className="req" aria-hidden="true"> *</span></label><input id="desk-time" name="time" type="time" required value={f.time} onChange={set("time")} /></div>
+        <div className="field"><label htmlFor="desk-passengers">{hotel ? "Guests" : "Passengers"}<span className="req" aria-hidden="true"> *</span></label><input id="desk-passengers" name="passengers" type="number" min={1} max={50} required value={f.passengers} onChange={set("passengers")} /></div>
+        <div className="field"><label htmlFor="desk-service_id">Service</label>
+          <select id="desk-service_id" name="service_id" value={f.service_id} onChange={set("service_id")}>
             {me.services.map((s) => <option key={s.id} value={s.id}>{s.name} (from {money(s.from_minor, s.currency)})</option>)}
           </select>
-        </label>
+        </div>
       </div>
-      <div className="desk-grid">
-        <label>Flight number<input name="flight_number" value={f.flight_number} onChange={set("flight_number")} placeholder="optional, e.g. TP1234" /></label>
-        {hotel && <label>Booking reference<input name="client_reference" value={f.client_reference} onChange={set("client_reference")} placeholder="optional" /></label>}
-        <label>Child seat<input name="child_seat" value={f.child_seat} onChange={set("child_seat")} placeholder="optional, e.g. 1 booster seat" /></label>
+      <div className="form-grid desk-grid">
+        <div className="field"><label htmlFor="desk-flight_number">Flight number</label><input id="desk-flight_number" name="flight_number" value={f.flight_number} onChange={set("flight_number")} placeholder="TP1234" /><small className="hint">Optional.</small></div>
+        {hotel && <div className="field"><label htmlFor="desk-client_reference">Booking reference</label><input id="desk-client_reference" name="client_reference" value={f.client_reference} onChange={set("client_reference")} /><small className="hint">Optional.</small></div>}
+        <div className="field"><label htmlFor="desk-child_seat">Child seat</label><input id="desk-child_seat" name="child_seat" value={f.child_seat} onChange={set("child_seat")} placeholder="1 booster seat" /><small className="hint">Optional.</small></div>
       </div>
-      <label>Notes for the driver<textarea name="notes" rows={2} value={f.notes} onChange={set("notes")} placeholder="Luggage, meeting point…" /></label>
-      {problem && <p className="error">{problem}</p>}
+      <div className="form-grid"><div className="field span-2"><label htmlFor="desk-notes">Notes for the driver</label><textarea id="desk-notes" name="notes" rows={2} value={f.notes} onChange={set("notes")} placeholder="Luggage, meeting point…" /></div></div>
+      </fieldset>
+      {problem && <p className="error" role="alert">{problem}</p>}
       <p className="muted">Times are {me.business_name}'s local time ({me.time_zone.replace("_", " ")}).
         {me.min_notice_hours ? ` Book at least ${me.min_notice_hours} hours ahead; for anything sooner, please call ${me.business_name}.` : ""}</p>
-      <button type="submit" disabled={busy}>{busy ? "Booking…" : "Book the car"}</button>
+      <div className="form-actions"><button type="submit" disabled={busy}>{busy ? "Booking…" : "Book the car"}</button></div>
     </form>
   );
 }
@@ -229,7 +233,7 @@ function RidesList({ rides, zone, guestWord, hotel }: { rides: Ride[]; zone: str
       <PagedTable className="desk-rides">
         <thead><tr><th>{guestWord}</th><th>Trip</th><th>Pick-up</th><th>Price</th><th>Status</th><th /></tr></thead>
         <tbody>
-          {rides.map((r) => (
+          {newestFirst(rides).map((r) => (
             <tr key={r.request_id}>
               <td><strong>{r.guest_name}</strong>{r.room && <div className="muted">{hotel ? "Room" : "Ref"} {r.room}</div>}<div className="muted mono">{r.reference}</div></td>
               <td>{r.pickup} → {r.dropoff}<div className="muted">{r.service} · {r.passengers} {r.passengers === 1 ? "person" : "people"}</div></td>
@@ -257,7 +261,7 @@ function Statements({ statements, monthly }: { statements: Statement[]; monthly:
   if (statements.length === 0) return <div className="card empty-state"><p>No statement yet. Rides you book are added to this month's statement as they're confirmed.</p></div>;
   return (
     <>
-      {statements.map((s) => (
+      <PagedList items={newestFirst(statements, "period")} render={(s) => (
         <div className="card desk-statement" key={s.id}>
           <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
             <h2>{periodLabel(s.period)}</h2>
@@ -282,7 +286,7 @@ function Statements({ statements, monthly }: { statements: Statement[]; monthly:
           )}
           {s.pay_url && <p><a className="btn" href={s.pay_url}>Pay this statement</a></p>}
         </div>
-      ))}
+      )} />
     </>
   );
 }

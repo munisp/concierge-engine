@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, apiFetch, setTenantId } from "../api";
-import BusinessForm from "../components/BusinessForm";
+import BusinessForm, { BUSINESS_FIELDS } from "../components/BusinessForm";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 import PagedTable from "../components/PagedTable";
 import Tabs from "../components/Tabs";
 import { fmtDateTime } from "../time";
@@ -56,7 +58,7 @@ export default function Businesses() {
             {linkMsg && <p className="notice" role="status">{linkMsg}</p>}
             <PagedTable>
               <thead><tr><th>Business</th><th>Web address</th><th>Currency</th><th>Time zone</th><th>LiveryOS</th><th /></tr></thead>
-              <tbody>{tenants.map((t) => {
+              <tbody>{newestFirst(tenants).map((t) => {
                 const link = links.links.find((l) => l.tenant_id === t.id);
                 const cur = t.pricing_rules?.currency ?? "";
                 return (
@@ -88,13 +90,13 @@ function Requests({ regs, reload }: { regs: Reg[]; reload: () => void }) {
     if (!a.ok) { setErr(a.message ?? "failed"); return; }
     setRejecting(""); setReason(""); reload();
   }
-  const waiting = regs.filter((r) => r.status === "awaiting_approval");
-  const rest = regs.filter((r) => r.status !== "awaiting_approval");
+  const waiting = newestFirst(regs.filter((r) => r.status === "awaiting_approval"), "created_at");
+  const rest = newestFirst(regs.filter((r) => r.status !== "awaiting_approval"), "created_at");
   return (
     <>
       {err && <p className="error" role="alert">{err}</p>}
       {waiting.length === 0 && <div className="card"><p className="muted">No requests are waiting. New ones appear here once the business has confirmed its e-mail.</p></div>}
-      {waiting.map((r) => (
+      <PagedList items={waiting} render={(r) => (
         <div className="card reg-request" key={r.id}>
           <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             <h2 style={{ margin: 0 }}>{r.business_name}</h2>
@@ -109,8 +111,12 @@ function Requests({ regs, reload }: { regs: Reg[]; reload: () => void }) {
           </dl>
           {rejecting === r.id ? (
             <div>
-              <label>Why (this is e-mailed to them)<textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-              <div className="row" style={{ gap: 8 }}>
+              <div className="field">
+                <label htmlFor={`why-${r.id}`}>Why</label>
+                <textarea id={`why-${r.id}`} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <small className="hint">This is e-mailed to them.</small>
+              </div>
+              <div className="form-actions">
                 <button className="danger" disabled={!!busy} onClick={() => void act(r.id, "reject", { reason })}>Turn down</button>
                 <button className="secondary" onClick={() => setRejecting("")}>Back</button>
               </div>
@@ -122,7 +128,7 @@ function Requests({ regs, reload }: { regs: Reg[]; reload: () => void }) {
             </div>
           )}
         </div>
-      ))}
+      )} />
       {rest.length > 0 && (
         <div className="card">
           <h2>Earlier requests</h2>
@@ -160,15 +166,15 @@ function NewBusiness({ done }: { done: () => void }) {
     setMade(a.data); setF(emptyForm()); done();
   }
   return (
-    <form className="card" onSubmit={(e) => void submit(e)}>
+    <form className="card form" onSubmit={(e) => void submit(e)}>
       <h2>New business</h2>
       <p className="muted">Creates the business with a starter list of services in its currency, and the owner's login. The owner gets an
         e-mail to choose their password, then a short setup guide.</p>
       {made && <div className="notice" role="status"><strong>{made.business_name}</strong> is created. Owner login: {made.login_status}.{made.liveryos_status && <> LiveryOS: {made.liveryos_status}.</>}{" "}
         {made.tenant_id && <button type="button" className="link" onClick={() => open(made.tenant_id!)}>Open it</button>}</div>}
-      <BusinessForm f={f} set={(p) => setF((x) => ({ ...x, ...p }))} field={err.field} full />
-      {err.message && <p className="error" role="alert">{err.message}</p>}
-      <button type="submit" disabled={busy}>{busy ? "Creating…" : "Create business"}</button>
+      <BusinessForm f={f} set={(p) => setF((x) => ({ ...x, ...p }))} field={err.field} message={err.message} full />
+      {err.message && !BUSINESS_FIELDS.includes(err.field ?? "") && <p className="error" role="alert">{err.message}</p>}
+      <div className="form-actions"><button type="submit" disabled={busy}>{busy ? "Creating…" : "Create business"}</button></div>
     </form>
   );
 }

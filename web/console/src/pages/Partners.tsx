@@ -5,6 +5,8 @@ import { api, askChangeReason } from "../api";
 import { fmtDateTime } from "../time";
 import DeskLimits from "../components/DeskLimits";
 import ExportCSV from "../components/ExportCSV";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
 
 // Partner network (Phase 2): directory, vetting, fill-rate KPI.
 
@@ -136,69 +138,79 @@ export default function Partners() {
         ]} />
       )}
       {error && <p className="error">{error}</p>}
-      <div className="card">
-        <h3>Register partner</h3>
-        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input
-            placeholder="Verticals (comma-separated)"
-            value={verticals}
-            onChange={(e) => setVerticals(e.target.value)}
-          />
-          <select value={rail} onChange={(e) => setRail(e.target.value)}>
-            <option value="MANUAL">Manual payout</option>
-            <option value="MOJALOOP">Mojaloop payout</option>
-          </select>
-          <input placeholder="Payout ref (FSPIOP id / bank)" value={payoutRef}
-            onChange={(e) => setPayoutRef(e.target.value)} />
-          <input placeholder="WhatsApp (E.164, e.g. +234…)" value={phone}
-            onChange={(e) => setPhone(e.target.value)} />
-          <input placeholder="Billing email (statements/dunning)" value={email}
-            onChange={(e) => setEmail(e.target.value)} />
-          <select value={kind} onChange={(e) => setKind(e.target.value)} title="Demand channel kind">
-            {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
-          </select>
-          <button onClick={() => void create()} disabled={!name}>Add</button>
-        </div>
-      </div>
-      <table>
-        <thead>
-          <tr><th>Name</th><th>Channel</th><th>Verticals</th><th>Status</th><th>Quality</th><th>Rail</th><th>Comm.</th><th /></tr>
-        </thead>
-        <tbody>
-          {partners.map((p) => (
-            <tr key={p.id}>
-              <td>{p.name}</td>
-              <td>
-                <select value={p.kind ?? "tour_operator"} onChange={(e) => void setKindFor(p.id, e.target.value)}>
+      <Tabs tabs={[
+        { id: "partners", label: "Partners", content: (<>
+            <div className="card">
+              <h3>Register partner</h3>
+              <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+                <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+                <input
+                  placeholder="Verticals (comma-separated)"
+                  value={verticals}
+                  onChange={(e) => setVerticals(e.target.value)}
+                />
+                <select value={rail} onChange={(e) => setRail(e.target.value)}>
+                  <option value="MANUAL">Manual payout</option>
+                  <option value="MOJALOOP">Mojaloop payout</option>
+                </select>
+                <input placeholder="Payout ref (FSPIOP id / bank)" value={payoutRef}
+                  onChange={(e) => setPayoutRef(e.target.value)} />
+                <input placeholder="WhatsApp (E.164, e.g. +234…)" value={phone}
+                  onChange={(e) => setPhone(e.target.value)} />
+                <input placeholder="Billing email (statements/dunning)" value={email}
+                  onChange={(e) => setEmail(e.target.value)} />
+                <select value={kind} onChange={(e) => setKind(e.target.value)} title="Demand channel kind">
                   {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
                 </select>
-              </td>
-              <td>{(p.verticals ?? []).join(", ")}</td>
-              <td><strong>{p.status}</strong></td>
-              <td>{p.quality_score.toFixed(2)}</td>
-              <td>{p.payout_rail}</td>
-              <td>{p.commission_pct ? `${p.commission_pct}%` : "—"}</td>
-              <td className="row" style={{ gap: 6 }}>
-                {p.status !== "VETTED" && (
-                  <button onClick={() => void setStatus(p.id, "VETTED")}>Vet</button>
-                )}
-                {p.status === "VETTED" && (
-                  <button className="secondary" onClick={() => void setStatus(p.id, "SUSPENDED")}>
-                    Suspend
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <SettlementsCard partners={partners} onError={setError} />
-      <IntegrationCard partners={partners} onError={setError} />
-      <RateCardsCard partners={partners} onError={setError} />
-      <FoliosCard partners={partners} onError={setError} />
-      <ChannelsCard />
-      <DeskLimits />
+                <button onClick={() => void create()} disabled={!name}>Add</button>
+              </div>
+            </div>
+            <PagedTable>
+              <thead>
+                <tr><th>Name</th><th>Channel</th><th>Verticals</th><th>Status</th><th>Quality</th><th>Rail</th><th>Comm.</th><th /></tr>
+              </thead>
+              <tbody>
+                {partners.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+                    <td>
+                      <select value={p.kind ?? "tour_operator"} onChange={(e) => void setKindFor(p.id, e.target.value)}>
+                        {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
+                      </select>
+                    </td>
+                    <td>{(p.verticals ?? []).join(", ")}</td>
+                    <td><strong>{p.status}</strong></td>
+                    <td>{p.quality_score.toFixed(2)}</td>
+                    <td>{p.payout_rail}</td>
+                    <td>{p.commission_pct ? `${p.commission_pct}%` : "—"}</td>
+                    <td className="row" style={{ gap: 6 }}>
+                      {p.status !== "VETTED" && (
+                        <button onClick={() => void setStatus(p.id, "VETTED")}>Vet</button>
+                      )}
+                      {p.status === "VETTED" && (
+                        <button className="secondary" onClick={() => void setStatus(p.id, "SUSPENDED")}>
+                          Suspend
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </PagedTable>
+        </>) },
+        { id: "statements", label: "Statements and payouts", content: (<>
+            <FoliosCard partners={partners} onError={setError} />
+            <SettlementsCard partners={partners} onError={setError} />
+        </>) },
+        { id: "rates", label: "Rates and desk limits", content: (<>
+            <RateCardsCard partners={partners} onError={setError} />
+            <DeskLimits />
+        </>) },
+        { id: "connections", label: "Connections", content: (<>
+            <IntegrationCard partners={partners} onError={setError} />
+            <ChannelsCard />
+        </>) },
+      ]} />
     </section>
   );
 }
@@ -310,7 +322,7 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
       {partnerID && (
         <>
           {cards.length > 0 && (
-            <table><tbody>
+            <PagedTable><tbody>
               {cards.map((c) => (
                 <tr key={c.vertical + "/" + c.rule_key} className={c.valid_to && c.valid_to < today ? "muted" : ""}>
                   <td>{c.vertical}</td>
@@ -323,7 +335,7 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
                   <td><button className="secondary" onClick={() => void remove(c)}>Remove</button></td>
                 </tr>
               ))}
-            </tbody></table>
+            </tbody></PagedTable>
           )}
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
             <input placeholder="Vertical (CHAUFFEUR_POINT_TO_POINT)" value={vertical}
@@ -393,7 +405,7 @@ function ChannelsCard() {
         <p className="muted">No confirmed bookings in this window yet.</p>
       ) : (
         <>
-          <table>
+          <PagedTable>
             <thead>
               <tr><th>Channel</th><th>Bookings</th><th>Gross</th><th>Commission</th><th>Net</th></tr>
             </thead>
@@ -417,7 +429,7 @@ function ChannelsCard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
           <p className="muted">{rep.note}</p>
         </>
       )}
@@ -527,7 +539,7 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
           )}
           {notice && <p><code style={{ wordBreak: "break-all" }}>{notice}</code></p>}
           {info.keys.length > 0 && (
-            <table>
+            <PagedTable>
               <thead><tr><th>Name</th><th>Prefix</th><th>State</th></tr></thead>
               <tbody>
                 {info.keys.map((k) => (
@@ -537,7 +549,7 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </PagedTable>
           )}
           <h4>Webhook feed</h4>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -557,7 +569,7 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
             </button>
           </div>
           {info.webhooks.length > 0 && (
-            <table>
+            <PagedTable>
               <thead><tr><th>URL</th><th>Events</th><th>State</th></tr></thead>
               <tbody>
                 {info.webhooks.map((wh) => (
@@ -567,7 +579,7 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </PagedTable>
           )}
           <h4>Portal &amp; WhatsApp</h4>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -660,7 +672,7 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
         </button>
       </div>
       {statement && statement.currencies.length > 0 && (
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Currency</th><th>Payouts</th><th>Pending</th><th>In flight</th><th>Settled</th><th>Received</th><th>Compensated</th><th>Fees</th></tr>
           </thead>
@@ -678,10 +690,10 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       )}
       {partnerBatches.length > 0 && (
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Batch</th><th>State</th><th>Amount</th><th>Receive</th><th>Fees</th><th /></tr>
           </thead>
@@ -704,7 +716,7 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       )}
     </div>
   );
@@ -941,7 +953,7 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
         )}
       </div>
       {partnerID && folios.length > 0 && (
-        <table><tbody>
+        <PagedTable><tbody>
           {folios.map((f) => (
             <Fragment key={f.id}>
               <tr>
@@ -1051,7 +1063,7 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
               ))}
             </Fragment>
           ))}
-        </tbody></table>
+        </tbody></PagedTable>
       )}
       {partnerID && folios.length === 0 && (
         <p className="muted">No folios yet — they appear once a sourced booking confirms.</p>

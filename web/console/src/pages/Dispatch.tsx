@@ -13,6 +13,8 @@ import TripTimes from "../components/TripTimes";
 import FollowFlight from "../components/FollowFlight";
 import ExportCSV from "../components/ExportCSV";
 import EmailFollowUps from "../components/EmailFollowUps";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
 // (assignment / trip_status / geostamp events).
@@ -120,7 +122,7 @@ function PossibleDuplicates({ onError }: { onError: (m: string) => void }) {
     <div className="card desk">
       <h2>Possible double bookings ({shown.length})</h2>
       <p className="muted">The same guest has two bookings for about the same time and place. Cancel one if it is a mistake.</p>
-      <table>
+      <PagedTable>
         <thead><tr><th>Pick-up</th><th>Where</th><th>First booking</th><th>Second booking</th><th></th></tr></thead>
         <tbody>
           {shown.map((r) => (
@@ -136,7 +138,7 @@ function PossibleDuplicates({ onError }: { onError: (m: string) => void }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </PagedTable>
     </div>
   );
 }
@@ -158,7 +160,7 @@ function AwaitingChauffeur({ crewName }: { crewName: (id?: string) => string }) 
   return (
     <div className="card desk">
       <h2>Waiting for the chauffeur to confirm ({rows.length}{late ? `, ${late} late` : ""})</h2>
-      <table>
+      <PagedTable>
         <thead><tr><th>Chauffeur</th><th>Booking</th><th>Starts</th><th>Given</th><th></th></tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -171,7 +173,7 @@ function AwaitingChauffeur({ crewName }: { crewName: (id?: string) => string }) 
             </tr>
           ))}
         </tbody>
-      </table>
+      </PagedTable>
     </div>
   );
 }
@@ -267,7 +269,7 @@ function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: st
       {rows.length === 0 && <p className="muted">No open requests.</p>}
       {rows.length > 0 && (
         <div style={{ overflowX: "auto" }}>
-          <table>
+          <PagedTable>
             <thead><tr><th>Guest</th><th>Trip</th><th>Pickup time</th><th>Price</th><th>From</th><th>Payment</th></tr></thead>
             <tbody>
               {rows.map((r) => {
@@ -321,7 +323,7 @@ function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: st
                 );
               })}
             </tbody>
-          </table>
+          </PagedTable>
         </div>
       )}
     </div>
@@ -595,269 +597,279 @@ export default function Dispatch() {
       <ServiceAlert />
       <EmailFollowUps />
       {error && <p className="error">{error}</p>}
-      <OpenRequests onPaid={() => void refresh()} onError={setError} />
-      <AwaitingChauffeur crewName={crewName} />
       <PossibleDuplicates onError={setError} />
-      <div className="card desk">
-        <h2>Bookings to dispatch ({waiting.length})</h2>
-        {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}
-        {waiting.length > 0 && (
-          <table>
-            <thead><tr><th>Client</th><th>Trip</th><th>Pickup time</th><th>Total</th><th>Assign</th></tr></thead>
-            <tbody>
-              {waiting.map((b) => (
-                <tr key={b.id}>
-                  <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
-                    <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} />{" "}
-                    <ChangeBooking bookingID={b.id} onError={setError} onSaved={() => void refresh()} />{" "}
-                    <BookingAddons bookingID={b.id} onError={setError} /></td>
-                  <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
-                  <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
-                  <td>{money(b.total_minor, b.currency)}</td>
-                  <td>
-                    <div className="row">
-                      <select aria-label="Car" value={pickCar[b.id] ?? ""}
-                        onChange={(e) => setPickCar((p) => ({ ...p, [b.id]: e.target.value }))}>
-                        <option value="">Car…</option>
-                        {fleet.filter((f) => f.active).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                      </select>
-                      <select aria-label="Chauffeur" value={pickCrew[b.id] ?? ""}
-                        onChange={(e) => setPickCrew((p) => ({ ...p, [b.id]: e.target.value }))}>
-                        <option value="">Chauffeur…</option>
-                        {crew.filter((c) => c.active && c.vetted).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
-                      </select>
-                      <select aria-label="Partner" value={pickPartner[b.id] ?? ""}
-                        onChange={(e) => setPickPartner((p) => ({ ...p, [b.id]: e.target.value }))}>
-                        <option value="">or a partner…</option>
-                        {partners.filter((x) => x.status === "VETTED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                      </select>
-                      <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
-                    </div>
-                    <MatchPanel bookingID={b.id} onDone={refresh} onError={setError} />
-                    {b.request_id && b.item_id && (
-                      <button className="secondary" onClick={() => sendToLiveryOS(b)} disabled={sending === b.id}>
-                        {sending === b.id ? "Sending…" : "Send to LiveryOS"}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {totalBookings > bookings.length && (
-          <p className="muted">
-            Showing the newest {bookings.length} of {totalBookings} bookings.{" "}
-            <button type="button" onClick={() => setShown((n) => n + BOOKINGS_PAGE)}>Show older bookings</button>
-          </p>
-        )}
-      </div>
-      {handedOff.length > 0 && (
-        <div className="card liveryos">
-          <h2>Handed to LiveryOS ({handedOff.length})</h2>
-          <p className="muted">LiveryOS drives these with its own chauffeurs and cars, and reports back as it goes.</p>
-          <table>
-            <thead><tr><th>Client</th><th>Trip</th><th>Client paid</th><th>LiveryOS price</th><th>Status</th><th>LiveryOS</th></tr></thead>
-            <tbody>
-              {handedOff.map((b) => {
-                const l = b.liveryos!;
-                return (
-                  <tr key={b.id}>
-                    <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? fmtDateTime(b.pickup_at) : ""}</span></td>
-                    <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
-                    <td>{money(b.total_minor, b.currency)}</td>
-                    <td>{money(l.amount_minor, l.currency)}
-                      {b.currency === l.currency && <><br /><span className="muted">margin {money(b.total_minor - l.amount_minor, l.currency)}</span></>}
-                    </td>
-                    <td><strong>{LIVERYOS_STATUS[l.status] ?? l.status}</strong>
-                      {l.vehicle_plate && <><br /><span className="muted">car {l.vehicle_plate}</span></>}
-                    </td>
-                    <td><span className="muted">booking {l.booking_id}</span>
-                      {l.invoice_id && <><br /><span className="muted">invoice {l.invoice_id}</span></>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="card">
-        <h2>Fleet availability</h2>
-        <div className="row">
-          <input aria-label="Available from" type="datetime-local" value={availFrom} onChange={(e) => setAvailFrom(e.target.value)} />
-          <input aria-label="Available until" type="datetime-local" value={availTo} onChange={(e) => setAvailTo(e.target.value)} />
-          <button onClick={checkAvailability} disabled={!availFrom || !availTo}>Check</button>
-        </div>
-        {avail && (
-          avail.length === 0 ? <p className="muted">No active fleet resources.</p> : (
-            <table>
-              <thead><tr><th>Resource</th><th>Status</th><th>Busy windows (turnaround-padded)</th></tr></thead>
-              <tbody>
-                {avail.map((r) => (
-                  <tr key={r.fleet_resource_id}>
-                    <td>{r.label || r.fleet_resource_id.slice(0, 8)}</td>
-                    <td>{r.free ? "free" : "busy"}</td>
-                    <td>{r.busy.map((b) =>
-                      `${fmtDateTime(b.start_at)} – ${fmtTime(b.end_at)}`
-                    ).join("; ") || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
-        )}
-      </div>
-      <div className="card">
-        <h2>Fleet &amp; crew</h2>
-        <div className="row">
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: "0 0 6px" }}>Fleet ({fleet.length})</h3>
-            {fleet.map((f) => (
-              <p key={f.id} className="muted" style={{ margin: "2px 0" }}>
-                <strong>{f.label}</strong> · {f.kind}{!f.active && " · inactive"}
-                {" · "}{f.plate ? <>plate {f.plate} </> : <>no plate </>}
-                <button className="secondary small" onClick={() => void setPlate(f.id, f.plate)}>Set plate</button>
-                {" · "}{f.capacity ? `${f.capacity} seats` : "seats not set"}
-                {f.features?.length ? ` · ${f.features.join(", ")}` : ""}{" "}
-                <button className="secondary small" onClick={() => void setDetails(f)}>Seats &amp; features</button>
-              </p>
-            ))}
-            <div className="row">
-              <select aria-label="Vehicle type" value={fKind} onChange={(e) => setFKind(e.target.value)}>
-                <option value="sedan">sedan</option>
-                <option value="suv">suv</option>
-                <option value="van">van</option>
-                <option value="minibus">minibus</option>
-                <option value="coach">coach</option>
-              </select>
-              <input placeholder="Label (e.g. Mercedes E · 12-AB-34)" value={fLabel}
-                onChange={(e) => setFLabel(e.target.value)} />
-              <button onClick={addFleet} disabled={!fLabel.trim()}>Add vehicle</button>
+      <Tabs tabs={[
+        { id: "requests", label: "Waiting for payment", content: (<>
+            <OpenRequests onPaid={() => void refresh()} onError={setError} />
+        </>) },
+        { id: "dispatch", label: `To dispatch (${waiting.length})`, content: (<>
+            <div className="card desk">
+              <h2>Bookings to dispatch ({waiting.length})</h2>
+              {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}
+              {waiting.length > 0 && (
+                <PagedTable>
+                  <thead><tr><th>Client</th><th>Trip</th><th>Pickup time</th><th>Total</th><th>Assign</th></tr></thead>
+                  <tbody>
+                    {waiting.map((b) => (
+                      <tr key={b.id}>
+                        <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
+                          <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} />{" "}
+                          <ChangeBooking bookingID={b.id} onError={setError} onSaved={() => void refresh()} />{" "}
+                          <BookingAddons bookingID={b.id} onError={setError} /></td>
+                        <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
+                        <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
+                        <td>{money(b.total_minor, b.currency)}</td>
+                        <td>
+                          <div className="row">
+                            <select aria-label="Car" value={pickCar[b.id] ?? ""}
+                              onChange={(e) => setPickCar((p) => ({ ...p, [b.id]: e.target.value }))}>
+                              <option value="">Car…</option>
+                              {fleet.filter((f) => f.active).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                            </select>
+                            <select aria-label="Chauffeur" value={pickCrew[b.id] ?? ""}
+                              onChange={(e) => setPickCrew((p) => ({ ...p, [b.id]: e.target.value }))}>
+                              <option value="">Chauffeur…</option>
+                              {crew.filter((c) => c.active && c.vetted).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
+                            </select>
+                            <select aria-label="Partner" value={pickPartner[b.id] ?? ""}
+                              onChange={(e) => setPickPartner((p) => ({ ...p, [b.id]: e.target.value }))}>
+                              <option value="">or a partner…</option>
+                              {partners.filter((x) => x.status === "VETTED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                            </select>
+                            <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
+                          </div>
+                          <MatchPanel bookingID={b.id} onDone={refresh} onError={setError} />
+                          {b.request_id && b.item_id && (
+                            <button className="secondary" onClick={() => sendToLiveryOS(b)} disabled={sending === b.id}>
+                              {sending === b.id ? "Sending…" : "Send to LiveryOS"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
+              )}
+              {totalBookings > bookings.length && (
+                <p className="muted">
+                  Showing the newest {bookings.length} of {totalBookings} bookings.{" "}
+                  <button type="button" onClick={() => setShown((n) => n + BOOKINGS_PAGE)}>Show older bookings</button>
+                </p>
+              )}
             </div>
-          </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: "0 0 6px" }}>Crew ({crew.length})</h3>
-            {crew.map((c) => (
-              <p key={c.id} className="muted" style={{ margin: "2px 0" }}>
-                <strong>{c.full_name}</strong>
-                {c.certificates?.length > 0 && ` · ${c.certificates.join(", ")}`}
-                {c.languages?.length ? ` · speaks ${c.languages.join(", ")}` : ""}
-                {c.styles?.length ? ` · ${c.styles.join("/")} style` : ""}
-                {!c.active && " · inactive"}
-                {" · "}{c.phone || "no phone"}{" "}
-                <button className="secondary small" onClick={() => void setPhone(c.id, c.phone)}>Set phone</button>
-                {" · "}{c.email || "no e-mail"}
-                {" · "}{c.vehicle_ids?.length ? `drives ${fleet.filter((f) => c.vehicle_ids!.includes(f.id)).map((f) => f.label).join(", ")}` : "drives any vehicle"}{" "}
-                <button className="secondary small" onClick={() => setCrewEdit({ id: c.id, email: c.email ?? "", vehicles: c.vehicle_ids ?? [], photo: c.photo_url ?? "" })}>E-mail, photo &amp; vehicles</button>
-                {" · "}
-                {c.vetted
-                  ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
-                  : <>Not vetted <button onClick={() => setVetted(c, true)}>Mark vetted</button></>}
-              </p>
-            ))}
-            {crewEdit && (
-              <div className="card" role="group" aria-label="Chauffeur e-mail and vehicles">
-                <label>Job e-mails go to{" "}
-                  <input type="email" value={crewEdit.email} placeholder="name@example.com"
-                    onChange={(e) => setCrewEdit({ ...crewEdit, email: e.target.value })} />
-                </label>
-                <p className="muted" style={{ margin: "6px 0" }}>Photo for the guest's "chauffeur assigned" e-mail (PNG or JPEG, up to 2 MB):</p>
-                <ImageUpload label="Photo" url={crewEdit.photo} onChange={(u) => setCrewEdit({ ...crewEdit, photo: u })} onError={setError} />
-                <p className="muted" style={{ margin: "6px 0" }}>Vehicles this chauffeur may drive (none ticked = any):</p>
-                {fleet.filter((f) => !f.partner_id).map((f) => (
-                  <label key={f.id} style={{ display: "block" }}>
-                    <input type="checkbox" checked={crewEdit.vehicles.includes(f.id)}
-                      onChange={(e) => setCrewEdit({ ...crewEdit, vehicles: e.target.checked ? [...crewEdit.vehicles, f.id] : crewEdit.vehicles.filter((x) => x !== f.id) })} />
-                    {" "}{f.label}
-                  </label>
-                ))}
-                <div className="row">
-                  <button onClick={() => void saveCrewDetails()}>Save</button>
-                  <button className="secondary" onClick={() => setCrewEdit(null)}>Cancel</button>
-                </div>
+            <AwaitingChauffeur crewName={crewName} />
+            {handedOff.length > 0 && (
+              <div className="card liveryos">
+                <h2>Handed to LiveryOS ({handedOff.length})</h2>
+                <p className="muted">LiveryOS drives these with its own chauffeurs and cars, and reports back as it goes.</p>
+                <PagedTable>
+                  <thead><tr><th>Client</th><th>Trip</th><th>Client paid</th><th>LiveryOS price</th><th>Status</th><th>LiveryOS</th></tr></thead>
+                  <tbody>
+                    {handedOff.map((b) => {
+                      const l = b.liveryos!;
+                      return (
+                        <tr key={b.id}>
+                          <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? fmtDateTime(b.pickup_at) : ""}</span></td>
+                          <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
+                          <td>{money(b.total_minor, b.currency)}</td>
+                          <td>{money(l.amount_minor, l.currency)}
+                            {b.currency === l.currency && <><br /><span className="muted">margin {money(b.total_minor - l.amount_minor, l.currency)}</span></>}
+                          </td>
+                          <td><strong>{LIVERYOS_STATUS[l.status] ?? l.status}</strong>
+                            {l.vehicle_plate && <><br /><span className="muted">car {l.vehicle_plate}</span></>}
+                          </td>
+                          <td><span className="muted">booking {l.booking_id}</span>
+                            {l.invoice_id && <><br /><span className="muted">invoice {l.invoice_id}</span></>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </PagedTable>
               </div>
             )}
+        </>) },
+        { id: "live", label: `Trips under way (${assignments.length})`, content: (<>
             <div className="row">
-              <input placeholder="Full name" value={cName}
-                onChange={(e) => setCName(e.target.value)} />
-              <input placeholder="Certificates (comma-sep, optional)" value={cCerts}
-                onChange={(e) => setCCerts(e.target.value)} />
+              <div style={{ flex: 2 }}>
+                {assignments.length === 0 && <p className="muted">No active assignments.</p>}
+                {assignments.map((a) => (
+                  <div key={a.id} className="card">
+                    <span className="badge">{a.status}</span>{" "}
+                    <strong>{bookingOf(a.booking_id)?.client_name || `Booking ${a.booking_id.slice(0, 8)}`}</strong>
+                    {bookingOf(a.booking_id)?.pickup_address && (
+                      <span className="muted"> · {bookingOf(a.booking_id)?.pickup_address} → {bookingOf(a.booking_id)?.dropoff_address}</span>
+                    )}
+                    <p className="muted">
+                      {a.partner_id
+                        ? <>Partner {partners.find((x) => x.id === a.partner_id)?.name ?? a.partner_id.slice(0, 8)} · </>
+                        : null}
+                      Car {carName(a.fleet_resource_id)} · Chauffeur {crewName(a.crew_member_id)}
+                      {a.start_at && a.end_at && (
+                        <>
+                          {" · "}{fmtDateTime(a.start_at)} – {fmtTime(a.end_at)}
+                        </>
+                      )}
+                    </p>
+                    {a.match_reasons && a.match_reasons.length > 0 && (
+                      <p className="muted">
+                        Match {a.match_score}: {a.match_reasons.join(" · ")}
+                      </p>
+                    )}
+                    {next[a.status] && (
+                      <button onClick={() => advance(a, next[a.status])}>
+                        Advance → {next[a.status].replaceAll("_", " ").toLowerCase()}
+                      </button>
+                    )}{" "}
+                    <button onClick={() => clientLink(a)}>Client link</button>{" "}
+                    <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
+                    <SoundtrackButton bookingID={a.booking_id} onError={setError} />
+                    <GuestEmails bookingID={a.booking_id} onError={setError} />
+                    <BookingMoney bookingID={a.booking_id} onError={setError} />
+                    <ChangeBooking bookingID={a.booking_id} onError={setError} />
+                    <BookingAddons bookingID={a.booking_id} onError={setError} />
+                    <TripTimes assignmentID={a.id} onError={setError} />
+                    <FollowFlight bookingID={a.booking_id} onError={setError} />
+                    {!a.crew_member_id && (
+                      <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
+                    )}
+                    {chauffeurLinks[a.id] && (
+                      <p className="muted" style={{ wordBreak: "break-all" }}>
+                        Chauffeur link (copied): {chauffeurLinks[a.id]}
+                      </p>
+                    )}
+                    {trackLinks[a.id] && (
+                      <p className="muted" style={{ wordBreak: "break-all" }}>
+                        Tracking link (copied): {trackLinks[a.id]}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div>
+                <h2>Live feed</h2>
+                <div className="card">
+                  {events.length === 0 && <p className="muted">Waiting for events…</p>}
+                  {events.map((e, i) => <div key={i} className="board-event">{e}</div>)}
+                </div>
+              </div>
             </div>
-            <div className="row">
-              <input placeholder="Languages (fr, en — optional)" value={cLangs}
-                onChange={(e) => setCLangs(e.target.value)} />
-              <input placeholder="Styles (quiet, light, chatty)" value={cStyles}
-                onChange={(e) => setCStyles(e.target.value)} />
-              <button onClick={addCrew} disabled={!cName.trim()}>Add crew</button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="row">
-        <div style={{ flex: 2 }}>
-          {assignments.length === 0 && <p className="muted">No active assignments.</p>}
-          {assignments.map((a) => (
-            <div key={a.id} className="card">
-              <span className="badge">{a.status}</span>{" "}
-              <strong>{bookingOf(a.booking_id)?.client_name || `Booking ${a.booking_id.slice(0, 8)}`}</strong>
-              {bookingOf(a.booking_id)?.pickup_address && (
-                <span className="muted"> · {bookingOf(a.booking_id)?.pickup_address} → {bookingOf(a.booking_id)?.dropoff_address}</span>
-              )}
-              <p className="muted">
-                {a.partner_id
-                  ? <>Partner {partners.find((x) => x.id === a.partner_id)?.name ?? a.partner_id.slice(0, 8)} · </>
-                  : null}
-                Car {carName(a.fleet_resource_id)} · Chauffeur {crewName(a.crew_member_id)}
-                {a.start_at && a.end_at && (
-                  <>
-                    {" · "}{fmtDateTime(a.start_at)} – {fmtTime(a.end_at)}
-                  </>
-                )}
-              </p>
-              {a.match_reasons && a.match_reasons.length > 0 && (
-                <p className="muted">
-                  Match {a.match_score}: {a.match_reasons.join(" · ")}
-                </p>
-              )}
-              {next[a.status] && (
-                <button onClick={() => advance(a, next[a.status])}>
-                  Advance → {next[a.status].replaceAll("_", " ").toLowerCase()}
-                </button>
-              )}{" "}
-              <button onClick={() => clientLink(a)}>Client link</button>{" "}
-              <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
-              <SoundtrackButton bookingID={a.booking_id} onError={setError} />
-              <GuestEmails bookingID={a.booking_id} onError={setError} />
-              <BookingMoney bookingID={a.booking_id} onError={setError} />
-              <ChangeBooking bookingID={a.booking_id} onError={setError} />
-              <BookingAddons bookingID={a.booking_id} onError={setError} />
-              <TripTimes assignmentID={a.id} onError={setError} />
-              <FollowFlight bookingID={a.booking_id} onError={setError} />
-              {!a.crew_member_id && (
-                <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
-              )}
-              {chauffeurLinks[a.id] && (
-                <p className="muted" style={{ wordBreak: "break-all" }}>
-                  Chauffeur link (copied): {chauffeurLinks[a.id]}
-                </p>
-              )}
-              {trackLinks[a.id] && (
-                <p className="muted" style={{ wordBreak: "break-all" }}>
-                  Tracking link (copied): {trackLinks[a.id]}
-                </p>
+        </>) },
+        { id: "fleet", label: "Fleet and crew", content: (<>
+            <div className="card">
+              <h2>Fleet availability</h2>
+              <div className="row">
+                <input aria-label="Available from" type="datetime-local" value={availFrom} onChange={(e) => setAvailFrom(e.target.value)} />
+                <input aria-label="Available until" type="datetime-local" value={availTo} onChange={(e) => setAvailTo(e.target.value)} />
+                <button onClick={checkAvailability} disabled={!availFrom || !availTo}>Check</button>
+              </div>
+              {avail && (
+                avail.length === 0 ? <p className="muted">No active fleet resources.</p> : (
+                  <PagedTable>
+                    <thead><tr><th>Resource</th><th>Status</th><th>Busy windows (turnaround-padded)</th></tr></thead>
+                    <tbody>
+                      {avail.map((r) => (
+                        <tr key={r.fleet_resource_id}>
+                          <td>{r.label || r.fleet_resource_id.slice(0, 8)}</td>
+                          <td>{r.free ? "free" : "busy"}</td>
+                          <td>{r.busy.map((b) =>
+                            `${fmtDateTime(b.start_at)} – ${fmtTime(b.end_at)}`
+                          ).join("; ") || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </PagedTable>
+                )
               )}
             </div>
-          ))}
-        </div>
-        <div>
-          <h2>Live feed</h2>
-          <div className="card">
-            {events.length === 0 && <p className="muted">Waiting for events…</p>}
-            {events.map((e, i) => <div key={i} className="board-event">{e}</div>)}
-          </div>
-        </div>
-      </div>
+            <div className="card">
+              <h2>Fleet &amp; crew</h2>
+              <div className="row">
+                <div style={{ flex: 1 }}>
+                  <h3 style={{ margin: "0 0 6px" }}>Fleet ({fleet.length})</h3>
+                  {fleet.map((f) => (
+                    <p key={f.id} className="muted" style={{ margin: "2px 0" }}>
+                      <strong>{f.label}</strong> · {f.kind}{!f.active && " · inactive"}
+                      {" · "}{f.plate ? <>plate {f.plate} </> : <>no plate </>}
+                      <button className="secondary small" onClick={() => void setPlate(f.id, f.plate)}>Set plate</button>
+                      {" · "}{f.capacity ? `${f.capacity} seats` : "seats not set"}
+                      {f.features?.length ? ` · ${f.features.join(", ")}` : ""}{" "}
+                      <button className="secondary small" onClick={() => void setDetails(f)}>Seats &amp; features</button>
+                    </p>
+                  ))}
+                  <div className="row">
+                    <select aria-label="Vehicle type" value={fKind} onChange={(e) => setFKind(e.target.value)}>
+                      <option value="sedan">sedan</option>
+                      <option value="suv">suv</option>
+                      <option value="van">van</option>
+                      <option value="minibus">minibus</option>
+                      <option value="coach">coach</option>
+                    </select>
+                    <input placeholder="Label (e.g. Mercedes E · 12-AB-34)" value={fLabel}
+                      onChange={(e) => setFLabel(e.target.value)} />
+                    <button onClick={addFleet} disabled={!fLabel.trim()}>Add vehicle</button>
+                  </div>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <h3 style={{ margin: "0 0 6px" }}>Crew ({crew.length})</h3>
+                  {crew.map((c) => (
+                    <p key={c.id} className="muted" style={{ margin: "2px 0" }}>
+                      <strong>{c.full_name}</strong>
+                      {c.certificates?.length > 0 && ` · ${c.certificates.join(", ")}`}
+                      {c.languages?.length ? ` · speaks ${c.languages.join(", ")}` : ""}
+                      {c.styles?.length ? ` · ${c.styles.join("/")} style` : ""}
+                      {!c.active && " · inactive"}
+                      {" · "}{c.phone || "no phone"}{" "}
+                      <button className="secondary small" onClick={() => void setPhone(c.id, c.phone)}>Set phone</button>
+                      {" · "}{c.email || "no e-mail"}
+                      {" · "}{c.vehicle_ids?.length ? `drives ${fleet.filter((f) => c.vehicle_ids!.includes(f.id)).map((f) => f.label).join(", ")}` : "drives any vehicle"}{" "}
+                      <button className="secondary small" onClick={() => setCrewEdit({ id: c.id, email: c.email ?? "", vehicles: c.vehicle_ids ?? [], photo: c.photo_url ?? "" })}>E-mail, photo &amp; vehicles</button>
+                      {" · "}
+                      {c.vetted
+                        ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
+                        : <>Not vetted <button onClick={() => setVetted(c, true)}>Mark vetted</button></>}
+                    </p>
+                  ))}
+                  {crewEdit && (
+                    <div className="card" role="group" aria-label="Chauffeur e-mail and vehicles">
+                      <label>Job e-mails go to{" "}
+                        <input type="email" value={crewEdit.email} placeholder="name@example.com"
+                          onChange={(e) => setCrewEdit({ ...crewEdit, email: e.target.value })} />
+                      </label>
+                      <p className="muted" style={{ margin: "6px 0" }}>Photo for the guest's "chauffeur assigned" e-mail (PNG or JPEG, up to 2 MB):</p>
+                      <ImageUpload label="Photo" url={crewEdit.photo} onChange={(u) => setCrewEdit({ ...crewEdit, photo: u })} onError={setError} />
+                      <p className="muted" style={{ margin: "6px 0" }}>Vehicles this chauffeur may drive (none ticked = any):</p>
+                      {fleet.filter((f) => !f.partner_id).map((f) => (
+                        <label key={f.id} style={{ display: "block" }}>
+                          <input type="checkbox" checked={crewEdit.vehicles.includes(f.id)}
+                            onChange={(e) => setCrewEdit({ ...crewEdit, vehicles: e.target.checked ? [...crewEdit.vehicles, f.id] : crewEdit.vehicles.filter((x) => x !== f.id) })} />
+                          {" "}{f.label}
+                        </label>
+                      ))}
+                      <div className="row">
+                        <button onClick={() => void saveCrewDetails()}>Save</button>
+                        <button className="secondary" onClick={() => setCrewEdit(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="row">
+                    <input placeholder="Full name" value={cName}
+                      onChange={(e) => setCName(e.target.value)} />
+                    <input placeholder="Certificates (comma-sep, optional)" value={cCerts}
+                      onChange={(e) => setCCerts(e.target.value)} />
+                  </div>
+                  <div className="row">
+                    <input placeholder="Languages (fr, en — optional)" value={cLangs}
+                      onChange={(e) => setCLangs(e.target.value)} />
+                    <input placeholder="Styles (quiet, light, chatty)" value={cStyles}
+                      onChange={(e) => setCStyles(e.target.value)} />
+                    <button onClick={addCrew} disabled={!cName.trim()}>Add crew</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+        </>) },
+      ]} />
     </div>
   );
 }

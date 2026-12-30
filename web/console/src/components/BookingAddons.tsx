@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
 import { fmtDateTime } from "../time";
+import PagedTable from "./PagedTable";
 
 // DDPortugal CON-04: add an experience to a confirmed booking. The price goes on the booking (and the partner's
 // open statement when it is billed to a desk); the supplier's cost goes on the booking's costs.
@@ -39,13 +40,13 @@ export default function BookingAddons({ bookingID, onError }: { bookingID: strin
       </div>
       {!data && <p className="muted">Loading…</p>}
       {booked.length > 0 && (
-        <table>
+        <PagedTable>
           <thead><tr><th>Experience</th><th>When</th><th>Guests</th><th>Price</th><th /></tr></thead>
           <tbody>{booked.map((b) => (
             <tr key={b.id}><td>{b.experience_name}</td><td>{fmtDateTime(b.slot_at)}</td><td>{b.guests}</td><td>{money(b.price_minor, b.currency)}</td>
               <td><button className="secondary small" disabled={busy} onClick={() => void remove(b.id)}>Remove</button></td></tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
       {data && data.offers.length === 0 && <p className="muted">No experiences run on this day.</p>}
       {data?.offers.map(({ experience: e, slots }) => (

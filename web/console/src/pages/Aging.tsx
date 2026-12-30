@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import PagedTable from "../components/PagedTable";
 
 // Aging (Phase 69): the operator's receivables queue — the Phase 67
 // derived aging view as a first-class console page. Every number is
@@ -121,7 +122,7 @@ export default function Aging() {
         </div>
       )}
 
-      <table>
+      <PagedTable>
         <thead>
           <tr>
             <th>Partner</th><th>CCY</th><th>Open</th><th>Current</th>
@@ -151,7 +152,7 @@ export default function Aging() {
             <tr><td colSpan={10} className="muted">Nothing outstanding — no issued, unsettled statements.</td></tr>
           )}
         </tbody>
-      </table>
+      </PagedTable>
       {error && <p className="error">{error}</p>}
     </section>
   );

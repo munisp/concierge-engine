@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "./PagedTable";
 
 // DDPortugal DSP-08: what really happened on a trip — times, lateness, waiting, distance and problems reported.
 type LogEntry = { id: string; kind: string; value: string; note?: string; by?: string; at: string };
@@ -32,7 +33,7 @@ export default function TripTimes({ assignmentID, onError }: { assignmentID: str
         <strong>Trip times</strong>
         <button className="secondary small" onClick={() => setAct(null)}>Close</button>
       </div>
-      <table>
+      <PagedTable>
         <tbody>
           <tr><td>Pick-up time</td><td>{t(act.scheduled_pickup)}</td></tr>
           <tr><td>Set off</td><td>{t(act.started_at)}</td></tr>
@@ -41,7 +42,7 @@ export default function TripTimes({ assignmentID, onError }: { assignmentID: str
           <tr><td>Dropped off</td><td>{t(act.completed_at)}{act.trip_minutes ? ` · ${act.trip_minutes} min trip` : ""}</td></tr>
           <tr><td>Distance</td><td>{act.distance_km ? `${act.distance_km} km` : "—"}</td></tr>
         </tbody>
-      </table>
+      </PagedTable>
       {act.exceptions.length > 0 && (
         <ul>{act.exceptions.map((e) => <li key={e.id}>{fmtDateTime(e.at)} · <strong>{label(e.value)}</strong>{e.note ? `: ${e.note}` : ""} ({e.by})</li>)}</ul>
       )}

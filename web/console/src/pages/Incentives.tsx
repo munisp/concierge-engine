@@ -2,6 +2,7 @@ import { useDefaultCurrency } from "../currency";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal INC-01..04: partner growth against a baseline, tiers that earn a credit, targets, and awards
 // applied as a credit note on the partner's statement. Owner only (the server checks).
@@ -69,7 +70,7 @@ export default function Incentives() {
           </label>
         </div>
         <p className="muted">Revenue is net of VAT, by pick-up date. Growth is measured against the baseline; the tier reached sets the credit.</p>
-        <table>
+        <PagedTable>
           <thead><tr><th>Partner</th><th>Bookings</th><th>Revenue</th><th>Baseline</th><th>Growth</th><th>Target</th><th>Tier</th><th>Credit</th><th>Next tier</th><th /></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={10} className="muted">No partner bookings or targets in this period.</td></tr>}
@@ -95,7 +96,7 @@ export default function Incentives() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
 
       <div className="card">
@@ -123,13 +124,13 @@ export default function Incentives() {
             <option value="same_period_last_year">Same period last year</option><option value="previous_period">The period before</option></select></label>
           <label>Smallest baseline that counts<input value={((s.min_baseline_minor ?? 0) / 100).toFixed(2)} onChange={(e) => setSt({ ...s, min_baseline_minor: toMinor(e.target.value) })} style={{ width: 110 }} /></label>
         </div>
-        <table>
+        <PagedTable>
           <thead><tr><th>Tier</th><th>Growth from</th><th>Credit (% of revenue)</th><th /></tr></thead>
           <tbody>{s.tiers.map((t, i) => (
             <tr key={t.key}><td>{t.label}</td><td>{t.min_growth_pct}%</td><td>{t.credit_pct}%</td>
               <td><button className="secondary small" onClick={() => setSt({ ...s, tiers: s.tiers.filter((_, j) => j !== i) })}>Remove</button></td></tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
         <div className="row" style={{ gap: 6 }}>
           <input value={newTier.label} onChange={(e) => setNewTier({ ...newTier, label: e.target.value })} placeholder="Tier name, e.g. Platinum" />
           <input value={newTier.growth} onChange={(e) => setNewTier({ ...newTier, growth: e.target.value })} placeholder="Growth %" style={{ width: 90 }} />

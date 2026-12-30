@@ -2,6 +2,7 @@ import { useBusinessCurrency } from "../currency";
 import { useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
+import PagedTable from "./PagedTable";
 
 // DDPortugal Release 2: costs (fuel, tolls, a supplier...) and extras (waiting time, extra km...) on one booking,
 // with its contribution when the signed-in user is the owner.
@@ -69,7 +70,7 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
         <button className="secondary small" onClick={() => setOpen(false)}>Close</button>
       </div>
       {rows.length === 0 ? <p className="muted">Nothing recorded yet.</p> : (
-        <table>
+        <PagedTable>
           <thead><tr><th>Type</th><th>What</th><th>Amount</th><th>Note</th><th /></tr></thead>
           <tbody>{rows.map((e) => (
             <tr key={e.id}>
@@ -80,7 +81,7 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
               <td><button className="secondary small" onClick={() => void remove(e)}>Remove</button></td>
             </tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
       <div className="row" style={{ gap: 6, alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
         <label>Type
@@ -112,7 +113,7 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
           {rate.free_units ? `, the first ${rate.free_units} free` : ""}. Added to the partner's open statement when the booking is billed there.</p>
       )}
       {profit && (
-        <table style={{ marginTop: 8 }}>
+        <PagedTable style={{ marginTop: 8 }}>
           <tbody>
             <tr><td>Fare (without VAT)</td><td>{money(profit.fare_minor, profit.currency)}</td></tr>
             <tr><td>Extras (without VAT)</td><td>{money(profit.extras_minor, profit.currency)}</td></tr>
@@ -127,7 +128,7 @@ export default function BookingMoney({ bookingID, onError }: { bookingID: string
             <tr><td>− Overhead share</td><td>{money(profit.overhead_minor, profit.currency)}</td></tr>
             <tr><td><strong>Net</strong></td><td><strong>{money(profit.net_minor, profit.currency)}</strong></td></tr>
           </tbody>
-        </table>
+        </PagedTable>
       )}
       {profit?.notes?.map((n) => <p key={n} className="muted">{n}</p>)}
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal CON-01..03: suppliers and their terms, the experiences they run, and what each one earns.
 type Partner = { id: string; name: string };
@@ -22,7 +23,7 @@ function ReportTable({ title, rows }: { title: string; rows: Row[] }) {
   return (
     <>
       <h3>{title}</h3>
-      <table>
+      <PagedTable>
         <thead><tr><th>Name</th><th>Bookings</th><th>Guests</th><th>Removed</th><th>Revenue</th><th>Supplier cost</th><th>Margin</th></tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={7} className="muted">Nothing booked in this period.</td></tr>}
@@ -31,7 +32,7 @@ function ReportTable({ title, rows }: { title: string; rows: Row[] }) {
               <td>{money(r.revenue_minor, r.currency)}</td><td>{money(r.cost_minor, r.currency)}</td><td><strong>{money(r.margin_minor, r.currency)}</strong></td></tr>
           ))}
         </tbody>
-      </table>
+      </PagedTable>
     </>
   );
 }
@@ -80,7 +81,7 @@ export default function Experiences() {
 
       <div className="card">
         <h2>Suppliers</h2>
-        <table>
+        <PagedTable>
           <thead><tr><th>Supplier</th><th>Our commission</th><th>We pay after</th><th>Cancellation terms</th><th>Contact</th><th /></tr></thead>
           <tbody>
             {terms.length === 0 && <tr><td colSpan={6} className="muted">No supplier terms yet. Pick a partner below to add them.</td></tr>}
@@ -90,7 +91,7 @@ export default function Experiences() {
                 <td><button className="secondary small" onClick={() => setEdit(t)}>Change</button></td></tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
         {!edit && (
           <label>Add terms for <select value="" onChange={(e) => {
             const p = partners.find((x) => x.id === e.target.value);
@@ -120,7 +121,7 @@ export default function Experiences() {
 
       <div className="card">
         <h2>What they run</h2>
-        <table>
+        <PagedTable>
           <thead><tr><th>Experience</th><th>Supplier</th><th>Price per guest</th><th>Supplier cost</th><th>Days</th><th>Starts</th><th>Places</th><th>On sale</th><th /></tr></thead>
           <tbody>
             {exps.length === 0 && <tr><td colSpan={9} className="muted">No experiences yet.</td></tr>}
@@ -131,7 +132,7 @@ export default function Experiences() {
                 <td><button className="secondary small" onClick={() => openExp(e)}>Change</button></td></tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
         {!draft && <button className="secondary" disabled={partners.length === 0} onClick={() => openExp(blankExp(terms[0]?.partner_id ?? partners[0]?.id ?? ""))}>Add an experience</button>}
         {draft && (
           <div className="card">

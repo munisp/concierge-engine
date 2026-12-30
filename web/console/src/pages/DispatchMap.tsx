@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { fmtTime } from "../time";
 import { TILE, TILE_URL, fitZoom, project, type LatLng } from "../components/LiveMap";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal DSP-04: one day's jobs on a map, where the cars on a live trip are now, and chauffeurs who
 // cannot reach their next pick-up in time.
@@ -104,7 +105,7 @@ export default function DispatchMap() {
       )}
       <div className="card">
         <DayMapView jobs={jobs} picked={picked} onPick={setPicked} />
-        <table>
+        <PagedTable>
           <thead><tr><th>#</th><th>Pick-up</th><th>Guest</th><th>From</th><th>To</th><th>Chauffeur</th><th>Car</th><th>Now</th></tr></thead>
           <tbody>
             {jobs.length === 0 && <tr><td colSpan={8} className="muted">No jobs on this day.</td></tr>}
@@ -121,7 +122,7 @@ export default function DispatchMap() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
     </div>
   );

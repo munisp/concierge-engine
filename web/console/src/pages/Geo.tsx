@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "../components/PagedTable";
 
 // Phase 11 geo console: service-area CRUD, serviceability tester, partner
 // proximity — operator UI over the Phase 6 geo routes.
@@ -67,7 +68,7 @@ export default function Geo() {
       {err && <p className="error">{err}</p>}
 
       <h2>Areas ({areas.length})</h2>
-      <table>
+      <PagedTable>
         <thead><tr><th>Name</th><th>Vertices</th><th>Created</th></tr></thead>
         <tbody>
           {areas.map((a) => (
@@ -79,7 +80,7 @@ export default function Geo() {
           ))}
           {areas.length === 0 && <tr><td colSpan={3}>No service areas defined yet.</td></tr>}
         </tbody>
-      </table>
+      </PagedTable>
 
       <h2>Define an area</h2>
       <p className="muted">One vertex per line as <code>lat,lng</code> (at least 3).</p>
@@ -97,7 +98,7 @@ export default function Geo() {
       {nearest.length > 0 && (
         <>
           <h2>Nearest vetted partners</h2>
-          <table>
+          <PagedTable>
             <thead><tr><th>Partner</th><th>Distance (km)</th></tr></thead>
             <tbody>
               {nearest.map((p) => (
@@ -107,7 +108,7 @@ export default function Geo() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
         </>
       )}
     </section>

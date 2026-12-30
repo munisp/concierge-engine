@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { getSession, signOut } from "../auth";
 import { setBusinessZone } from "../time";
+import PagedTable from "../components/PagedTable";
 
 type Service = { id: string; name: string; currency: string; from_minor: number };
 type Me = {
@@ -225,7 +226,7 @@ function RidesList({ rides, zone, guestWord, hotel }: { rides: Ride[]; zone: str
   }
   return (
     <div className="card">
-      <table className="desk-rides">
+      <PagedTable className="desk-rides">
         <thead><tr><th>{guestWord}</th><th>Trip</th><th>Pick-up</th><th>Price</th><th>Status</th><th /></tr></thead>
         <tbody>
           {rides.map((r) => (
@@ -246,7 +247,7 @@ function RidesList({ rides, zone, guestWord, hotel }: { rides: Ride[]; zone: str
             </tr>
           ))}
         </tbody>
-      </table>
+      </PagedTable>
     </div>
   );
 }
@@ -271,13 +272,13 @@ function Statements({ statements, monthly }: { statements: Statement[]; monthly:
             {s.due_at && s.state === "ISSUED" && ` · due by ${new Date(s.due_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`}
           </p>
           {s.lines && s.lines.length > 0 && (
-            <table>
+            <PagedTable>
               <tbody>
                 {s.lines.map((l) => (
                   <tr key={l.booking_id}><td>{l.guest_name || "Guest"}</td><td className="mono muted">{s.references?.[l.booking_id] ?? l.booking_id.slice(0, 8).toUpperCase()}</td><td style={{ textAlign: "right" }}>{money(l.amount_minor, s.currency)}</td></tr>
                 ))}
               </tbody>
-            </table>
+            </PagedTable>
           )}
           {s.pay_url && <p><a className="btn" href={s.pay_url}>Pay this statement</a></p>}
         </div>

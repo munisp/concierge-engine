@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, getTenantId, openApiFile } from "../api";
+import PagedTable from "../components/PagedTable";
 
 // Tenant onboarding wizard (Phase 27): the setup journey as a live checklist.
 // Step statuses are DERIVED server-side from real resources (catalog, areas,
@@ -132,7 +133,7 @@ export default function Onboarding() {
                 </span>
               </h3>
               <p className="muted" style={{ margin: "0 0 8px" }}>{blurb}</p>
-              <table>
+              <PagedTable>
                 <tbody>
                   {steps.map((s) => (
                     <tr key={s.id}>
@@ -155,7 +156,7 @@ export default function Onboarding() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </PagedTable>
             </div>
           );
         })}

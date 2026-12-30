@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, apiFetch } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "./PagedTable";
 
 // DDPortugal guest e-mails for one booking: what was sent, a preview in English or Portuguese, and send again.
 type Notice = { key: string; kind: string; lang: string; recipients: string[]; status: string; subject: string; sent_at: string; delivery?: string; follow_up?: string };
@@ -40,7 +41,7 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
         <button className="secondary small" onClick={() => { setOpen(false); setPreview(""); }}>Close</button>
       </div>
       {rows.length === 0 ? <p className="muted">None sent yet.</p> : (
-        <table>
+        <PagedTable>
           <thead><tr><th>When</th><th>E-mail</th><th>To</th><th>Result</th><th>Delivery</th></tr></thead>
           <tbody>{rows.map((n) => (
             <tr key={n.key}>
@@ -51,7 +52,7 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
               <td>{n.delivery ? (DELIVERY[n.delivery] ?? n.delivery) : "—"}{n.follow_up && <div className="error">Follow up: {n.follow_up}</div>}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
       {KINDS.map(([k, label]) => (
         <div key={k} className="row" style={{ gap: 6, alignItems: "center", marginTop: 6 }}>

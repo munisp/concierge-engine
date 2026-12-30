@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDate } from "../time";
 import ExportCSV from "../components/ExportCSV";
+import PagedTable from "../components/PagedTable";
 
 // Phase 36: lead engine — pipeline board, capture form and conversion
 // actions for person / corporate / partner / event leads.
@@ -376,7 +377,7 @@ export default function Leads() {
           })}
         </div>
       ) : (
-        <table>
+        <PagedTable>
           <thead>
             <tr>
               <th>Lead</th><th>Kind</th><th>Score</th><th>Status</th><th>Source</th><th>Contact</th><th>Captured</th><th></th>
@@ -407,7 +408,7 @@ export default function Leads() {
               <tr><td colSpan={8}>No leads yet — capture one above, bulk-import a list, or post to /site/{"{slug}"}/leads.</td></tr>
             )}
           </tbody>
-        </table>
+        </PagedTable>
       )}
     </section>
   );

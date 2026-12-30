@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "./PagedTable";
 
 // DDPortugal BKG-03: change a confirmed booking with a reason; every change is kept (who, when, why, before
 // and after) and the guest and partner get the "booking updated" e-mail. The price is changed separately.
@@ -89,7 +90,7 @@ export default function ChangeBooking({ bookingID, onError, onSaved }: { booking
         </>
       )}
       {data && data.amendments.length > 0 && (
-        <table style={{ marginTop: 8 }}>
+        <PagedTable style={{ marginTop: 8 }}>
           <thead><tr><th>When</th><th>Who</th><th>Why</th><th>What changed</th></tr></thead>
           <tbody>{data.amendments.slice().reverse().map((a) => (
             <tr key={a.id}>
@@ -99,7 +100,7 @@ export default function ChangeBooking({ bookingID, onError, onSaved }: { booking
               <td>{a.changes.map((c) => <div key={c.field}>{LABEL[c.field] ?? c.field}: {c.before || "—"} → {c.after || "—"}</div>)}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import { useBusinessCurrency } from "../currency";
 import { useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api } from "../api";
+import PagedTable from "../components/PagedTable";
 
 // Referral network (Phase 3): cross-tenant demand handoffs with commission
 // settlement — the network-effect KPI surface.
@@ -115,7 +116,7 @@ export default function Referrals() {
 
       <section>
         <h2>Referrals</h2>
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Client</th><th>Summary</th><th>Est. value</th><th>Fee</th><th>State</th><th>Commission</th><th /></tr>
           </thead>
@@ -139,7 +140,7 @@ export default function Referrals() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </section>
     </div>
   );

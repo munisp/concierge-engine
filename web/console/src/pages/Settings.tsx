@@ -5,6 +5,8 @@ import { fmtDateTime, setBusinessZone } from "../time";
 import ExportCSV from "../components/ExportCSV";
 import ImageUpload from "../components/ImageUpload";
 import { CaptureKPICard, ConnectedServicesCard, PrivacyNoticeCard } from "../components/Wave5Cards";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
 
 // Tenant settings (Phase 24): every config object that was API-only now has
 // an editor. Each card PUTs ONLY its own object — the API applies patches
@@ -282,7 +284,7 @@ function PriceChangeLog() {
     <div className="card">
       <h2>Price-change log</h2>
       {rows.length === 0 ? <p className="muted">No price changes yet.</p> : (
-        <table>
+        <PagedTable>
           <thead><tr><th>When</th><th>Who</th><th>What</th><th>Before</th><th>After</th><th>Reason</th></tr></thead>
           <tbody>
             {rows.map((r, i) => (
@@ -296,7 +298,7 @@ function PriceChangeLog() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       )}
     </div>
   );
@@ -395,7 +397,7 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
       }} />
       <h3>Recent charges <ExportCSV list="cancellations" label="CSV" /></h3>
       {charges.length === 0 ? <p className="muted">None yet.</p> : (
-        <table>
+        <PagedTable>
           <thead><tr><th>When</th><th>Booking</th><th>Type</th><th>Hours to pickup</th><th>Booking total</th><th>Fee</th><th>Billed</th></tr></thead>
           <tbody>
             {charges.map((c) => (
@@ -410,7 +412,7 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       )}
     </div>
   );
@@ -524,302 +526,316 @@ export default function Settings() {
     <div>
       <h1>Settings — {tenant.name}</h1>
 
-      <BusinessBasics tenant={tenant} />
-      <CommissionBaseCard tenant={tenant} />
-      <CancellationCard tenant={tenant} />
-      <GuestEmailSettings />
-      <ConnectedServicesCard />
-      <CaptureKPICard />
-      <PriceChangeLog />
-      <div className="card">
-        <h2>Download all your business data</h2>
-        <p className="muted">One zip file with a spreadsheet (CSV) for each list — clients, bookings, trips, fleet, chauffeurs,
-          partners, statements, payouts, reviews and more — and your settings. Secrets such as API keys are left out.
-          Only the business owner can download it.</p>
-        <ExportCSV list="all" label="Download everything (zip)" />
-      </div>
+      <Tabs tabs={[
+        { id: "business", label: "Business", content: (<>
+            <BusinessBasics tenant={tenant} />
+            <div className="card">
+              <h2>Tax</h2>
+              <label>Engine</label>
+              <select aria-label="Engine" value={taxEngine} onChange={(e) => setTaxEngine(e.target.value)}>
+                <option value="">none (B2B/exempt)</option>
+                <option value="flat">flat rate (VAT/GST)</option>
+                <option value="stripe-tax">Stripe Tax (live)</option>
+              </select>
+              <label>Registration country (ISO alpha-2)</label>
+              <input aria-label="Registration country (ISO alpha-2)" value={taxCountry} maxLength={2} placeholder="NL"
+                onChange={(e) => setTaxCountry(e.target.value.toUpperCase())} />
+              <label>Rate (basis points — 2100 = 21%)</label>
+              <input aria-label="Rate (basis points — 2100 = 21%)" type="number" value={vatBP} onChange={(e) => setVatBP(Number(e.target.value))} />
+              <label>
+                <input type="checkbox" checked={taxInclusive}
+                  onChange={(e) => setTaxInclusive(e.target.checked)} /> Prices include tax (EU B2C)
+              </label>
+              <p />
+              <SaveButton onSave={() => save({
+                tax_config: { engine: taxEngine, country: taxCountry, vat_rate_bp: vatBP,
+                  prices_include_tax: taxInclusive },
+              })} />
+            </div>
 
-      <div className="card">
-        <h2>Operator roster</h2>
-        <p className="muted">
-          WhatsApp numbers that receive SLA-failure alerts. Empty = platform-global
-          operator number. Comma-separated.
-        </p>
-        <input style={{ width: "100%" }} value={alertPhones}
-          onChange={(e) => setAlertPhones(e.target.value)}
-          placeholder="+9715…, +234…" />
-        <p />
-        <SaveButton onSave={() => save({
-          operator_config: {
-            alert_phones: alertPhones.split(",").map((p) => p.trim()).filter(Boolean),
-          },
-        })} />
-      </div>
+            <div className="card">
+              <h2>Payment rails</h2>
+              <label>
+                <input type="checkbox" checked={disableStripe}
+                  onChange={(e) => setDisableStripe(e.target.checked)} /> Disable Stripe
+              </label>
+              <label>
+                <input type="checkbox" checked={disablePaystack}
+                  onChange={(e) => setDisablePaystack(e.target.checked)} /> Disable Paystack
+              </label>
+              <p />
+              <SaveButton onSave={() => save({
+                payment_config: { disable_stripe: disableStripe, disable_paystack: disablePaystack },
+              })} />
+            </div>
 
-      <div className="card">
-        <h2>Dispatch scheduling</h2>
-        <p className="muted">
-          Turnaround buffer pads each trip's end (cleaning/repositioning); default
-          duration sizes windows when the booking carries no hours.
-        </p>
-        <label>Turnaround buffer (minutes)</label>
-        <input aria-label="Turnaround buffer (minutes)" type="number" value={turnaround}
-          onChange={(e) => setTurnaround(Number(e.target.value))} />
-        <label>Default service duration (minutes)</label>
-        <input aria-label="Default service duration (minutes)" type="number" value={duration}
-          onChange={(e) => setDuration(Number(e.target.value))} />
-        <label>Guest tracking link stays open after the trip (hours)</label>
-        <input type="number" min={1} max={2160} value={trackHours} aria-label="Tracking link hours"
-          onChange={(e) => setTrackHours(Number(e.target.value))} />
-        <label>Own chauffeurs should confirm a job within (minutes)</label>
-        <input type="number" min={1} max={1440} value={ackMins} aria-label="Confirm within minutes"
-          onChange={(e) => setAckMins(Number(e.target.value))} />
-        <label>Warn about a possible double booking when one guest's pick-ups are within (minutes)</label>
-        <input type="number" min={1} max={10080} value={dupMins} aria-label="Double booking window minutes"
-          onChange={(e) => setDupMins(Number(e.target.value))} />
-        <label><input type="checkbox" checked={dupOff} onChange={(e) => setDupOff(e.target.checked)} /> No double-booking warnings</label>
-        <p />
-        <SaveButton onSave={() => save({
-          dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration, tracking_link_hours: trackHours, ack_within_minutes: ackMins,
-            duplicate_window_minutes: dupMins, duplicate_check_off: dupOff },
-        })} />
-      </div>
+        </>) },
+        { id: "prices", label: "Prices and commission", content: (<>
+            <CommissionBaseCard tenant={tenant} />
+            <CancellationCard tenant={tenant} />
+            <PriceChangeLog />
+        </>) },
+        { id: "emails", label: "Guest e-mails", content: (<>
+            <GuestEmailSettings />
+            <div className="card">
+              <h2>Outreach &amp; SLA</h2>
+              <label>Marketing sends per client per 7 days (0 = platform default of 3)</label>
+              <input aria-label="Marketing sends per client per 7 days (0 = platform default of 3)" type="number" value={mktCap} onChange={(e) => setMktCap(Number(e.target.value))} />
+              <label>Quote SLA (seconds)</label>
+              <input aria-label="Quote SLA (seconds)" type="number" value={quoteSLA} onChange={(e) => setQuoteSLA(Number(e.target.value))} />
+              <p />
+              <SaveButton onSave={() => save({ outreach_config: { marketing_cap_7d: mktCap } })} />
+              <p />
+              <SaveButton onSave={() => save({ sla_config: { quote_sla_seconds: quoteSLA } })} />
+            </div>
+        </>) },
+        { id: "operations", label: "Operations", content: (<>
+            <div className="card">
+              <h2>Operator roster</h2>
+              <p className="muted">
+                WhatsApp numbers that receive SLA-failure alerts. Empty = platform-global
+                operator number. Comma-separated.
+              </p>
+              <input style={{ width: "100%" }} value={alertPhones}
+                onChange={(e) => setAlertPhones(e.target.value)}
+                placeholder="+9715…, +234…" />
+              <p />
+              <SaveButton onSave={() => save({
+                operator_config: {
+                  alert_phones: alertPhones.split(",").map((p) => p.trim()).filter(Boolean),
+                },
+              })} />
+            </div>
 
-      <div className="card">
-        <h2>Client lifecycle (always-on engagement)</h2>
-        <p className="muted">
-          The lifecycle sweeper runs hourly. Post-trip follow-ups go out as
-          service messages (no marketing consent needed); win-backs are
-          marketing — clients who never opted in are held, never contacted.
-        </p>
-        <label>
-          <input type="checkbox" checked={lcDisabled}
-            onChange={(e) => setLcDisabled(e.target.checked)} /> Disable lifecycle follow-ups
-        </label>
-        <label>Post-trip follow-up delay (hours)</label>
-        <input aria-label="Post-trip follow-up delay (hours)" type="number" value={lcPostTrip}
-          onChange={(e) => setLcPostTrip(Number(e.target.value))} />
-        <label>Win-back after days without a booking</label>
-        <input aria-label="Win-back after days without a booking" type="number" value={lcWinBack}
-          onChange={(e) => setLcWinBack(Number(e.target.value))} />
-        <label>Nudge dormant leads after days without a first booking</label>
-        <input aria-label="Nudge dormant leads after days without a first booking" type="number" value={lcLeadNudge}
-          onChange={(e) => setLcLeadNudge(Number(e.target.value))} />
-        <p />
-        <SaveButton onSave={() => save({
-          lifecycle_config: { disabled: lcDisabled, post_trip_hours: lcPostTrip, win_back_days: lcWinBack, lead_nudge_days: lcLeadNudge },
-        })} />{" "}
-        <RunFollowUps />
-      </div>
+            <div className="card">
+              <h2>Dispatch scheduling</h2>
+              <p className="muted">
+                Turnaround buffer pads each trip's end (cleaning/repositioning); default
+                duration sizes windows when the booking carries no hours.
+              </p>
+              <label>Turnaround buffer (minutes)</label>
+              <input aria-label="Turnaround buffer (minutes)" type="number" value={turnaround}
+                onChange={(e) => setTurnaround(Number(e.target.value))} />
+              <label>Default service duration (minutes)</label>
+              <input aria-label="Default service duration (minutes)" type="number" value={duration}
+                onChange={(e) => setDuration(Number(e.target.value))} />
+              <label>Guest tracking link stays open after the trip (hours)</label>
+              <input type="number" min={1} max={2160} value={trackHours} aria-label="Tracking link hours"
+                onChange={(e) => setTrackHours(Number(e.target.value))} />
+              <label>Own chauffeurs should confirm a job within (minutes)</label>
+              <input type="number" min={1} max={1440} value={ackMins} aria-label="Confirm within minutes"
+                onChange={(e) => setAckMins(Number(e.target.value))} />
+              <label>Warn about a possible double booking when one guest's pick-ups are within (minutes)</label>
+              <input type="number" min={1} max={10080} value={dupMins} aria-label="Double booking window minutes"
+                onChange={(e) => setDupMins(Number(e.target.value))} />
+              <label><input type="checkbox" checked={dupOff} onChange={(e) => setDupOff(e.target.checked)} /> No double-booking warnings</label>
+              <p />
+              <SaveButton onSave={() => save({
+                dispatch_config: { turnaround_minutes: turnaround, default_duration_minutes: duration, tracking_link_hours: trackHours, ack_within_minutes: ackMins,
+                  duplicate_window_minutes: dupMins, duplicate_check_off: dupOff },
+              })} />
+            </div>
 
-      <div className="card">
-        <h2>Data retention &amp; minimization</h2>
-        <p className="muted">
-          Storage limitation (GDPR Art. 5(1)(e)) runs hourly. Geo stamps are
-          permanently purged after their window — location breadcrumbs are the
-          most sensitive data we hold. Message bodies in CLOSED conversations
-          are scrubbed to a provenance marker (the row and timestamps survive,
-          so threads and counts stay honest). Attribution events are purged
-          after their window. Financial records, the consent evidence ledger
-          and the audit log are exempt — accounting retention outranks
-          minimization for those. Per category: 0 = platform default,
-          a negative number = never purge that category.
-        </p>
-        <label>
-          <input type="checkbox" checked={retDisabled}
-            onChange={(e) => setRetDisabled(e.target.checked)} /> Disable retention sweeps for this tenant
-        </label>
-        <label>Keep geo stamps (days, default 90)</label>
-        <input aria-label="Keep geo stamps (days, default 90)" type="number" value={retGeoDays}
-          onChange={(e) => setRetGeoDays(Number(e.target.value))} />
-        <label>Keep message bodies in closed conversations (days, default 730)</label>
-        <input aria-label="Keep message bodies in closed conversations (days, default 730)" type="number" value={retMsgDays}
-          onChange={(e) => setRetMsgDays(Number(e.target.value))} />
-        <label>Keep attribution events (days, default 730)</label>
-        <input aria-label="Keep attribution events (days, default 730)" type="number" value={retAttrDays}
-          onChange={(e) => setRetAttrDays(Number(e.target.value))} />
-        <p />
-        <SaveButton onSave={() => save({
-          retention_config: { disabled: retDisabled, geo_stamps_days: retGeoDays,
-            message_bodies_days: retMsgDays, attribution_days: retAttrDays },
-        })} />{" "}
-        <RunRetention />
-      </div>
-      <PrivacyNoticeCard />
+            <ConnectedServicesCard />
+        </>) },
+        { id: "growth", label: "Growth", content: (<>
+            <CaptureKPICard />
+            <div className="card">
+              <h2>Client lifecycle (always-on engagement)</h2>
+              <p className="muted">
+                The lifecycle sweeper runs hourly. Post-trip follow-ups go out as
+                service messages (no marketing consent needed); win-backs are
+                marketing — clients who never opted in are held, never contacted.
+              </p>
+              <label>
+                <input type="checkbox" checked={lcDisabled}
+                  onChange={(e) => setLcDisabled(e.target.checked)} /> Disable lifecycle follow-ups
+              </label>
+              <label>Post-trip follow-up delay (hours)</label>
+              <input aria-label="Post-trip follow-up delay (hours)" type="number" value={lcPostTrip}
+                onChange={(e) => setLcPostTrip(Number(e.target.value))} />
+              <label>Win-back after days without a booking</label>
+              <input aria-label="Win-back after days without a booking" type="number" value={lcWinBack}
+                onChange={(e) => setLcWinBack(Number(e.target.value))} />
+              <label>Nudge dormant leads after days without a first booking</label>
+              <input aria-label="Nudge dormant leads after days without a first booking" type="number" value={lcLeadNudge}
+                onChange={(e) => setLcLeadNudge(Number(e.target.value))} />
+              <p />
+              <SaveButton onSave={() => save({
+                lifecycle_config: { disabled: lcDisabled, post_trip_hours: lcPostTrip, win_back_days: lcWinBack, lead_nudge_days: lcLeadNudge },
+              })} />{" "}
+              <RunFollowUps />
+            </div>
 
-      <StorageCard />
+            <div className="card">
+              <h2>Acquisition (pay-for-performance)</h2>
+              <p className="muted">
+                When the platform sources a client's first booking through one of the
+                channels below (first-touch attribution), the fee applies to the
+                captured amount. Refunds claw it back. The cohort goal paces the
+                tenant on the Growth board and via weekly operator alerts.
+              </p>
+              <label>
+                <input type="checkbox" checked={acqDisabled}
+                  onChange={(e) => setAcqDisabled(e.target.checked)} /> Disable acquisition fee &amp; pacing
+              </label>
+              <label>Acquisition fee (% of captured amount)</label>
+              <input aria-label="Acquisition fee (% of captured amount)" type="number" step="0.1" value={acqFeePct}
+                onChange={(e) => setAcqFeePct(Number(e.target.value))} />
+              <label>Attributed channels (comma-separated)</label>
+              <input aria-label="Attributed channels (comma-separated)" value={acqChannels} onChange={(e) => setAcqChannels(e.target.value)} />
+              <label>Cohort goal (new clients)</label>
+              <input aria-label="Cohort goal (new clients)" type="number" value={acqGoal} onChange={(e) => setAcqGoal(Number(e.target.value))} />
+              <label>Cohort window (days)</label>
+              <input aria-label="Cohort window (days)" type="number" value={acqDays} onChange={(e) => setAcqDays(Number(e.target.value))} />
+              <label>Charge only for clients who first came on or after</label>
+              <input aria-label="Charge only for clients who first came on or after" type="date" value={acqLiveFrom} onChange={(e) => setAcqLiveFrom(e.target.value)} />
+              <p className="muted">Clients you already had, and clients you imported, are never charged. Bookings from partners are charged only for partners the platform introduced:</p>
+              {acqPartners.length === 0 && <p className="muted">No partners yet.</p>}
+              {acqPartners.map((pt) => (
+                <label key={pt.id} className="desk-check">
+                  <input type="checkbox" checked={acqIntroduced.includes(pt.id)}
+                    onChange={(e) => setAcqIntroduced(e.target.checked ? [...acqIntroduced, pt.id] : acqIntroduced.filter((x) => x !== pt.id))} /> {pt.name}
+                </label>
+              ))}
+              <p />
+              <SaveButton onSave={() => save({
+                acquisition_config: {
+                  disabled: acqDisabled, fee_pct: acqFeePct / 100,
+                  channels: acqChannels.split(",").map((c) => c.trim()).filter(Boolean),
+                  goal_clients: acqGoal, goal_days: acqDays,
+                  cohort_started_at: tenant?.acquisition_config?.cohort_started_at,
+                  live_from: acqLiveFrom || undefined, introduced_partner_ids: acqIntroduced,
+                },
+              })} />
+            </div>
 
-      <div className="card">
-        <h2>Acquisition (pay-for-performance)</h2>
-        <p className="muted">
-          When the platform sources a client's first booking through one of the
-          channels below (first-touch attribution), the fee applies to the
-          captured amount. Refunds claw it back. The cohort goal paces the
-          tenant on the Growth board and via weekly operator alerts.
-        </p>
-        <label>
-          <input type="checkbox" checked={acqDisabled}
-            onChange={(e) => setAcqDisabled(e.target.checked)} /> Disable acquisition fee &amp; pacing
-        </label>
-        <label>Acquisition fee (% of captured amount)</label>
-        <input aria-label="Acquisition fee (% of captured amount)" type="number" step="0.1" value={acqFeePct}
-          onChange={(e) => setAcqFeePct(Number(e.target.value))} />
-        <label>Attributed channels (comma-separated)</label>
-        <input aria-label="Attributed channels (comma-separated)" value={acqChannels} onChange={(e) => setAcqChannels(e.target.value)} />
-        <label>Cohort goal (new clients)</label>
-        <input aria-label="Cohort goal (new clients)" type="number" value={acqGoal} onChange={(e) => setAcqGoal(Number(e.target.value))} />
-        <label>Cohort window (days)</label>
-        <input aria-label="Cohort window (days)" type="number" value={acqDays} onChange={(e) => setAcqDays(Number(e.target.value))} />
-        <label>Charge only for clients who first came on or after</label>
-        <input aria-label="Charge only for clients who first came on or after" type="date" value={acqLiveFrom} onChange={(e) => setAcqLiveFrom(e.target.value)} />
-        <p className="muted">Clients you already had, and clients you imported, are never charged. Bookings from partners are charged only for partners the platform introduced:</p>
-        {acqPartners.length === 0 && <p className="muted">No partners yet.</p>}
-        {acqPartners.map((pt) => (
-          <label key={pt.id} className="desk-check">
-            <input type="checkbox" checked={acqIntroduced.includes(pt.id)}
-              onChange={(e) => setAcqIntroduced(e.target.checked ? [...acqIntroduced, pt.id] : acqIntroduced.filter((x) => x !== pt.id))} /> {pt.name}
-          </label>
-        ))}
-        <p />
-        <SaveButton onSave={() => save({
-          acquisition_config: {
-            disabled: acqDisabled, fee_pct: acqFeePct / 100,
-            channels: acqChannels.split(",").map((c) => c.trim()).filter(Boolean),
-            goal_clients: acqGoal, goal_days: acqDays,
-            cohort_started_at: tenant?.acquisition_config?.cohort_started_at,
-            live_from: acqLiveFrom || undefined, introduced_partner_ids: acqIntroduced,
-          },
-        })} />
-      </div>
+            <div className="card">
+              <h2>Reward program</h2>
+              <label>
+                <input type="checkbox" checked={rewardsDisabled}
+                  onChange={(e) => setRewardsDisabled(e.target.checked)} /> Program disabled (kill-switch)
+              </label>
+              <label>Referrer reward (% of referee's first booking)</label>
+              <input aria-label="Referrer reward (% of referee's first booking)" type="number" step="0.5" value={referrerPct}
+                onChange={(e) => setReferrerPct(Number(e.target.value))} />
+              <label>Referee welcome credit (%)</label>
+              <input aria-label="Referee welcome credit (%)" type="number" step="0.5" value={refereePct}
+                onChange={(e) => setRefereePct(Number(e.target.value))} />
+              <label>Max reward per accrual (minor units, 0 = uncapped)</label>
+              <input aria-label="Max reward per accrual (minor units, 0 = uncapped)" type="number" value={maxReward}
+                onChange={(e) => setMaxReward(Number(e.target.value))} />
+              <label>Credit expiry (days, 0 = never)</label>
+              <input aria-label="Credit expiry (days, 0 = never)" type="number" value={expiryDays}
+                onChange={(e) => setExpiryDays(Number(e.target.value))} />
+              <label>Referral boost until (RFC3339, empty = no boost window)</label>
+              <input aria-label="Referral boost until (RFC3339, empty = no boost window)" placeholder="2026-12-31T23:59:59Z" value={boostUntil}
+                onChange={(e) => setBoostUntil(e.target.value)} />
+              <label>Boost multiplier (e.g. 2 = double rewards during the window)</label>
+              <input aria-label="Boost multiplier (e.g. 2 = double rewards during the window)" type="number" step="0.5" value={boostMult}
+                onChange={(e) => setBoostMult(Number(e.target.value))} />
+              <p />
+              <SaveButton onSave={() => save({
+                reward_program: { disabled: rewardsDisabled, referrer_pct: referrerPct / 100,
+                  referee_pct: refereePct / 100, max_reward_minor: maxReward, expiry_days: expiryDays,
+                  boost_until: boostUntil || undefined, boost_multiplier: boostMult },
+              })} />
+            </div>
 
-      <div className="card">
-        <h2>Public site &amp; SEO</h2>
-        <p className="muted">
-          Your public booking site is live at /site/&#123;slug&#125; out of the box.
-          Add a custom domain (CNAME the domain to the platform host, then list it
-          here) and every page, sitemap and social card is served on your own
-          domain — search authority compounds on your brand, not ours.
-        </p>
-        <label>Custom domains (one per line)</label>
-        <textarea aria-label="Custom domains (one per line)" rows={2} style={{ width: "100%" }} value={siteDomains}
-          onChange={(e) => setSiteDomains(e.target.value)}
-          placeholder={"concierge.yourbrand.com"} />
-        <label>Google Search Console verification token</label>
-        <input aria-label="Google Search Console verification token" style={{ width: "100%" }} value={siteVerify}
-          onChange={(e) => setSiteVerify(e.target.value)}
-          placeholder="from Search Console → Settings → Ownership verification (HTML tag)" />
-        <label>Site locale (BCP-47, e.g. en-GB)</label>
-        <input aria-label="Site locale (BCP-47, e.g. en-GB)" value={siteLocale} onChange={(e) => setSiteLocale(e.target.value)} placeholder="en" />
-        <label>Content locales (comma-separated — first is the default, served at the
-          canonical URL; each additional locale gets its own URL tree with hreflang,
-          e.g. pt-PT, en)</label>
-        <input style={{ width: "100%" }} value={siteLocales}
-          onChange={(e) => setSiteLocales(e.target.value)} placeholder="pt-PT, en" />
-        <p className="muted">
-          Per-service and per-area translations are set on the catalog/geo resources
-          via the API (name_i18n / desc_i18n). Locales without full prose translations
-          render localized navigation with English guide text.
-        </p>
-        <label>Social profile URLs (one per line — shown as sameAs to search engines)</label>
-        <textarea aria-label="Social profile URLs (one per line — shown as sameAs to search engines)" rows={3} style={{ width: "100%" }} value={siteSocial}
-          onChange={(e) => setSiteSocial(e.target.value)}
-          placeholder={"https://instagram.com/yourbrand\nhttps://x.com/yourbrand"} />
-        <p />
-        <SaveButton onSave={() => save({
-          site_config: {
-            custom_domains: siteDomains.split("\n").map((d) => d.trim()).filter(Boolean),
-            google_verification: siteVerify.trim(),
-            locale: siteLocale.trim(),
-            locales: siteLocales.split(",").map((l) => l.trim()).filter(Boolean),
-            brand_i18n: tenant?.site_config?.brand_i18n, // preserved — edited via API
-            social_links: siteSocial.split("\n").map((s) => s.trim()).filter(Boolean),
-          },
-        })} />
-      </div>
+            <div className="card">
+              <h2>Public site &amp; SEO</h2>
+              <p className="muted">
+                Your public booking site is live at /site/&#123;slug&#125; out of the box.
+                Add a custom domain (CNAME the domain to the platform host, then list it
+                here) and every page, sitemap and social card is served on your own
+                domain — search authority compounds on your brand, not ours.
+              </p>
+              <label>Custom domains (one per line)</label>
+              <textarea aria-label="Custom domains (one per line)" rows={2} style={{ width: "100%" }} value={siteDomains}
+                onChange={(e) => setSiteDomains(e.target.value)}
+                placeholder={"concierge.yourbrand.com"} />
+              <label>Google Search Console verification token</label>
+              <input aria-label="Google Search Console verification token" style={{ width: "100%" }} value={siteVerify}
+                onChange={(e) => setSiteVerify(e.target.value)}
+                placeholder="from Search Console → Settings → Ownership verification (HTML tag)" />
+              <label>Site locale (BCP-47, e.g. en-GB)</label>
+              <input aria-label="Site locale (BCP-47, e.g. en-GB)" value={siteLocale} onChange={(e) => setSiteLocale(e.target.value)} placeholder="en" />
+              <label>Content locales (comma-separated — first is the default, served at the
+                canonical URL; each additional locale gets its own URL tree with hreflang,
+                e.g. pt-PT, en)</label>
+              <input style={{ width: "100%" }} value={siteLocales}
+                onChange={(e) => setSiteLocales(e.target.value)} placeholder="pt-PT, en" />
+              <p className="muted">
+                Per-service and per-area translations are set on the catalog/geo resources
+                via the API (name_i18n / desc_i18n). Locales without full prose translations
+                render localized navigation with English guide text.
+              </p>
+              <label>Social profile URLs (one per line — shown as sameAs to search engines)</label>
+              <textarea aria-label="Social profile URLs (one per line — shown as sameAs to search engines)" rows={3} style={{ width: "100%" }} value={siteSocial}
+                onChange={(e) => setSiteSocial(e.target.value)}
+                placeholder={"https://instagram.com/yourbrand\nhttps://x.com/yourbrand"} />
+              <p />
+              <SaveButton onSave={() => save({
+                site_config: {
+                  custom_domains: siteDomains.split("\n").map((d) => d.trim()).filter(Boolean),
+                  google_verification: siteVerify.trim(),
+                  locale: siteLocale.trim(),
+                  locales: siteLocales.split(",").map((l) => l.trim()).filter(Boolean),
+                  brand_i18n: tenant?.site_config?.brand_i18n, // preserved — edited via API
+                  social_links: siteSocial.split("\n").map((s) => s.trim()).filter(Boolean),
+                },
+              })} />
+            </div>
 
-      <div className="card">
-        <h2>Tax</h2>
-        <label>Engine</label>
-        <select aria-label="Engine" value={taxEngine} onChange={(e) => setTaxEngine(e.target.value)}>
-          <option value="">none (B2B/exempt)</option>
-          <option value="flat">flat rate (VAT/GST)</option>
-          <option value="stripe-tax">Stripe Tax (live)</option>
-        </select>
-        <label>Registration country (ISO alpha-2)</label>
-        <input aria-label="Registration country (ISO alpha-2)" value={taxCountry} maxLength={2} placeholder="NL"
-          onChange={(e) => setTaxCountry(e.target.value.toUpperCase())} />
-        <label>Rate (basis points — 2100 = 21%)</label>
-        <input aria-label="Rate (basis points — 2100 = 21%)" type="number" value={vatBP} onChange={(e) => setVatBP(Number(e.target.value))} />
-        <label>
-          <input type="checkbox" checked={taxInclusive}
-            onChange={(e) => setTaxInclusive(e.target.checked)} /> Prices include tax (EU B2C)
-        </label>
-        <p />
-        <SaveButton onSave={() => save({
-          tax_config: { engine: taxEngine, country: taxCountry, vat_rate_bp: vatBP,
-            prices_include_tax: taxInclusive },
-        })} />
-      </div>
+        </>) },
+        { id: "privacy", label: "Privacy and data", content: (<>
+            <div className="card">
+              <h2>Data retention &amp; minimization</h2>
+              <p className="muted">
+                Storage limitation (GDPR Art. 5(1)(e)) runs hourly. Geo stamps are
+                permanently purged after their window — location breadcrumbs are the
+                most sensitive data we hold. Message bodies in CLOSED conversations
+                are scrubbed to a provenance marker (the row and timestamps survive,
+                so threads and counts stay honest). Attribution events are purged
+                after their window. Financial records, the consent evidence ledger
+                and the audit log are exempt — accounting retention outranks
+                minimization for those. Per category: 0 = platform default,
+                a negative number = never purge that category.
+              </p>
+              <label>
+                <input type="checkbox" checked={retDisabled}
+                  onChange={(e) => setRetDisabled(e.target.checked)} /> Disable retention sweeps for this tenant
+              </label>
+              <label>Keep geo stamps (days, default 90)</label>
+              <input aria-label="Keep geo stamps (days, default 90)" type="number" value={retGeoDays}
+                onChange={(e) => setRetGeoDays(Number(e.target.value))} />
+              <label>Keep message bodies in closed conversations (days, default 730)</label>
+              <input aria-label="Keep message bodies in closed conversations (days, default 730)" type="number" value={retMsgDays}
+                onChange={(e) => setRetMsgDays(Number(e.target.value))} />
+              <label>Keep attribution events (days, default 730)</label>
+              <input aria-label="Keep attribution events (days, default 730)" type="number" value={retAttrDays}
+                onChange={(e) => setRetAttrDays(Number(e.target.value))} />
+              <p />
+              <SaveButton onSave={() => save({
+                retention_config: { disabled: retDisabled, geo_stamps_days: retGeoDays,
+                  message_bodies_days: retMsgDays, attribution_days: retAttrDays },
+              })} />{" "}
+              <RunRetention />
+            </div>
+            <PrivacyNoticeCard />
 
-      <div className="card">
-        <h2>Payment rails</h2>
-        <label>
-          <input type="checkbox" checked={disableStripe}
-            onChange={(e) => setDisableStripe(e.target.checked)} /> Disable Stripe
-        </label>
-        <label>
-          <input type="checkbox" checked={disablePaystack}
-            onChange={(e) => setDisablePaystack(e.target.checked)} /> Disable Paystack
-        </label>
-        <p />
-        <SaveButton onSave={() => save({
-          payment_config: { disable_stripe: disableStripe, disable_paystack: disablePaystack },
-        })} />
-      </div>
+            <StorageCard />
 
-      <div className="card">
-        <h2>Reward program</h2>
-        <label>
-          <input type="checkbox" checked={rewardsDisabled}
-            onChange={(e) => setRewardsDisabled(e.target.checked)} /> Program disabled (kill-switch)
-        </label>
-        <label>Referrer reward (% of referee's first booking)</label>
-        <input aria-label="Referrer reward (% of referee's first booking)" type="number" step="0.5" value={referrerPct}
-          onChange={(e) => setReferrerPct(Number(e.target.value))} />
-        <label>Referee welcome credit (%)</label>
-        <input aria-label="Referee welcome credit (%)" type="number" step="0.5" value={refereePct}
-          onChange={(e) => setRefereePct(Number(e.target.value))} />
-        <label>Max reward per accrual (minor units, 0 = uncapped)</label>
-        <input aria-label="Max reward per accrual (minor units, 0 = uncapped)" type="number" value={maxReward}
-          onChange={(e) => setMaxReward(Number(e.target.value))} />
-        <label>Credit expiry (days, 0 = never)</label>
-        <input aria-label="Credit expiry (days, 0 = never)" type="number" value={expiryDays}
-          onChange={(e) => setExpiryDays(Number(e.target.value))} />
-        <label>Referral boost until (RFC3339, empty = no boost window)</label>
-        <input aria-label="Referral boost until (RFC3339, empty = no boost window)" placeholder="2026-12-31T23:59:59Z" value={boostUntil}
-          onChange={(e) => setBoostUntil(e.target.value)} />
-        <label>Boost multiplier (e.g. 2 = double rewards during the window)</label>
-        <input aria-label="Boost multiplier (e.g. 2 = double rewards during the window)" type="number" step="0.5" value={boostMult}
-          onChange={(e) => setBoostMult(Number(e.target.value))} />
-        <p />
-        <SaveButton onSave={() => save({
-          reward_program: { disabled: rewardsDisabled, referrer_pct: referrerPct / 100,
-            referee_pct: refereePct / 100, max_reward_minor: maxReward, expiry_days: expiryDays,
-            boost_until: boostUntil || undefined, boost_multiplier: boostMult },
-        })} />
-      </div>
+            <div className="card">
+              <h2>Download all your business data</h2>
+              <p className="muted">One zip file with a spreadsheet (CSV) for each list — clients, bookings, trips, fleet, chauffeurs,
+                partners, statements, payouts, reviews and more — and your settings. Secrets such as API keys are left out.
+                Only the business owner can download it.</p>
+              <ExportCSV list="all" label="Download everything (zip)" />
+            </div>
 
-      <div className="card">
-        <h2>Outreach &amp; SLA</h2>
-        <label>Marketing sends per client per 7 days (0 = platform default of 3)</label>
-        <input aria-label="Marketing sends per client per 7 days (0 = platform default of 3)" type="number" value={mktCap} onChange={(e) => setMktCap(Number(e.target.value))} />
-        <label>Quote SLA (seconds)</label>
-        <input aria-label="Quote SLA (seconds)" type="number" value={quoteSLA} onChange={(e) => setQuoteSLA(Number(e.target.value))} />
-        <p />
-        <SaveButton onSave={() => save({ outreach_config: { marketing_cap_7d: mktCap } })} />
-        <p />
-        <SaveButton onSave={() => save({ sla_config: { quote_sla_seconds: quoteSLA } })} />
-      </div>
+        </>) },
+      ]} />
     </div>
   );
 }

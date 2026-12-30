@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import PagedTable from "./PagedTable";
 
 // DDPortugal PRT-05: how much notice a partner's desk must give, and which services it may book.
 type Limit = { partner_id: string; min_notice_hours?: number; service_ids?: string[] };
@@ -42,7 +43,7 @@ export default function DeskLimits() {
           onChange={(e) => setL({ ...l, default_min_notice_hours: Number(e.target.value) })} style={{ width: 90 }} />
       </label>
       {l.partners.length > 0 && (
-        <table style={{ marginTop: 8 }}>
+        <PagedTable style={{ marginTop: 8 }}>
           <thead><tr><th>Partner</th><th>Notice (hours)</th><th>Services it may book</th><th /></tr></thead>
           <tbody>{l.partners.map((p, i) => (
             <tr key={p.partner_id}>
@@ -58,7 +59,7 @@ export default function DeskLimits() {
               <td><button className="secondary small" onClick={() => setL({ ...l, partners: l.partners.filter((_, j) => j !== i) })}>Remove</button></td>
             </tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
       <div className="row" style={{ gap: 6, marginTop: 8 }}>
         <select value={pick} onChange={(e) => setPick(e.target.value)}>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import PagedTable from "../components/PagedTable";
 
 // Corporate accounts (Phase 2): EA bookers on consolidated monthly invoices.
 
@@ -100,7 +101,7 @@ export default function Corporate() {
             {a.billing_email} · net {a.payment_terms_days} days
             {a.credit_limit_minor > 0 && ` · credit limit ${fmtMinor(a.credit_limit_minor, a.currency)}`}
           </p>
-          <table>
+          <PagedTable>
             <thead>
               <tr><th>Period</th><th>Total</th><th>State</th><th /></tr>
             </thead>
@@ -118,7 +119,7 @@ export default function Corporate() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
         </div>
       ))}
     </section>

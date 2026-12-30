@@ -3,6 +3,8 @@
 // performance, review quality. Every number traces to real store rows.
 import { useEffect, useState } from "react";
 import { api, getTenantId } from "../api";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
 
 type Overview = {
   days: number; from: string; to: string;
@@ -67,62 +69,72 @@ export default function Insights() {
         ))}
       </div>
 
-      <div className="card">
-        <h2>Service mix</h2>
-        {o.by_service.length === 0 && <p className="muted">No bookings in window.</p>}
-        {o.by_service.length > 0 && (
-          <table><thead><tr><th>Service</th><th>Vertical</th><th>Bookings</th><th>GMV</th></tr></thead>
-            <tbody>{o.by_service.map((s) => (
-              <tr key={s.vertical}><td>{s.name}</td><td>{s.vertical}</td><td>{s.bookings}</td>
-                <td>{money(s.gmv_minor, t.currency)}</td></tr>
-            ))}</tbody></table>
-        )}
-      </div>
+      <Tabs tabs={[
+        { id: "mix", label: "Service mix", content: (<>
+            <div className="card">
+              <h2>Service mix</h2>
+              {o.by_service.length === 0 && <p className="muted">No bookings in window.</p>}
+              {o.by_service.length > 0 && (
+                <PagedTable><thead><tr><th>Service</th><th>Vertical</th><th>Bookings</th><th>GMV</th></tr></thead>
+                  <tbody>{o.by_service.map((s) => (
+                    <tr key={s.vertical}><td>{s.name}</td><td>{s.vertical}</td><td>{s.bookings}</td>
+                      <td>{money(s.gmv_minor, t.currency)}</td></tr>
+                  ))}</tbody></PagedTable>
+              )}
+            </div>
 
-      <div className="card">
-        <h2>Fleet (vehicles &amp; resources)</h2>
-        {o.fleet.length === 0 && <p className="muted">No fleet resources registered.</p>}
-        {o.fleet.length > 0 && (
-          <table><thead><tr><th>Resource</th><th>Kind</th><th>Assignments</th><th>Completed</th>
-            <th>Hours booked</th><th>Utilization</th></tr></thead>
-            <tbody>{o.fleet.map((f) => (
-              <tr key={f.resource_id}>
-                <td>{f.label}{!f.active && " (inactive)"}</td><td>{f.kind}</td>
-                <td>{f.assignments}</td><td>{f.completed}</td>
-                <td>{f.hours_booked.toFixed(1)}h</td><td>{f.utilization_pct.toFixed(0)}%</td>
-              </tr>
-            ))}</tbody></table>
-        )}
-      </div>
+        </>) },
+        { id: "fleet", label: "Fleet", content: (<>
+            <div className="card">
+              <h2>Fleet (vehicles &amp; resources)</h2>
+              {o.fleet.length === 0 && <p className="muted">No fleet resources registered.</p>}
+              {o.fleet.length > 0 && (
+                <PagedTable><thead><tr><th>Resource</th><th>Kind</th><th>Assignments</th><th>Completed</th>
+                  <th>Hours booked</th><th>Utilization</th></tr></thead>
+                  <tbody>{o.fleet.map((f) => (
+                    <tr key={f.resource_id}>
+                      <td>{f.label}{!f.active && " (inactive)"}</td><td>{f.kind}</td>
+                      <td>{f.assignments}</td><td>{f.completed}</td>
+                      <td>{f.hours_booked.toFixed(1)}h</td><td>{f.utilization_pct.toFixed(0)}%</td>
+                    </tr>
+                  ))}</tbody></PagedTable>
+              )}
+            </div>
 
-      <div className="card">
-        <h2>Drivers (crew)</h2>
-        {o.drivers.length === 0 && <p className="muted">No crew registered.</p>}
-        {o.drivers.length > 0 && (
-          <table><thead><tr><th>Driver</th><th>Assignments</th><th>Completed</th>
-            <th>Reviews</th><th>Avg rating</th></tr></thead>
-            <tbody>{o.drivers.map((d) => (
-              <tr key={d.crew_id}>
-                <td>{d.name}{!d.active && " (inactive)"}</td>
-                <td>{d.assignments}</td><td>{d.completed}</td>
-                <td>{d.review_count}</td><td>{d.review_count ? d.review_avg.toFixed(1) : "—"}</td>
-              </tr>
-            ))}</tbody></table>
-        )}
-      </div>
+        </>) },
+        { id: "drivers", label: "Drivers", content: (<>
+            <div className="card">
+              <h2>Drivers (crew)</h2>
+              {o.drivers.length === 0 && <p className="muted">No crew registered.</p>}
+              {o.drivers.length > 0 && (
+                <PagedTable><thead><tr><th>Driver</th><th>Assignments</th><th>Completed</th>
+                  <th>Reviews</th><th>Avg rating</th></tr></thead>
+                  <tbody>{o.drivers.map((d) => (
+                    <tr key={d.crew_id}>
+                      <td>{d.name}{!d.active && " (inactive)"}</td>
+                      <td>{d.assignments}</td><td>{d.completed}</td>
+                      <td>{d.review_count}</td><td>{d.review_count ? d.review_avg.toFixed(1) : "—"}</td>
+                    </tr>
+                  ))}</tbody></PagedTable>
+              )}
+            </div>
 
-      <div className="card">
-        <h2>Acquisition channels</h2>
-        {o.by_channel.length === 0 && <p className="muted">No attributed events yet.</p>}
-        {o.by_channel.length > 0 && (
-          <table><thead><tr><th>Channel</th><th>Event</th><th>Count</th><th>Value</th></tr></thead>
-            <tbody>{o.by_channel.map((c, i) => (
-              <tr key={i}><td>{c.channel}</td><td>{c.kind}</td><td>{c.count}</td>
-                <td>{money(c.value_minor, t.currency)}</td></tr>
-            ))}</tbody></table>
-        )}
-        <p className="muted" style={{ fontSize: 12 }}>{o.notes.join(" ")}</p>
-      </div>
+        </>) },
+        { id: "channels", label: "Acquisition channels", content: (<>
+            <div className="card">
+              <h2>Acquisition channels</h2>
+              {o.by_channel.length === 0 && <p className="muted">No attributed events yet.</p>}
+              {o.by_channel.length > 0 && (
+                <PagedTable><thead><tr><th>Channel</th><th>Event</th><th>Count</th><th>Value</th></tr></thead>
+                  <tbody>{o.by_channel.map((c, i) => (
+                    <tr key={i}><td>{c.channel}</td><td>{c.kind}</td><td>{c.count}</td>
+                      <td>{money(c.value_minor, t.currency)}</td></tr>
+                  ))}</tbody></PagedTable>
+              )}
+              <p className="muted" style={{ fontSize: 12 }}>{o.notes.join(" ")}</p>
+            </div>
+        </>) },
+      ]} />
     </div>
   );
 }

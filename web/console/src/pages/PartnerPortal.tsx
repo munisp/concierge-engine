@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fmtDate, fmtDateTime, setBusinessZone } from "../time";
+import PagedTable from "../components/PagedTable";
 
 // Partner portal (Phase 57): magic-link PWA for tour operators and DMCs.
 // The token IS the credential (HMAC-signed, carries tenant+partner) — no
@@ -269,7 +270,7 @@ export default function PartnerPortal() {
       </div>
 
       <h3>Assignments</h3>
-      <table>
+      <PagedTable>
         <thead><tr><th>Booking</th><th>Window</th><th>Status</th></tr></thead>
         <tbody>
           {rest.map((a) => (
@@ -281,11 +282,11 @@ export default function PartnerPortal() {
           ))}
           {rest.length === 0 && <tr><td colSpan={3} className="muted">No assignments yet.</td></tr>}
         </tbody>
-      </table>
+      </PagedTable>
       {view.sourced_requests && view.sourced_requests.length > 0 && (
         <>
           <h3>Guests you referred</h3>
-          <table>
+          <PagedTable>
             <thead><tr><th>Guest</th><th>Request</th><th>State</th><th>Placed</th></tr></thead>
             <tbody>
               {view.sourced_requests.map((r) => (
@@ -297,18 +298,18 @@ export default function PartnerPortal() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
         </>
       )}
       {view.folios && view.folios.length > 0 && (
         <>
           <h3>Statements</h3>
-          <table>
+          <PagedTable>
             <thead><tr><th>Period</th><th>Total</th><th>Status</th><th></th></tr></thead>
             <tbody>
               {view.folios.map((f) => <FolioRow key={f.id} f={f} />)}
             </tbody>
-          </table>
+          </PagedTable>
         </>
       )}
       {error && <p className="error">{error}</p>}

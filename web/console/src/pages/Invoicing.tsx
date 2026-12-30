@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
 import ExportCSV from "../components/ExportCSV";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal FIN-07: statements and direct bookings to invoice in the certified invoicing software, each
 // partner's legal name and NIF, and the certified invoice number once it is made.
@@ -52,7 +53,7 @@ export default function Invoicing() {
         <ExportCSV list={`invoicing?period=${period}`} label="Download the invoicing file (CSV)" />
       </div>
       <div className="card">
-        <table>
+        <PagedTable>
           <thead><tr><th>What</th><th>Customer</th><th>NIF</th><th>Date</th><th>Net</th><th>VAT</th><th>Total</th><th>Certified invoice</th><th /></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={9} className="muted">Nothing to invoice for this month.</td></tr>}
@@ -66,7 +67,7 @@ export default function Invoicing() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
       {ref && (
         <div className="card">

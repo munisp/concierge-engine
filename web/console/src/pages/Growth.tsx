@@ -2,6 +2,8 @@ import { currencyChoices, useDefaultCurrency } from "../currency";
 import { useEffect, useState, useCallback } from "react";
 import { api } from "../api";
 import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
 
 // Phase 14 growth board: acquisition funnel (first-touch attributed),
 // client referral codes, and the proactive outreach composer with live
@@ -445,518 +447,528 @@ export default function Growth() {
       <h1>Growth</h1>
       {err && <p className="error">{err}</p>}
 
-      {cohort && (
-        <div className="card">
-          <h2>New-client cohort — {cohort.new_clients} / {cohort.goal_clients} in {cohort.goal_days} days</h2>
-          <p>
-            Day {cohort.days_elapsed} of {cohort.goal_days} · pacing expects{" "}
-            {cohort.pacing_expected} · projection <strong>{cohort.projection}</strong>{" "}
-            {cohort.on_track
-              ? <span className="badge badge-good">On track</span>
-              : <span className="badge badge-bad">Behind</span>}
-          </p>
-          <div style={{ background: "#e5e5e5", borderRadius: 6, height: 14, overflow: "hidden" }}>
-            <div style={{
-              background: cohort.on_track ? "#27ae60" : "#c0392b", height: "100%",
-              width: `${Math.min(100, (cohort.new_clients / Math.max(1, cohort.goal_clients)) * 100)}%`,
-            }} />
-          </div>
-          {Object.keys(cohort.by_channel).length > 0 && (
-            <p className="muted">
-              {Object.entries(cohort.by_channel).map(([ch, n]) => `${ch}: ${n}`).join(" · ")}
-            </p>
-          )}
-        </div>
-      )}
-
-      {invoice && (
-        <div className="card">
-          <h2>Acquisition fee (this month)</h2>
-          <p>
-            Attributed GMV <strong>{(invoice.attributed_gmv_minor / 100).toFixed(2)}</strong>{" "}
-            {invoice.currency} · gross fee <strong>{(invoice.gross_fee_minor / 100).toFixed(2)}</strong>
-            {invoice.clawback_minor > 0 && <> · refunded −{(invoice.clawback_minor / 100).toFixed(2)}</>}
-            {" "}· net due <strong>{(invoice.net_fee_minor / 100).toFixed(2)}</strong>
-          </p>
-          {invoice.lines.length > 0 && (
-            <table>
-              <thead><tr><th>Booking</th><th>Channel</th><th>Campaign</th><th>Fee</th></tr></thead>
-              <tbody>
-                {invoice.lines.slice(0, 10).map((l) => (
-                  <tr key={l.booking_id}>
-                    <td>{l.booking_id.slice(0, 8)}</td>
-                    <td>{l.channel || "—"}</td><td>{l.campaign || "—"}</td>
-                    <td>{(l.fee_minor / 100).toFixed(2)} {l.currency}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
-
-      <div className="card">
-        <h2>Acquisition funnel (first-touch attributed)</h2>
-        {funnel.length === 0 ? <p>No attribution events yet.</p> : (
-          <>
-            <p>
-              {kinds.map((k, i) => (
-                <span key={k}>
-                  {i > 0 && " → "}
-                  <strong>{k}</strong> {kindTotal(k)}
-                  {kindValue(k) > 0 && ` (${(kindValue(k) / 100).toFixed(2)})`}
-                </span>
-              ))}
-            </p>
-            <p>
-              conversation→request <strong>{conv("conversation_started", "request_created")}</strong>
-              {" · "}request→booking <strong>{conv("request_created", "booking")}</strong>
-            </p>
-            <table>
-              <thead><tr><th>Kind</th><th>Channel</th><th>Campaign</th><th>Count</th><th>Value</th></tr></thead>
-              <tbody>
-                {funnel.map((r, i) => (
-                  <tr key={i}>
-                    <td>{r.kind}</td><td>{r.channel || "—"}</td><td>{r.campaign || "—"}</td>
-                    <td>{r.count}</td><td>{r.value_minor > 0 ? (r.value_minor / 100).toFixed(2) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Marketing links</h2>
-        {links ? (
-          <>
-            {links.active_campaign && (
-              <p className="ok">Campaign window active: <strong>{links.active_campaign}</strong> — all CTAs stamp it as utm_campaign.</p>
-            )}
-            <table>
-              <thead><tr><th>Channel</th><th>Capture link</th></tr></thead>
-              <tbody>
-                {Object.entries(links.capture_links).map(([ch, url]) => (
-                  <tr key={ch}>
-                    <td>{ch}</td>
-                    <td><code style={{ fontSize: 11 }}>{url}</code></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        ) : <p className="muted">Link builder unavailable.</p>}
-      </div>
-
-      <div className="card">
-        <h2>Referral leaderboard</h2>
-        {leaders.length === 0 ? <p>No referral conversions yet — share a client's code to start the loop.</p> : (
-          <table>
-            <thead><tr><th>#</th><th>Client</th><th>Code</th><th>Conversions</th><th>Rewards earned</th></tr></thead>
-            <tbody>
-              {leaders.map((r, i) => (
-                <tr key={r.client_id}>
-                  <td>{i + 1}</td>
-                  <td>{r.name || r.client_id.slice(0, 8)}</td>
-                  <td><strong>{r.code}</strong></td>
-                  <td>{r.conversions}</td>
-                  <td>{(r.rewards_minor / 100).toFixed(2)} {r.currency || ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Broadcast campaign</h2>
-        <p className="muted">
-          Fan one message out to a segment. Every send keeps its consent gate, weekly cap and
-          quiet-hours deferral; re-running the same campaign name is idempotent per client.
-        </p>
-        <div className="row">
-          <input placeholder="campaign name (e.g. spring-launch)" value={bCampaign} onChange={(e) => setBCampaign(e.target.value)} />
-          <select value={bChannel} onChange={(e) => setBChannel(e.target.value)} title="Channel (Phase 39)">
-            <option value="whatsapp">WhatsApp</option>
-            <option value="email">email</option>
-          </select>
-          <select value={bTemplateId} onChange={(e) => setBTemplateId(e.target.value)}>
-            <option value="">freeform body…</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
-            ))}
-          </select>
-          <label><input type="checkbox" checked={bAB} onChange={(e) => setBAB(e.target.checked)} disabled={!bTemplateId} /> A/B (needs a #b template)</label>
-        </div>
-        {bChannel === "email" && (
-          <div className="row">
-            <input style={{ flex: 1 }} placeholder="email subject (required)" value={bSubject} onChange={(e) => setBSubject(e.target.value)} />
-          </div>
-        )}
-        {!bTemplateId && (
-          <div className="row">
-            <input style={{ flex: 1 }} placeholder="message body" value={bBody} onChange={(e) => setBBody(e.target.value)} />
-          </div>
-        )}
-        {bChannel === "email" && (
-          <p className="muted">
-            Email sends go to the client's email address with a mandated unsubscribe footer and
-            List-Unsubscribe header. Consented clients follow the normal cap; b2b-sourced leads
-            (Phase 38) may receive at most two introduction emails before the lane closes.
-          </p>
-        )}
-        <div className="row">
-          <select value={bTier} onChange={(e) => setBTier(e.target.value)}>
-            <option value="">any tier</option>
-            <option value="vip">vip</option>
-            <option value="gold">gold</option>
-            <option value="silver">silver</option>
-          </select>
-          <input placeholder="min bookings" value={bMinBookings} onChange={(e) => setBMinBookings(e.target.value)} style={{ width: 110 }} />
-          <input placeholder="dormant ≥ days" value={bDormantDays} onChange={(e) => setBDormantDays(e.target.value)} style={{ width: 130 }} />
-          <select value={bBasis} onChange={(e) => setBBasis(e.target.value)} title="Lead contact basis (Phase 38)">
-            <option value="">any basis</option>
-            <option value="self_reported">self-reported</option>
-            <option value="partner_consent">partner-consented</option>
-            <option value="b2b_legitimate_interest">b2b sourced</option>
-          </select>
-          <label><input type="checkbox" checked={bConsentOnly} onChange={(e) => setBConsentOnly(e.target.checked)} /> consented only</label>
-          <button onClick={previewSegment}>Preview audience</button>
-          <button onClick={broadcast} disabled={!bCampaign || (!bBody && !bTemplateId) || (bChannel === "email" && !bSubject)}>Send broadcast</button>
-        </div>
-        {segCount !== null && <p className="ok">Audience: <strong>{segCount}</strong> clients match.</p>}
-        {bResult && (
-          <p className="ok">
-            {bResult.campaign}: {bResult.matched} matched — {bResult.sent} sent, {bResult.scheduled} scheduled,{" "}
-            {bResult.held} held, {bResult.failed} failed
-            {bResult.variant_a !== undefined && ` · A ${bResult.variant_a} / B ${bResult.variant_b}`}
-          </p>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Campaign funnel</h2>
-        <div className="row">
-          <input placeholder="campaign name" value={fName} onChange={(e) => setFName(e.target.value)} />
-          <button onClick={loadFunnel} disabled={!fName}>Load funnel</button>
-        </div>
-        {funnel35 && (
-          <>
-            <p>
-              <strong>{funnel35.campaign}</strong> — sent {funnel35.sent} · scheduled {funnel35.scheduled} ·
-              held {funnel35.held} · failed {funnel35.failed} · <strong>converted {funnel35.converted}</strong>
-              {funnel35.variants && ` · A ${funnel35.variants.a ?? 0} sent / B ${funnel35.variants.b ?? 0} sent`}
-            </p>
-            {funnel35.spend_minor > 0 && (
-              <p>
-                spend <strong>{(funnel35.spend_minor / 100).toFixed(2)} {funnel35.currency}</strong>
-                {funnel35.mixed_currency
-                  ? " · mixed currencies — ratios withheld (sum is not one money)"
-                  : ` · attributed ${(funnel35.attributed_value_minor / 100).toFixed(2)} ${funnel35.currency}` +
-                    (funnel35.cost_per_conversion_minor
-                      ? ` · cost/conversion ${(funnel35.cost_per_conversion_minor / 100).toFixed(2)} ${funnel35.currency}` : "") +
-                    (funnel35.roas ? ` · ROAS ${funnel35.roas.toFixed(2)}×` : "")}
-              </p>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Campaign economics</h2>
-        <p className="muted">
-          What each campaign cost (spend ledger) against what the attribution spine earned under
-          its name. Fund the next event from evidence: budget follows the lowest
-          cost-per-conversion, never the loudest clicks.
-        </p>
-        <div className="row">
-          <input placeholder="campaign" value={spCampaign} onChange={(e) => setSpCampaign(e.target.value)} />
-          <input placeholder="channel (paid_search…)" value={spChannel} onChange={(e) => setSpChannel(e.target.value)} />
-          <input placeholder="amount (2500.00)" value={spAmount} onChange={(e) => setSpAmount(e.target.value)} />
-          <select value={spCurrency} onChange={(e) => setSpCurrency(e.target.value)}>
-            {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <input placeholder="note (invoice ref…)" value={spNote} onChange={(e) => setSpNote(e.target.value)} />
-          <button onClick={recordSpend} disabled={!spCampaign || !spAmount}>Record spend</button>
-        </div>
-        {spMsg && <p className="ok">{spMsg}</p>}
-        {board.length === 0 ? <p>No campaigns yet — run a broadcast or record spend.</p> : (
-          <table>
-            <thead><tr>
-              <th>Campaign</th><th>Sent</th><th>Converted</th><th>Spend</th>
-              <th>Attributed</th><th>Cost/conv</th><th>ROAS</th>
-            </tr></thead>
-            <tbody>
-              {board.map((c) => (
-                <tr key={c.campaign}>
-                  <td><strong>{c.campaign}</strong></td>
-                  <td>{c.sent}</td>
-                  <td>{c.converted}</td>
-                  <td>{c.spend_minor ? `${(c.spend_minor / 100).toFixed(2)} ${c.currency || ""}` : "—"}
-                    {c.mixed_currency ? " ⚠ mixed" : ""}</td>
-                  <td>{c.attributed_value_minor ? `${(c.attributed_value_minor / 100).toFixed(2)} ${c.currency || ""}` : "—"}</td>
-                  <td>{c.cost_per_conversion_minor ? `${(c.cost_per_conversion_minor / 100).toFixed(2)} ${c.currency || ""}` : "—"}</td>
-                  <td>{c.roas ? `${c.roas.toFixed(2)}×` : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Email suppressions</h2>
-        <p className="muted">
-          Addresses the ESP reported hard-bounced or complained land here automatically and every
-          email lane — marketing and service — holds for them: re-mailing a dead address is the
-          single biggest bounce driver. Add an address manually to block it; remove one only when
-          it verifiably works again. Clients with {8}+ marketing emails and zero opens sunset out
-          of the marketing lane on their own — no list entry needed.
-        </p>
-        <div className="row">
-          <input placeholder="address@example.com" value={supEmail} onChange={(e) => setSupEmail(e.target.value)} />
-          <select value={supReason} onChange={(e) => setSupReason(e.target.value)}>
-            <option value="manual">manual</option>
-            <option value="hard_bounce">hard bounce</option>
-            <option value="complaint">complaint</option>
-          </select>
-          <button onClick={addSuppression} disabled={!supEmail}>Suppress</button>
-        </div>
-        {supMsg && <p className="ok">{supMsg}</p>}
-        {suppressions.length === 0 ? <p>No suppressed addresses — the list is clean.</p> : (
-          <table>
-            <thead><tr><th>Address</th><th>Reason</th><th>Source</th><th>Since</th><th></th></tr></thead>
-            <tbody>
-              {suppressions.map((s) => (
-                <tr key={s.id}>
-                  <td><strong>{s.email}</strong></td>
-                  <td>{s.reason}</td>
-                  <td>{s.source_ref || "—"}</td>
-                  <td>{fmtDate(s.created_at)}</td>
-                  <td><button onClick={() => removeSuppression(s.email)}>Remove</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Client referral codes</h2>
-        <div className="row">
-          <input placeholder="client id" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-          <button onClick={getCode}>Get code</button>
-          <button onClick={getRewards} disabled={!clientId}>Rewards</button>
-          {code && <strong>{code}</strong>}
-        </div>
-        <p className="muted">
-          Share as a capture link: <code>/capture?ref={code || "VIP-…"}</code> — the referee's
-          first booking fires <code>referral.converted</code> and lands in the funnel above.
-          Both sides earn credit per the tenant's reward program (referrer % + referee
-          welcome %, optional cap and expiry); credit redeems against the holder's next
-          payment link and a refund never burns it.
-        </p>
-        {rewards && (
-          <>
-            <p>
-              Redeemable balance: <strong>{(rewards.balance_minor / 100).toFixed(2)}</strong>
-              {rewards.rewards[0] ? ` ${rewards.rewards[0].currency}` : ""}
-            </p>
-            {rewards.rewards.length === 0 ? <p>No rewards yet.</p> : (
-              <table>
-                <thead><tr><th>When</th><th>Kind</th><th>Amount</th><th>State</th><th>Expires</th></tr></thead>
-                <tbody>
-                  {rewards.rewards.map((rw) => (
-                    <tr key={rw.id}>
-                      <td>{fmtDateTime(rw.created_at)}</td>
-                      <td>{rw.kind === "referee_welcome" ? "welcome credit" : "referral reward"}</td>
-                      <td>{(rw.amount_minor / 100).toFixed(2)} {rw.currency}</td>
-                      <td>{rw.state}</td>
-                      <td>{rw.expires_at ? fmtDate(rw.expires_at) : "never"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Promo campaigns</h2>
-        <p className="muted">
-          Fixed-credit codes clients redeem once each — the credit lands in their reward
-          balance and comes off their next payment link automatically.
-        </p>
-        <div className="row">
-          <input placeholder="code (e.g. SUMMER25)" value={pCode} onChange={(e) => setPCode(e.target.value)} />
-          <input placeholder="credit (25.00)" value={pCredit} onChange={(e) => setPCredit(e.target.value)} />
-          <select value={pCurrency} onChange={(e) => setPCurrency(e.target.value)}>
-            {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <input placeholder="max redemptions" value={pMax} onChange={(e) => setPMax(e.target.value)} />
-          <input placeholder="valid days" value={pDays} onChange={(e) => setPDays(e.target.value)} />
-          <label title="One-recipient voucher an existing client hands to a non-client">
-            <input type="checkbox" checked={pGift} onChange={(e) => setPGift(e.target.checked)} /> gift
-          </label>
-          <label title="Competitor-switch offer — redemption alerts your operator roster">
-            <input type="checkbox" checked={pSwitch} onChange={(e) => setPSwitch(e.target.checked)} /> switch offer
-          </label>
-          <button onClick={createPromo} disabled={!pCode || !pCredit}>Create</button>
-        </div>
-        {promos.length === 0 ? <p>No campaigns yet.</p> : (
-          <table>
-            <thead><tr><th>Code</th><th>Credit</th><th>Cap</th><th>Kind</th><th>Expires</th><th>Status</th></tr></thead>
-            <tbody>
-              {promos.map((pr) => (
-                <tr key={pr.id}>
-                  <td><strong>{pr.code}</strong></td>
-                  <td>{(pr.credit_minor / 100).toFixed(2)} {pr.currency}</td>
-                  <td>{pr.max_redemptions || "∞"}</td>
-                  <td>{pr.gift ? "gift voucher" : pr.switch_offer ? "switch offer" : "promo"}</td>
-                  <td>{pr.expires_at ? fmtDate(pr.expires_at) : "never"}</td>
-                  <td>{pr.active ? "active" : "inactive"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Outreach composer</h2>
-        <div className="row">
-          <input placeholder="client id" value={oClient} onChange={(e) => setOClient(e.target.value)} />
-          <select value={oPurpose} onChange={(e) => setOPurpose(e.target.value)}>
-            <option value="service">service</option>
-            <option value="marketing">marketing</option>
-          </select>
-          <select value={oChannel} onChange={(e) => setOChannel(e.target.value)}>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="email">email</option>
-          </select>
-          <button onClick={checkVerdict}>Check verdict</button>
-        </div>
-        {oChannel === "email" && (
-          <div className="row">
-            <input style={{ flex: 1 }} placeholder="subject (required for email)" value={oSubject}
-              onChange={(e) => setOSubject(e.target.value)} />
-          </div>
-        )}
-        {verdict && (
-          <p className={verdict.allowed ? "ok" : "error"}>
-            {verdict.allowed ? "allowed" : `held — ${verdict.reason}`}
-            {oPurpose === "marketing" &&
-              ` · consent ${verdict.marketing_consent ? "yes" : "no"} · ${verdict.marketing_sent_7d}/${verdict.marketing_cap} this week`}
-            {verdict.email_bounce_rate !== undefined &&
-              ` · email bounce ${(verdict.email_bounce_rate * 100).toFixed(1)}% (${verdict.email_sent_7d} sent 7d)`}
-            {verdict.email_suppressed && " · address suppressed"}
-            {verdict.wa_unreachable && " · WA number unreachable"}
-            {verdict.reengagement_touch && " · re-engagement touch (1 per 90d)"}
-          </p>
-        )}
-        <div className="row">
-          <input placeholder="body (freeform, inside 24h session)" value={oBody}
-            onChange={(e) => setOBody(e.target.value)} disabled={!!oTemplateId} />
-        </div>
-        <div className="row">
-          <select value={oTemplateId} onChange={(e) => setOTemplateId(e.target.value)}>
-            <option value="">saved template… (rendered server-side)</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
-            ))}
-          </select>
-          <input placeholder="or approved WA template name" value={oTemplate} onChange={(e) => setOTemplate(e.target.value)} />
-          <input type="datetime-local" title="schedule for later (optional)" value={oWhen} onChange={(e) => setOWhen(e.target.value)} />
-          <button onClick={send} disabled={!oClient || (!oBody && !oTemplate && !oTemplateId) || (oChannel === "email" && !oSubject)}>Send</button>
-        </div>
-        {oTemplateId && (
-          <p className="muted">Body renders server-side from the template — {"{{client_name}}"} and {"{{tenant_name}}"} are substituted at send time.</p>
-        )}
-        {sentMsg && <p className="ok">{sentMsg}</p>}
-      </div>
-
-      <div className="card">
-        <h2>Message templates</h2>
-        <div className="row">
-          <input placeholder="name (e.g. winback-q4)" value={tplName} onChange={(e) => setTplName(e.target.value)} />
-          <select value={tplPurpose} onChange={(e) => setTplPurpose(e.target.value)}>
-            <option value="any">any purpose</option>
-            <option value="service">service</option>
-            <option value="marketing">marketing</option>
-          </select>
-          <button onClick={saveTemplate} disabled={!tplName || !tplBody}>Save template</button>
-        </div>
-        <div className="row">
-          <input style={{ flex: 1 }} placeholder="body — {{client_name}} and {{tenant_name}} substituted at send time"
-            value={tplBody} onChange={(e) => setTplBody(e.target.value)} />
-        </div>
-        {templates.length === 0 ? <p>No templates yet.</p> : (
-          <table>
-            <thead><tr><th>Name</th><th>Purpose</th><th>Body</th><th>Updated</th><th></th></tr></thead>
-            <tbody>
-              {templates.map((t) => (
-                <tr key={t.id}>
-                  <td>{t.name}</td>
-                  <td>{t.purpose}</td>
-                  <td>{t.body.length > 60 ? t.body.slice(0, 60) + "…" : t.body}</td>
-                  <td>{fmtDate(t.updated_at)}</td>
-                  <td><button onClick={() => void deleteTemplate(t.id)}>Delete</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>Recent outreach sends</h2>
-        <div style={{ marginBottom: 8, display: "flex", gap: 4 }}>
-          <button className={sendsView === "feed" ? "" : "secondary"} onClick={() => setSendsView("feed")}>Feed</button>
-          <button className={sendsView === "table" ? "" : "secondary"} onClick={() => setSendsView("table")}>Table</button>
-        </div>
-        {sends.length === 0 ? <p>No outreach sends yet.</p> : sendsView === "feed" ? (
-          <div className="outfeed">
-            {sends.map((s) => (
-              <div className={`bubble ${s.status}`} key={s.id}>
-                <div className="bubble-head">
-                  {s.channel === "email" ? "✉ " : ""}{s.purpose}{s.template ? ` · ${s.template}` : ""} → client {s.client_id.slice(0, 8)}
+      <Tabs tabs={[
+        { id: "overview", label: "Overview", content: (<>
+            {cohort && (
+              <div className="card">
+                <h2>New-client cohort — {cohort.new_clients} / {cohort.goal_clients} in {cohort.goal_days} days</h2>
+                <p>
+                  Day {cohort.days_elapsed} of {cohort.goal_days} · pacing expects{" "}
+                  {cohort.pacing_expected} · projection <strong>{cohort.projection}</strong>{" "}
+                  {cohort.on_track
+                    ? <span className="badge badge-good">On track</span>
+                    : <span className="badge badge-bad">Behind</span>}
+                </p>
+                <div style={{ background: "#e5e5e5", borderRadius: 6, height: 14, overflow: "hidden" }}>
+                  <div style={{
+                    background: cohort.on_track ? "#27ae60" : "#c0392b", height: "100%",
+                    width: `${Math.min(100, (cohort.new_clients / Math.max(1, cohort.goal_clients)) * 100)}%`,
+                  }} />
                 </div>
-                {s.channel === "email" && s.subject && <div className="bubble-foot"><strong>{s.subject}</strong></div>}
-                {s.body && <div className="bubble-body">{s.body}</div>}
-                <div className="bubble-foot">
-                  <span className={`chip chip-${s.status}`}>
-                    {s.status}{s.status === "scheduled" && s.scheduled_for
-                      ? ` · ${fmtDateTime(s.scheduled_for)}` : ""}
-                  </span>
-                  {s.detail ? ` ${s.detail}` : ""} · {fmtDateTime(s.created_at)}
-                  {s.external_ref ? ` · ${s.external_ref.slice(0, 14)}` : ""}
-                </div>
+                {Object.keys(cohort.by_channel).length > 0 && (
+                  <p className="muted">
+                    {Object.entries(cohort.by_channel).map(([ch, n]) => `${ch}: ${n}`).join(" · ")}
+                  </p>
+                )}
               </div>
-            ))}
-          </div>
-        ) : (
-          <table>
-            <thead><tr><th>When</th><th>Client</th><th>Channel</th><th>Purpose</th><th>Status</th><th>Detail</th><th>Ref</th></tr></thead>
-            <tbody>
-              {sends.map((s) => (
-                <tr key={s.id}>
-                  <td>{fmtDateTime(s.created_at)}</td>
-                  <td>{s.client_id.slice(0, 8)}</td>
-                  <td>{s.channel || "whatsapp"}</td>
-                  <td>{s.purpose}</td>
-                  <td>{s.status}{s.status === "scheduled" && s.scheduled_for
-                    ? ` (${fmtDateTime(s.scheduled_for)})` : ""}</td>
-                  <td>{s.detail || "—"}</td>
-                  <td>{s.external_ref ? s.external_ref.slice(0, 14) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-          <IndustryPacks />
+            )}
+
+            {invoice && (
+              <div className="card">
+                <h2>Acquisition fee (this month)</h2>
+                <p>
+                  Attributed GMV <strong>{(invoice.attributed_gmv_minor / 100).toFixed(2)}</strong>{" "}
+                  {invoice.currency} · gross fee <strong>{(invoice.gross_fee_minor / 100).toFixed(2)}</strong>
+                  {invoice.clawback_minor > 0 && <> · refunded −{(invoice.clawback_minor / 100).toFixed(2)}</>}
+                  {" "}· net due <strong>{(invoice.net_fee_minor / 100).toFixed(2)}</strong>
+                </p>
+                {invoice.lines.length > 0 && (
+                  <PagedTable>
+                    <thead><tr><th>Booking</th><th>Channel</th><th>Campaign</th><th>Fee</th></tr></thead>
+                    <tbody>
+                      {invoice.lines.slice(0, 10).map((l) => (
+                        <tr key={l.booking_id}>
+                          <td>{l.booking_id.slice(0, 8)}</td>
+                          <td>{l.channel || "—"}</td><td>{l.campaign || "—"}</td>
+                          <td>{(l.fee_minor / 100).toFixed(2)} {l.currency}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </PagedTable>
+                )}
+              </div>
+            )}
+
+            <div className="card">
+              <h2>Acquisition funnel (first-touch attributed)</h2>
+              {funnel.length === 0 ? <p>No attribution events yet.</p> : (
+                <>
+                  <p>
+                    {kinds.map((k, i) => (
+                      <span key={k}>
+                        {i > 0 && " → "}
+                        <strong>{k}</strong> {kindTotal(k)}
+                        {kindValue(k) > 0 && ` (${(kindValue(k) / 100).toFixed(2)})`}
+                      </span>
+                    ))}
+                  </p>
+                  <p>
+                    conversation→request <strong>{conv("conversation_started", "request_created")}</strong>
+                    {" · "}request→booking <strong>{conv("request_created", "booking")}</strong>
+                  </p>
+                  <PagedTable>
+                    <thead><tr><th>Kind</th><th>Channel</th><th>Campaign</th><th>Count</th><th>Value</th></tr></thead>
+                    <tbody>
+                      {funnel.map((r, i) => (
+                        <tr key={i}>
+                          <td>{r.kind}</td><td>{r.channel || "—"}</td><td>{r.campaign || "—"}</td>
+                          <td>{r.count}</td><td>{r.value_minor > 0 ? (r.value_minor / 100).toFixed(2) : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </PagedTable>
+                </>
+              )}
+            </div>
+
+            <div className="card">
+              <h2>Marketing links</h2>
+              {links ? (
+                <>
+                  {links.active_campaign && (
+                    <p className="ok">Campaign window active: <strong>{links.active_campaign}</strong> — all CTAs stamp it as utm_campaign.</p>
+                  )}
+                  <PagedTable>
+                    <thead><tr><th>Channel</th><th>Capture link</th></tr></thead>
+                    <tbody>
+                      {Object.entries(links.capture_links).map(([ch, url]) => (
+                        <tr key={ch}>
+                          <td>{ch}</td>
+                          <td><code style={{ fontSize: 11 }}>{url}</code></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </PagedTable>
+                </>
+              ) : <p className="muted">Link builder unavailable.</p>}
+            </div>
+
+        </>) },
+        { id: "campaigns", label: "Campaigns", content: (<>
+            <div className="card">
+              <h2>Broadcast campaign</h2>
+              <p className="muted">
+                Fan one message out to a segment. Every send keeps its consent gate, weekly cap and
+                quiet-hours deferral; re-running the same campaign name is idempotent per client.
+              </p>
+              <div className="row">
+                <input placeholder="campaign name (e.g. spring-launch)" value={bCampaign} onChange={(e) => setBCampaign(e.target.value)} />
+                <select value={bChannel} onChange={(e) => setBChannel(e.target.value)} title="Channel (Phase 39)">
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="email">email</option>
+                </select>
+                <select value={bTemplateId} onChange={(e) => setBTemplateId(e.target.value)}>
+                  <option value="">freeform body…</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
+                  ))}
+                </select>
+                <label><input type="checkbox" checked={bAB} onChange={(e) => setBAB(e.target.checked)} disabled={!bTemplateId} /> A/B (needs a #b template)</label>
+              </div>
+              {bChannel === "email" && (
+                <div className="row">
+                  <input style={{ flex: 1 }} placeholder="email subject (required)" value={bSubject} onChange={(e) => setBSubject(e.target.value)} />
+                </div>
+              )}
+              {!bTemplateId && (
+                <div className="row">
+                  <input style={{ flex: 1 }} placeholder="message body" value={bBody} onChange={(e) => setBBody(e.target.value)} />
+                </div>
+              )}
+              {bChannel === "email" && (
+                <p className="muted">
+                  Email sends go to the client's email address with a mandated unsubscribe footer and
+                  List-Unsubscribe header. Consented clients follow the normal cap; b2b-sourced leads
+                  (Phase 38) may receive at most two introduction emails before the lane closes.
+                </p>
+              )}
+              <div className="row">
+                <select value={bTier} onChange={(e) => setBTier(e.target.value)}>
+                  <option value="">any tier</option>
+                  <option value="vip">vip</option>
+                  <option value="gold">gold</option>
+                  <option value="silver">silver</option>
+                </select>
+                <input placeholder="min bookings" value={bMinBookings} onChange={(e) => setBMinBookings(e.target.value)} style={{ width: 110 }} />
+                <input placeholder="dormant ≥ days" value={bDormantDays} onChange={(e) => setBDormantDays(e.target.value)} style={{ width: 130 }} />
+                <select value={bBasis} onChange={(e) => setBBasis(e.target.value)} title="Lead contact basis (Phase 38)">
+                  <option value="">any basis</option>
+                  <option value="self_reported">self-reported</option>
+                  <option value="partner_consent">partner-consented</option>
+                  <option value="b2b_legitimate_interest">b2b sourced</option>
+                </select>
+                <label><input type="checkbox" checked={bConsentOnly} onChange={(e) => setBConsentOnly(e.target.checked)} /> consented only</label>
+                <button onClick={previewSegment}>Preview audience</button>
+                <button onClick={broadcast} disabled={!bCampaign || (!bBody && !bTemplateId) || (bChannel === "email" && !bSubject)}>Send broadcast</button>
+              </div>
+              {segCount !== null && <p className="ok">Audience: <strong>{segCount}</strong> clients match.</p>}
+              {bResult && (
+                <p className="ok">
+                  {bResult.campaign}: {bResult.matched} matched — {bResult.sent} sent, {bResult.scheduled} scheduled,{" "}
+                  {bResult.held} held, {bResult.failed} failed
+                  {bResult.variant_a !== undefined && ` · A ${bResult.variant_a} / B ${bResult.variant_b}`}
+                </p>
+              )}
+            </div>
+
+            <div className="card">
+              <h2>Campaign funnel</h2>
+              <div className="row">
+                <input placeholder="campaign name" value={fName} onChange={(e) => setFName(e.target.value)} />
+                <button onClick={loadFunnel} disabled={!fName}>Load funnel</button>
+              </div>
+              {funnel35 && (
+                <>
+                  <p>
+                    <strong>{funnel35.campaign}</strong> — sent {funnel35.sent} · scheduled {funnel35.scheduled} ·
+                    held {funnel35.held} · failed {funnel35.failed} · <strong>converted {funnel35.converted}</strong>
+                    {funnel35.variants && ` · A ${funnel35.variants.a ?? 0} sent / B ${funnel35.variants.b ?? 0} sent`}
+                  </p>
+                  {funnel35.spend_minor > 0 && (
+                    <p>
+                      spend <strong>{(funnel35.spend_minor / 100).toFixed(2)} {funnel35.currency}</strong>
+                      {funnel35.mixed_currency
+                        ? " · mixed currencies — ratios withheld (sum is not one money)"
+                        : ` · attributed ${(funnel35.attributed_value_minor / 100).toFixed(2)} ${funnel35.currency}` +
+                          (funnel35.cost_per_conversion_minor
+                            ? ` · cost/conversion ${(funnel35.cost_per_conversion_minor / 100).toFixed(2)} ${funnel35.currency}` : "") +
+                          (funnel35.roas ? ` · ROAS ${funnel35.roas.toFixed(2)}×` : "")}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="card">
+              <h2>Campaign economics</h2>
+              <p className="muted">
+                What each campaign cost (spend ledger) against what the attribution spine earned under
+                its name. Fund the next event from evidence: budget follows the lowest
+                cost-per-conversion, never the loudest clicks.
+              </p>
+              <div className="row">
+                <input placeholder="campaign" value={spCampaign} onChange={(e) => setSpCampaign(e.target.value)} />
+                <input placeholder="channel (paid_search…)" value={spChannel} onChange={(e) => setSpChannel(e.target.value)} />
+                <input placeholder="amount (2500.00)" value={spAmount} onChange={(e) => setSpAmount(e.target.value)} />
+                <select value={spCurrency} onChange={(e) => setSpCurrency(e.target.value)}>
+                  {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <input placeholder="note (invoice ref…)" value={spNote} onChange={(e) => setSpNote(e.target.value)} />
+                <button onClick={recordSpend} disabled={!spCampaign || !spAmount}>Record spend</button>
+              </div>
+              {spMsg && <p className="ok">{spMsg}</p>}
+              {board.length === 0 ? <p>No campaigns yet — run a broadcast or record spend.</p> : (
+                <PagedTable>
+                  <thead><tr>
+                    <th>Campaign</th><th>Sent</th><th>Converted</th><th>Spend</th>
+                    <th>Attributed</th><th>Cost/conv</th><th>ROAS</th>
+                  </tr></thead>
+                  <tbody>
+                    {board.map((c) => (
+                      <tr key={c.campaign}>
+                        <td><strong>{c.campaign}</strong></td>
+                        <td>{c.sent}</td>
+                        <td>{c.converted}</td>
+                        <td>{c.spend_minor ? `${(c.spend_minor / 100).toFixed(2)} ${c.currency || ""}` : "—"}
+                          {c.mixed_currency ? " ⚠ mixed" : ""}</td>
+                        <td>{c.attributed_value_minor ? `${(c.attributed_value_minor / 100).toFixed(2)} ${c.currency || ""}` : "—"}</td>
+                        <td>{c.cost_per_conversion_minor ? `${(c.cost_per_conversion_minor / 100).toFixed(2)} ${c.currency || ""}` : "—"}</td>
+                        <td>{c.roas ? `${c.roas.toFixed(2)}×` : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
+              )}
+            </div>
+
+        </>) },
+        { id: "referrals", label: "Referrals and promos", content: (<>
+            <div className="card">
+              <h2>Referral leaderboard</h2>
+              {leaders.length === 0 ? <p>No referral conversions yet — share a client's code to start the loop.</p> : (
+                <PagedTable>
+                  <thead><tr><th>#</th><th>Client</th><th>Code</th><th>Conversions</th><th>Rewards earned</th></tr></thead>
+                  <tbody>
+                    {leaders.map((r, i) => (
+                      <tr key={r.client_id}>
+                        <td>{i + 1}</td>
+                        <td>{r.name || r.client_id.slice(0, 8)}</td>
+                        <td><strong>{r.code}</strong></td>
+                        <td>{r.conversions}</td>
+                        <td>{(r.rewards_minor / 100).toFixed(2)} {r.currency || ""}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
+              )}
+            </div>
+
+            <div className="card">
+              <h2>Client referral codes</h2>
+              <div className="row">
+                <input placeholder="client id" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+                <button onClick={getCode}>Get code</button>
+                <button onClick={getRewards} disabled={!clientId}>Rewards</button>
+                {code && <strong>{code}</strong>}
+              </div>
+              <p className="muted">
+                Share as a capture link: <code>/capture?ref={code || "VIP-…"}</code> — the referee's
+                first booking fires <code>referral.converted</code> and lands in the funnel above.
+                Both sides earn credit per the tenant's reward program (referrer % + referee
+                welcome %, optional cap and expiry); credit redeems against the holder's next
+                payment link and a refund never burns it.
+              </p>
+              {rewards && (
+                <>
+                  <p>
+                    Redeemable balance: <strong>{(rewards.balance_minor / 100).toFixed(2)}</strong>
+                    {rewards.rewards[0] ? ` ${rewards.rewards[0].currency}` : ""}
+                  </p>
+                  {rewards.rewards.length === 0 ? <p>No rewards yet.</p> : (
+                    <PagedTable>
+                      <thead><tr><th>When</th><th>Kind</th><th>Amount</th><th>State</th><th>Expires</th></tr></thead>
+                      <tbody>
+                        {rewards.rewards.map((rw) => (
+                          <tr key={rw.id}>
+                            <td>{fmtDateTime(rw.created_at)}</td>
+                            <td>{rw.kind === "referee_welcome" ? "welcome credit" : "referral reward"}</td>
+                            <td>{(rw.amount_minor / 100).toFixed(2)} {rw.currency}</td>
+                            <td>{rw.state}</td>
+                            <td>{rw.expires_at ? fmtDate(rw.expires_at) : "never"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </PagedTable>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="card">
+              <h2>Promo campaigns</h2>
+              <p className="muted">
+                Fixed-credit codes clients redeem once each — the credit lands in their reward
+                balance and comes off their next payment link automatically.
+              </p>
+              <div className="row">
+                <input placeholder="code (e.g. SUMMER25)" value={pCode} onChange={(e) => setPCode(e.target.value)} />
+                <input placeholder="credit (25.00)" value={pCredit} onChange={(e) => setPCredit(e.target.value)} />
+                <select value={pCurrency} onChange={(e) => setPCurrency(e.target.value)}>
+                  {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <input placeholder="max redemptions" value={pMax} onChange={(e) => setPMax(e.target.value)} />
+                <input placeholder="valid days" value={pDays} onChange={(e) => setPDays(e.target.value)} />
+                <label title="One-recipient voucher an existing client hands to a non-client">
+                  <input type="checkbox" checked={pGift} onChange={(e) => setPGift(e.target.checked)} /> gift
+                </label>
+                <label title="Competitor-switch offer — redemption alerts your operator roster">
+                  <input type="checkbox" checked={pSwitch} onChange={(e) => setPSwitch(e.target.checked)} /> switch offer
+                </label>
+                <button onClick={createPromo} disabled={!pCode || !pCredit}>Create</button>
+              </div>
+              {promos.length === 0 ? <p>No campaigns yet.</p> : (
+                <PagedTable>
+                  <thead><tr><th>Code</th><th>Credit</th><th>Cap</th><th>Kind</th><th>Expires</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {promos.map((pr) => (
+                      <tr key={pr.id}>
+                        <td><strong>{pr.code}</strong></td>
+                        <td>{(pr.credit_minor / 100).toFixed(2)} {pr.currency}</td>
+                        <td>{pr.max_redemptions || "∞"}</td>
+                        <td>{pr.gift ? "gift voucher" : pr.switch_offer ? "switch offer" : "promo"}</td>
+                        <td>{pr.expires_at ? fmtDate(pr.expires_at) : "never"}</td>
+                        <td>{pr.active ? "active" : "inactive"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
+              )}
+            </div>
+
+        </>) },
+        { id: "outreach", label: "Outreach", content: (<>
+            <div className="card">
+              <h2>Outreach composer</h2>
+              <div className="row">
+                <input placeholder="client id" value={oClient} onChange={(e) => setOClient(e.target.value)} />
+                <select value={oPurpose} onChange={(e) => setOPurpose(e.target.value)}>
+                  <option value="service">service</option>
+                  <option value="marketing">marketing</option>
+                </select>
+                <select value={oChannel} onChange={(e) => setOChannel(e.target.value)}>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="email">email</option>
+                </select>
+                <button onClick={checkVerdict}>Check verdict</button>
+              </div>
+              {oChannel === "email" && (
+                <div className="row">
+                  <input style={{ flex: 1 }} placeholder="subject (required for email)" value={oSubject}
+                    onChange={(e) => setOSubject(e.target.value)} />
+                </div>
+              )}
+              {verdict && (
+                <p className={verdict.allowed ? "ok" : "error"}>
+                  {verdict.allowed ? "allowed" : `held — ${verdict.reason}`}
+                  {oPurpose === "marketing" &&
+                    ` · consent ${verdict.marketing_consent ? "yes" : "no"} · ${verdict.marketing_sent_7d}/${verdict.marketing_cap} this week`}
+                  {verdict.email_bounce_rate !== undefined &&
+                    ` · email bounce ${(verdict.email_bounce_rate * 100).toFixed(1)}% (${verdict.email_sent_7d} sent 7d)`}
+                  {verdict.email_suppressed && " · address suppressed"}
+                  {verdict.wa_unreachable && " · WA number unreachable"}
+                  {verdict.reengagement_touch && " · re-engagement touch (1 per 90d)"}
+                </p>
+              )}
+              <div className="row">
+                <input placeholder="body (freeform, inside 24h session)" value={oBody}
+                  onChange={(e) => setOBody(e.target.value)} disabled={!!oTemplateId} />
+              </div>
+              <div className="row">
+                <select value={oTemplateId} onChange={(e) => setOTemplateId(e.target.value)}>
+                  <option value="">saved template… (rendered server-side)</option>
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
+                  ))}
+                </select>
+                <input placeholder="or approved WA template name" value={oTemplate} onChange={(e) => setOTemplate(e.target.value)} />
+                <input type="datetime-local" title="schedule for later (optional)" value={oWhen} onChange={(e) => setOWhen(e.target.value)} />
+                <button onClick={send} disabled={!oClient || (!oBody && !oTemplate && !oTemplateId) || (oChannel === "email" && !oSubject)}>Send</button>
+              </div>
+              {oTemplateId && (
+                <p className="muted">Body renders server-side from the template — {"{{client_name}}"} and {"{{tenant_name}}"} are substituted at send time.</p>
+              )}
+              {sentMsg && <p className="ok">{sentMsg}</p>}
+            </div>
+
+            <div className="card">
+              <h2>Message templates</h2>
+              <div className="row">
+                <input placeholder="name (e.g. winback-q4)" value={tplName} onChange={(e) => setTplName(e.target.value)} />
+                <select value={tplPurpose} onChange={(e) => setTplPurpose(e.target.value)}>
+                  <option value="any">any purpose</option>
+                  <option value="service">service</option>
+                  <option value="marketing">marketing</option>
+                </select>
+                <button onClick={saveTemplate} disabled={!tplName || !tplBody}>Save template</button>
+              </div>
+              <div className="row">
+                <input style={{ flex: 1 }} placeholder="body — {{client_name}} and {{tenant_name}} substituted at send time"
+                  value={tplBody} onChange={(e) => setTplBody(e.target.value)} />
+              </div>
+              {templates.length === 0 ? <p>No templates yet.</p> : (
+                <PagedTable>
+                  <thead><tr><th>Name</th><th>Purpose</th><th>Body</th><th>Updated</th><th></th></tr></thead>
+                  <tbody>
+                    {templates.map((t) => (
+                      <tr key={t.id}>
+                        <td>{t.name}</td>
+                        <td>{t.purpose}</td>
+                        <td>{t.body.length > 60 ? t.body.slice(0, 60) + "…" : t.body}</td>
+                        <td>{fmtDate(t.updated_at)}</td>
+                        <td><button onClick={() => void deleteTemplate(t.id)}>Delete</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
+              )}
+            </div>
+
+            <div className="card">
+              <h2>Recent outreach sends</h2>
+              <div style={{ marginBottom: 8, display: "flex", gap: 4 }}>
+                <button className={sendsView === "feed" ? "" : "secondary"} onClick={() => setSendsView("feed")}>Feed</button>
+                <button className={sendsView === "table" ? "" : "secondary"} onClick={() => setSendsView("table")}>Table</button>
+              </div>
+              {sends.length === 0 ? <p>No outreach sends yet.</p> : sendsView === "feed" ? (
+                <div className="outfeed">
+                  {sends.map((s) => (
+                    <div className={`bubble ${s.status}`} key={s.id}>
+                      <div className="bubble-head">
+                        {s.channel === "email" ? "✉ " : ""}{s.purpose}{s.template ? ` · ${s.template}` : ""} → client {s.client_id.slice(0, 8)}
+                      </div>
+                      {s.channel === "email" && s.subject && <div className="bubble-foot"><strong>{s.subject}</strong></div>}
+                      {s.body && <div className="bubble-body">{s.body}</div>}
+                      <div className="bubble-foot">
+                        <span className={`chip chip-${s.status}`}>
+                          {s.status}{s.status === "scheduled" && s.scheduled_for
+                            ? ` · ${fmtDateTime(s.scheduled_for)}` : ""}
+                        </span>
+                        {s.detail ? ` ${s.detail}` : ""} · {fmtDateTime(s.created_at)}
+                        {s.external_ref ? ` · ${s.external_ref.slice(0, 14)}` : ""}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <PagedTable>
+                  <thead><tr><th>When</th><th>Client</th><th>Channel</th><th>Purpose</th><th>Status</th><th>Detail</th><th>Ref</th></tr></thead>
+                  <tbody>
+                    {sends.map((s) => (
+                      <tr key={s.id}>
+                        <td>{fmtDateTime(s.created_at)}</td>
+                        <td>{s.client_id.slice(0, 8)}</td>
+                        <td>{s.channel || "whatsapp"}</td>
+                        <td>{s.purpose}</td>
+                        <td>{s.status}{s.status === "scheduled" && s.scheduled_for
+                          ? ` (${fmtDateTime(s.scheduled_for)})` : ""}</td>
+                        <td>{s.detail || "—"}</td>
+                        <td>{s.external_ref ? s.external_ref.slice(0, 14) : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
+              )}
+            </div>
+            <div className="card">
+              <h2>Email suppressions</h2>
+              <p className="muted">
+                Addresses the ESP reported hard-bounced or complained land here automatically and every
+                email lane — marketing and service — holds for them: re-mailing a dead address is the
+                single biggest bounce driver. Add an address manually to block it; remove one only when
+                it verifiably works again. Clients with {8}+ marketing emails and zero opens sunset out
+                of the marketing lane on their own — no list entry needed.
+              </p>
+              <div className="row">
+                <input placeholder="address@example.com" value={supEmail} onChange={(e) => setSupEmail(e.target.value)} />
+                <select value={supReason} onChange={(e) => setSupReason(e.target.value)}>
+                  <option value="manual">manual</option>
+                  <option value="hard_bounce">hard bounce</option>
+                  <option value="complaint">complaint</option>
+                </select>
+                <button onClick={addSuppression} disabled={!supEmail}>Suppress</button>
+              </div>
+              {supMsg && <p className="ok">{supMsg}</p>}
+              {suppressions.length === 0 ? <p>No suppressed addresses — the list is clean.</p> : (
+                <PagedTable>
+                  <thead><tr><th>Address</th><th>Reason</th><th>Source</th><th>Since</th><th></th></tr></thead>
+                  <tbody>
+                    {suppressions.map((s) => (
+                      <tr key={s.id}>
+                        <td><strong>{s.email}</strong></td>
+                        <td>{s.reason}</td>
+                        <td>{s.source_ref || "—"}</td>
+                        <td>{fmtDate(s.created_at)}</td>
+                        <td><button onClick={() => removeSuppression(s.email)}>Remove</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
+              )}
+            </div>
+
+        </>) },
+        { id: "packs", label: "Industry packs", content: <IndustryPacks /> },
+      ]} />
 </div>
   );
 }

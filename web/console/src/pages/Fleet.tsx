@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDate, fmtDateTime, fmtTime, msToZonedInput, zonedInputToMs } from "../time";
 import { money } from "../types";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal fleet release: week calendar (DSP-04), expiries and records (FLT-03/04), chauffeur shifts (FLT-05),
 // utilisation, hours and punctuality (FLT-04/05/06), and the fleet rules.
@@ -38,8 +39,8 @@ export default function Fleet() {
   return (
     <div className="page">
       <h1>Fleet</h1>
-      <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-        {TABS.map(([k, l]) => <button key={k} className={tab === k ? "" : "secondary"} onClick={() => setTab(k)}>{l}</button>)}
+      <div className="tabs" role="tablist" aria-label="Sections">
+        {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "tab on" : "tab"} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {error && <p className="error">{error}</p>}
       {tab === "calendar" && <WeekView week={week} setWeek={setWeek} cal={cal} />}
@@ -140,7 +141,7 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
         <h2>Expiries to act on</h2>
         <label className="desk-check"><input type="checkbox" checked={showMissing} onChange={(e) => setShowMissing(e.target.checked)} /> Also show what has never been recorded</label>
         {shown.length === 0 ? <p className="muted">Nothing expired or due within {settings.expiry_warn_days} days.</p> : (
-          <table>
+          <PagedTable>
             <thead><tr><th>Vehicle / chauffeur</th><th>What</th><th>Expires</th><th>State</th></tr></thead>
             <tbody>{shown.map((a, i) => (
               <tr key={i}>
@@ -149,7 +150,7 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
                 <td><span className={a.state === "expired" ? "badge badge-bad" : "badge"}>{STATE[a.state]}</span></td>
               </tr>
             ))}</tbody>
-          </table>
+          </PagedTable>
         )}
       </div>
       <div className="card">
@@ -161,7 +162,7 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
         {subject && (
           <>
             {list.length === 0 ? <p className="muted">No records yet.</p> : (
-              <table>
+              <PagedTable>
                 <thead><tr><th>What</th><th>Reference</th><th>Expires</th><th>Off the road</th><th>Cost</th><th>Note</th><th /></tr></thead>
                 <tbody>{list.map((r) => (
                   <tr key={r.id}>
@@ -172,7 +173,7 @@ function Records({ rows, settings, onError, onChange }: { rows: Row[]; settings:
                     <td><button className="secondary small" onClick={() => void remove(r)}>Delete</button></td>
                   </tr>
                 ))}</tbody>
-              </table>
+              </PagedTable>
             )}
             <h3>Add a record</h3>
             <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -240,14 +241,14 @@ function Shifts({ rows, week, onError, onChange }: { rows: Row[]; week: string; 
       </div>
       <h3>This week and next</h3>
       {list.length === 0 ? <p className="muted">No shifts yet.</p> : (
-        <table>
+        <PagedTable>
           <thead><tr><th>Chauffeur</th><th>Type</th><th>From</th><th>Until</th><th /></tr></thead>
           <tbody>{list.map((s) => (
             <tr key={s.id}><td>{name(s.crew_id)}</td><td>{{ shift: "On shift", off: "Time off", leave: "Leave" }[s.kind]}</td>
               <td>{fmtDateTime(s.start_at)}</td><td>{fmtDateTime(s.end_at)}</td>
               <td><button className="secondary small" onClick={() => void remove(s)}>Delete</button></td></tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
     </div>
   );
@@ -276,27 +277,27 @@ function Reports({ onError }: { onError: (m: string) => void }) {
         <label>to<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
       <h2>Vehicle utilisation</h2>
-      <table>
+      <PagedTable>
         <thead><tr><th>Vehicle</th><th>Jobs</th><th>Hours on jobs</th><th>Hours off the road</th><th>Hours it could work</th><th>Utilisation</th></tr></thead>
         <tbody>{util.map((u) => <tr key={u.vehicle_id}><td>{u.label}</td><td>{u.trips}</td><td>{u.busy_hours}</td><td>{u.downtime_hours}</td><td>{u.available_hours}</td><td>{u.utilisation_pct}%</td></tr>)}</tbody>
-      </table>
+      </PagedTable>
       <h2>Chauffeur hours</h2>
-      <table>
+      <PagedTable>
         <thead><tr><th>Chauffeur</th><th>Week</th><th>Shift hours</th><th>Hours on jobs</th><th>Longest day</th><th /></tr></thead>
         <tbody>{hours.map((h) => (
           <tr key={h.crew_id + h.week}><td>{h.name}</td><td>{h.week}</td><td>{h.shift_hours}</td><td>{h.assigned_hours}</td><td>{h.max_day_hours}</td>
             <td>{h.over_week ? <span className="badge badge-bad">Over the weekly limit</span> : h.over_day ? <span className="badge badge-bad">Over the daily limit</span> : ""}</td></tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <h2>Punctuality</h2>
-      <table>
+      <PagedTable>
         <thead><tr><th>Chauffeur</th><th>Trips timed</th><th>On time</th><th>Late</th><th>Average lateness</th><th>Problems reported</th><th>Guest reviews</th></tr></thead>
         <tbody>{punct.map((p) => (
           <tr key={p.crew_id}><td>{p.name}</td><td>{p.trips}</td><td>{p.on_time} ({p.on_time_pct}%)</td><td>{p.late}</td>
             <td>{p.late ? `${p.avg_late_minutes} min` : "—"}</td><td>{p.exceptions}</td>
             <td>{p.reviews ? `${p.avg_rating} / 5 (${p.reviews})` : "—"}</td></tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <p className="muted">Guest reviews come from the review form on the guest's tracking page after the trip. Times come from the chauffeur's link (set off, arrived, guest on board, dropped off). Utilisation and hours use each job's planned window.</p>
     </div>
   );
@@ -330,7 +331,7 @@ function Rules({ settings, onSaved, onError }: { settings: Settings; onSaved: (s
       <label className="desk-check"><input type="checkbox" checked={!!s.auto_waiting_extra} onChange={(e) => setS({ ...s, auto_waiting_extra: e.target.checked })} />
         Charge waiting time automatically when the guest boards (uses the waiting price and free minutes on the Profit page)</label>
       <h3>Records kept</h3>
-      <table>
+      <PagedTable>
         <thead><tr><th>Name</th><th>For</th><th>Has an expiry date</th><th /></tr></thead>
         <tbody>{s.record_kinds.map((k, i) => (
           <tr key={k.key}>
@@ -340,7 +341,7 @@ function Rules({ settings, onSaved, onError }: { settings: Settings; onSaved: (s
             <td><button className="secondary small" onClick={() => setS({ ...s, record_kinds: s.record_kinds.filter((_, j) => j !== i) })}>Remove</button></td>
           </tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <div className="row" style={{ gap: 6 }}>
         <input value={newKind.label} onChange={(e) => setNewKind({ ...newKind, label: e.target.value })} placeholder="New record, e.g. Tachograph check" />
         <select value={newKind.subject} onChange={(e) => setNewKind({ ...newKind, subject: e.target.value })}><option value="vehicle">Vehicles</option><option value="chauffeur">Chauffeurs</option></select>

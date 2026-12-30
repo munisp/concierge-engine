@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "../components/PagedTable";
 
 // Phase 12 receipts / SLA board: channel delivery health — per-status
 // counts, recent failed deliveries correlated to cases, a message-id
@@ -83,7 +84,7 @@ export default function Receipts() {
 
       <h2>Failed deliveries</h2>
       {failures.length === 0 ? <p>No failed deliveries — every approved reply reached its channel.</p> : (
-        <table>
+        <PagedTable>
           <thead><tr><th>Channel message</th><th>Case</th><th>At</th></tr></thead>
           <tbody>
             {failures.map((f) => (
@@ -96,7 +97,7 @@ export default function Receipts() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       )}
 
       <h2>Message lifecycle lookup</h2>

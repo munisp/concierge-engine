@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import PagedTable from "./PagedTable";
 
 // DDPortugal, the rows that were partly done (2026-12-30): capture share against its target (KPI-01), the
 // business's own privacy notice (NFR-03) and the connected services with what to do by hand (NFR-10).
@@ -31,7 +32,7 @@ export function CaptureKPICard() {
         <label>Starting point (%)<input type="number" min={0} max={100} value={k.baseline_pct} onChange={(e) => set({ baseline_pct: Number(e.target.value) })} /></label>
         <label>Target (%)<input type="number" min={0} max={100} value={k.target_pct} onChange={(e) => set({ target_pct: Number(e.target.value) })} /></label>
       </div>
-      <table>
+      <PagedTable>
         <thead><tr><th>Month</th><th>In the platform</th><th>Taken another way</th><th>Share</th><th>Target met</th></tr></thead>
         <tbody>{k.months.map((m) => (
           <tr key={m.month}>
@@ -42,7 +43,7 @@ export function CaptureKPICard() {
             <td>{m.share_pct < 0 || !k.target_pct ? "—" : m.meets_target ? "Yes" : "No"}</td>
           </tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <p />
       <button onClick={() => void save()}>Save</button>
       {msg && <span className="muted"> {msg}</span>}
@@ -96,7 +97,7 @@ export function ConnectedServicesCard() {
       <p className="muted">Checked every minute. When one is not working, the Dispatch board says so and shows what to do by hand.</p>
       {err && <p className="error">{err}</p>}
       {h && (
-        <table>
+        <PagedTable>
           <thead><tr><th>Service</th><th>State</th><th>If it is not working</th></tr></thead>
           <tbody>{h.map((s) => (
             <tr key={s.key}>
@@ -105,7 +106,7 @@ export function ConnectedServicesCard() {
               <td>{s.fallback}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
       <button className="secondary small" onClick={load}>Check now</button>
     </div>

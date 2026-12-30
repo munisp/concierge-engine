@@ -3,6 +3,8 @@ import { api } from "../api";
 import { isOwner } from "../auth";
 import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
 import ExportCSV from "../components/ExportCSV";
+import Tabs from "../components/Tabs";
+import PagedTable from "../components/PagedTable";
 
 // Phase 15 CRM console: client search, profile enrichment, consent
 // management, the 360 view, and duplicate merge.
@@ -193,7 +195,7 @@ export default function Clients() {
           <button onClick={search}>Search</button>
         </div>
         {results.length > 0 && (
-          <table>
+          <PagedTable>
             <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Tier</th><th></th></tr></thead>
             <tbody>
               {results.map((c) => (
@@ -204,12 +206,13 @@ export default function Clients() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
         )}
       </div>
 
       {view && (
-        <>
+        <Tabs param="client-tab" tabs={[
+          { id: "profile", label: "Profile and checks", content: (<>
           <div className="card">
             <h2>{view.client.full_name || view.client.id.slice(0, 8)} — 360°</h2>
             <p className="muted">
@@ -273,7 +276,7 @@ export default function Clients() {
               <button className="muted" onClick={copyConsentLink}>Copy client self-service link</button>
             </div>
             {consentHistory.length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {consentHistory.map((e) => (
                   <tr key={e.id}>
                     <td>{fmtDateTime(e.created_at)}</td>
@@ -282,7 +285,7 @@ export default function Clients() {
                     <td className="muted">{e.source}{e.detail ? ` — ${e.detail}` : ""}</td>
                   </tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
 
             <h3>Merge duplicate</h3>
@@ -293,11 +296,13 @@ export default function Clients() {
             </div>
           </div>
 
+          </>) },
+          { id: "history", label: "Bookings and requests", content: (<>
           <div className="card">
             <h2>Commercial history</h2>
             <h3>Requests ({view.requests.length})</h3>
             {view.requests.length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {view.requests.map((r) => (
                   <tr key={r.id}><td>{r.id.slice(0, 8)}</td><td>{r.state}</td>
                     <td>{fmtDate(r.created_at)}</td>
@@ -307,60 +312,63 @@ export default function Clients() {
                       <SourceBadge request={r} onChanged={() => open360(view.client.id)} />
                     </td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <h3>Bookings ({view.bookings.length})</h3>
             {view.bookings.length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {view.bookings.map((b) => (
                   <tr key={b.id}><td>{b.id.slice(0, 8)}</td><td>{b.state}</td>
                     <td>{fmtDate(b.created_at)}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
           </div>
 
+          </>) },
+          { id: "service", label: "Cases and messages", content: (<>
           <div className="card">
             <h2>Service &amp; channel history</h2>
             <h3>Cases ({view.cases.length})</h3>
             {view.cases.length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {view.cases.map((c) => (
                   <tr key={c.id}><td>{c.priority}</td><td>{c.title}</td><td>{c.state}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <h3>Conversations ({view.conversations.length})</h3>
             {view.conversations.length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {view.conversations.map((c) => (
                   <tr key={c.id}><td>{c.channel}</td><td>{c.state}</td>
                     <td>{fmtDate(c.created_at)}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <RideProfileCard clientID={view.client.id} onSaved={() => open360(view.client.id)} />
             <ChauffeurLinksCard clientID={view.client.id} />
             <JourneyCard clientID={view.client.id} />
             <h3>Preferences ({view.preferences.length})</h3>
             {view.preferences.length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {view.preferences.map((p, i) => (
                   <tr key={i}><td>{p.key}</td><td>{p.value}</td><td>{p.consent_scope}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <h3>Recent outreach ({view.recent_outreach?.length ?? 0})</h3>
             {(view.recent_outreach ?? []).length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {view.recent_outreach!.map((o) => (
                   <tr key={o.id}><td>{o.purpose}</td><td>{o.status}</td>
                     <td>{fmtDate(o.created_at)}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
           </div>
-        </>
+          </>) },
+        ]} />
       )}
     </div>
   );
@@ -575,7 +583,7 @@ function JourneyCard({ clientID }: { clientID: string }) {
     <>
       <h3>Journey ({legs.length})</h3>
       {legs.length > 0 && (
-        <table><tbody>
+        <PagedTable><tbody>
           {legs.map((l) => (
             <tr key={l.id}>
               <td><span className="badge">{l.kind}</span></td>
@@ -585,7 +593,7 @@ function JourneyCard({ clientID }: { clientID: string }) {
               <td className="muted">{l.source || ""}</td>
             </tr>
           ))}
-        </tbody></table>
+        </tbody></PagedTable>
       )}
       <div className="row">
         <select value={kind} onChange={(e) => setKind(e.target.value)}>
@@ -644,7 +652,7 @@ function ChauffeurLinksCard({ clientID }: { clientID: string }) {
   return (
     <>
       <h3>Chauffeur preferences ({links.length})</h3>
-      <table><tbody>
+      <PagedTable><tbody>
         {links.map((l) => (
           <tr key={l.crew_member_id}>
             <td>{names[l.crew_member_id] ?? l.crew_member_id.slice(0, 8)}</td>
@@ -653,7 +661,7 @@ function ChauffeurLinksCard({ clientID }: { clientID: string }) {
             <td><button className="secondary" onClick={() => clear(l.crew_member_id)}>Clear</button></td>
           </tr>
         ))}
-      </tbody></table>
+      </tbody></PagedTable>
     </>
   );
 }

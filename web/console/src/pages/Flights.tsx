@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal FLTAPI-03: flights that need a look, and the rules that move pick-ups when flights change.
 type OriginRule = { label: string; airports: string[]; extra_minutes: number };
@@ -43,7 +44,7 @@ export default function Flights() {
       <div className="card">
         <h2>Needs attention</h2>
         <p className="muted">Cancelled flights and long delays on jobs from yesterday to three days ahead.</p>
-        <table>
+        <PagedTable>
           <thead><tr><th>Flight</th><th>Status</th><th>Delay</th><th>Pick-up now</th><th>Booking</th><th>What to do</th></tr></thead>
           <tbody>
             {att.length === 0 && <tr><td colSpan={6} className="muted">Nothing needs attention.</td></tr>}
@@ -54,12 +55,12 @@ export default function Flights() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
       <div className="card">
         <h2>Flights we follow</h2>
         <p className="muted">Flights on jobs from yesterday to three days ahead, where the information comes from and when it last changed.</p>
-        <table>
+        <PagedTable>
           <thead><tr><th>Flight</th><th>Status</th><th>Lands</th><th>Pick-up</th><th>Information from</th><th>Last updated</th><th /></tr></thead>
           <tbody>
             {followed.length === 0 && <tr><td colSpan={7} className="muted">No flights followed right now.</td></tr>}
@@ -72,7 +73,7 @@ export default function Flights() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
       <div className="card">
         <h2>Flight rules</h2>
@@ -89,7 +90,7 @@ export default function Flights() {
         <label className="desk-check"><input type="checkbox" checked={r.notify_guest} onChange={(e) => set({ notify_guest: e.target.checked })} /> Tell the guest when the pick-up time changes</label>
         <label className="desk-check"><input type="checkbox" checked={r.auto_follow} onChange={(e) => set({ auto_follow: e.target.checked })} /> Follow the flight of every confirmed booking that has a flight number</label>
         <h3>Extra time by where the flight comes from</h3>
-        <table>
+        <PagedTable>
           <thead><tr><th>Name</th><th>Airports</th><th>Extra minutes</th><th /></tr></thead>
           <tbody>
             {r.origin_rules.length === 0 && <tr><td colSpan={4} className="muted">None yet.</td></tr>}
@@ -98,7 +99,7 @@ export default function Flights() {
                 <td><button className="secondary small" onClick={() => set({ origin_rules: r.origin_rules.filter((_, j) => j !== i) })}>Remove</button></td></tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
         <div className="row" style={{ gap: 6 }}>
           <input value={newRule.label} onChange={(e) => setNewRule({ ...newRule, label: e.target.value })} placeholder="Name, e.g. Outside Schengen (passport control)" />
           <input value={newRule.airports} onChange={(e) => setNewRule({ ...newRule, airports: e.target.value })} placeholder="Airports, e.g. LHR, JFK" />

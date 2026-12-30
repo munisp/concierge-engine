@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDate } from "../time";
+import PagedTable from "../components/PagedTable";
 
 // Phase 47: KYC / identity verification queue. Operators work the manual
 // review lane here: open cases for clients, record document metadata (the
@@ -97,7 +98,7 @@ export default function Kyc() {
           </select>
           <span className="muted">Document review happens in your secure channel; record only the reference here.</span>
         </div>
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Client</th><th>Level</th><th>Status</th><th>Document</th><th>Opened</th><th>Actions</th></tr>
           </thead>
@@ -133,7 +134,7 @@ export default function Kyc() {
             ))}
             {cases.length === 0 && <tr><td colSpan={6} className="muted">No cases{status ? ` with status ${status}` : ""}.</td></tr>}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
 import { zonedInputToMs } from "../time";
+import PagedTable from "./PagedTable";
 
 // DDPortugal BKG-05: try a price the way a real booking would be priced, without saving anything.
 type Result = { service?: string; km?: number; lines: { description: string; amount_minor: number }[]; total_minor: number;
@@ -55,14 +56,14 @@ export default function PriceTester({ services, partners }: { services: { id: st
       {err && <p className="error">{err}</p>}
       {res && (
         <>
-          <table>
+          <PagedTable>
             <tbody>
               {res.lines.map((l, i) => <tr key={i}><td>{l.description}</td><td>{money(l.amount_minor, res.currency)}</td></tr>)}
               {res.tax_minor > 0 && <tr><td className="muted">of which tax</td><td className="muted">{money(res.tax_minor, res.currency)}</td></tr>}
               <tr><td><strong>Total</strong></td><td><strong>{money(res.total_minor, res.currency)}</strong></td></tr>
               {res.deposit_minor > 0 && <tr><td>Deposit to confirm</td><td>{money(res.deposit_minor, res.currency)}</td></tr>}
             </tbody>
-          </table>
+          </PagedTable>
           {res.km ? <p className="muted">Distance used: {res.km.toFixed(1)} km.</p> : null}
           <p>{res.instant ? "A real booking like this would be priced straight away." : "A real booking like this would wait for someone to price it."}</p>
           {res.notes.length > 0 && <ul>{res.notes.map((n, i) => <li key={i} className="muted">{n}</li>)}</ul>}

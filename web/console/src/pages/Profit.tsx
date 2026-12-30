@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, askChangeReason } from "../api";
 import { money } from "../types";
 import ExportCSV from "../components/ExportCSV";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal Release 2: contribution by channel, partner, vehicle, chauffeur or service, and the settings
 // that decide how it is worked out. Owner only (the server checks).
@@ -52,7 +53,7 @@ export default function Profit() {
         {err && <p className="error">{err}</p>}
         {rep && (
           <>
-            <table style={{ marginTop: 8 }}>
+            <PagedTable style={{ marginTop: 8 }}>
               <thead><tr><th>{GROUPS.find(([k]) => k === group)?.[1]}</th><th>Bookings</th><th>Revenue</th><th>Direct costs</th>
                 <th>Contribution</th><th>Margin</th><th>Overhead</th><th>Net</th></tr></thead>
               <tbody>
@@ -65,7 +66,7 @@ export default function Profit() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </PagedTable>
             <p className="muted">{rep.formula}</p>
           </>
         )}
@@ -102,7 +103,7 @@ function ProfitSettingsCard() {
       <h2>How profit is worked out</h2>
       <h3>Direct costs</h3>
       <p className="muted">Staff record these on each booking (dispatch board → Costs & extras). Untick a kind to keep it on record but out of the contribution.</p>
-      <table>
+      <PagedTable>
         <thead><tr><th>Kind</th><th>Counts</th><th /></tr></thead>
         <tbody>{s.cost_categories.map((c, i) => (
           <tr key={c.key}>
@@ -111,7 +112,7 @@ function ProfitSettingsCard() {
             <td><button className="secondary small" onClick={() => setS({ ...s, cost_categories: s.cost_categories.filter((_, j) => j !== i) })}>Remove</button></td>
           </tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <div className="row" style={{ gap: 6 }}>
         <input value={newCost} onChange={(e) => setNewCost(e.target.value)} placeholder="New cost kind, e.g. Cleaning" />
         <button className="secondary small" disabled={!keyOf(newCost)} onClick={() => {
@@ -129,7 +130,7 @@ function ProfitSettingsCard() {
 
       <h3>Extras charged to the client</h3>
       <p className="muted">Prices include VAT, like the fare. "At cost" extras (tolls, parking) are charged at what was paid.</p>
-      <table>
+      <PagedTable>
         <thead><tr><th>Extra</th><th>Unit</th><th>Price per unit</th><th>Free units</th><th>At cost</th><th /></tr></thead>
         <tbody>{s.extra_rates.map((x, i) => (
           <tr key={x.key}>
@@ -145,7 +146,7 @@ function ProfitSettingsCard() {
             <td><button className="secondary small" onClick={() => setS({ ...s, extra_rates: s.extra_rates.filter((_, j) => j !== i) })}>Remove</button></td>
           </tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <div className="row" style={{ gap: 6 }}>
         <input value={newExtra} onChange={(e) => setNewExtra(e.target.value)} placeholder="New extra, e.g. Child seat" />
         <button className="secondary small" disabled={!keyOf(newExtra)} onClick={() => {

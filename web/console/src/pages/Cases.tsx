@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import Stats from "../components/Stats";
 import { fmtDateTime } from "../time";
+import PagedTable from "../components/PagedTable";
 
 // Cases (Phase 4): next-generation case management on top of the CRM —
 // owner, priority, SLA clock, tasks, timeline, and AI assist with engine
@@ -249,7 +250,7 @@ export default function Cases() {
             {Object.keys(NEXT_STATES).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Title</th><th>Kind</th><th>Priority</th><th>State</th><th>SLA</th><th>Triaged by</th></tr>
           </thead>
@@ -267,7 +268,7 @@ export default function Cases() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </section>
 
       {selected && (

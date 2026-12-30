@@ -363,6 +363,7 @@ type profitData struct {
 	money      map[string][]model.MoneyEntry
 	cancels    map[string]*model.CancellationCharge
 	assignment map[string]*model.Assignment
+	reqs       map[string]*model.ServiceRequest // read in bulk by Bookings; compute falls back to one read
 }
 
 func (svc *ProfitService) load(ctx context.Context, tenantID string, bookingIDs []string) (*profitData, error) {
@@ -440,7 +441,13 @@ func (svc *ProfitService) compute(ctx context.Context, tenantID string, b *model
 	if p.Channel == "" {
 		p.Channel = model.SourceDirect
 	}
-	if r, err := svc.s.Store.Requests().Get(ctx, tenantID, b.RequestID); err == nil {
+	r := d.reqs[b.RequestID]
+	if r == nil {
+		if got, err := svc.s.Store.Requests().Get(ctx, tenantID, b.RequestID); err == nil {
+			r = got
+		}
+	}
+	if r != nil {
 		p.State = string(r.State)
 		if len(r.Items) > 0 {
 			p.PickupAt = time.Unix(r.Items[0].PickupAt, 0).UTC()
@@ -582,18 +589,46 @@ func (svc *ProfitService) Bookings(ctx context.Context, tenantID string, from, t
 	if err != nil {
 		return nil, err
 	}
-	// Bookings made long before or after the window cannot have a pick-up inside it in practice; the pick-up
-	// test below is the real filter.
-	ids := []string{}
+	// Requests are read in bulk (1,000 at a time) and bookings whose pick-up is outside the window are dropped
+	// before anything else is read: the partner incentives report took two minutes reading every booking's
+	// request and price one at a time.
+	reqIDs := make([]string, 0, len(all))
 	for _, b := range all {
-		ids = append(ids, b.ID)
+		if b.RequestID != "" {
+			reqIDs = append(reqIDs, b.RequestID)
+		}
+	}
+	reqs := make(map[string]*model.ServiceRequest, len(reqIDs))
+	for i := 0; i < len(reqIDs); i += 1000 {
+		got, err := svc.s.Store.Requests().ByIDs(ctx, tenantID, reqIDs[i:min(i+1000, len(reqIDs))])
+		if err != nil {
+			return nil, err
+		}
+		for j := range got {
+			reqs[got[j].ID] = &got[j]
+		}
+	}
+	keep, ids := []int{}, []string{}
+	for i, b := range all {
+		at := b.CreatedAt
+		if r := reqs[b.RequestID]; r != nil && len(r.Items) > 0 && r.Items[0].PickupAt != 0 {
+			at = time.Unix(r.Items[0].PickupAt, 0).UTC()
+		}
+		if !at.Before(from) && at.Before(to) {
+			keep = append(keep, i)
+			ids = append(ids, b.ID)
+		}
+	}
+	out := []model.BookingProfit{}
+	if len(keep) == 0 {
+		return out, nil
 	}
 	d, err := svc.load(ctx, tenantID, ids)
 	if err != nil {
 		return nil, err
 	}
-	out := []model.BookingProfit{}
-	for i := range all {
+	d.reqs = reqs
+	for _, i := range keep {
 		p := svc.compute(ctx, tenantID, &all[i], d)
 		if !p.PickupAt.Before(from) && p.PickupAt.Before(to) {
 			out = append(out, *p)

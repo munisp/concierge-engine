@@ -110,6 +110,17 @@ func (s *memDispatch) SetCrewDetails(_ context.Context, tenantID, id, email stri
 	return nil
 }
 
+func (s *memDispatch) SetCrewPhoto(_ context.Context, tenantID, id, photoURL string) error {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	c, ok := s.m.crew[tenantID+"/"+id]
+	if !ok {
+		return httpx.ErrNotFound
+	}
+	c.PhotoURL = photoURL
+	return nil
+}
+
 func (s *memDispatch) SetCrewVetted(_ context.Context, tenantID, id string, vetted bool) error {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()

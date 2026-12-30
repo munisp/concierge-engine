@@ -422,11 +422,12 @@ export default function Dispatch() {
     } catch (e) { setError(String(e)); }
   }
   // DDPortugal DSP-02 / FLT-02: the chauffeur's e-mail for job e-mails, and the vehicles they may drive.
-  const [crewEdit, setCrewEdit] = useState<{ id: string; email: string; vehicles: string[] } | null>(null);
+  const [crewEdit, setCrewEdit] = useState<{ id: string; email: string; vehicles: string[]; photo: string } | null>(null);
   async function saveCrewDetails() {
     if (!crewEdit) return;
     try {
       await api.put(`/v1/dispatch/crew/${crewEdit.id}/details`, { email: crewEdit.email.trim(), vehicle_ids: crewEdit.vehicles });
+      await api.put(`/v1/dispatch/crew/${crewEdit.id}/photo`, { photo_url: crewEdit.photo.trim() });
       setCrewEdit(null);
       await refresh();
     } catch (e) { setError(String(e)); }
@@ -740,7 +741,7 @@ export default function Dispatch() {
                 <button className="secondary small" onClick={() => void setPhone(c.id, c.phone)}>Set phone</button>
                 {" · "}{c.email || "no e-mail"}
                 {" · "}{c.vehicle_ids?.length ? `drives ${fleet.filter((f) => c.vehicle_ids!.includes(f.id)).map((f) => f.label).join(", ")}` : "drives any vehicle"}{" "}
-                <button className="secondary small" onClick={() => setCrewEdit({ id: c.id, email: c.email ?? "", vehicles: c.vehicle_ids ?? [] })}>E-mail &amp; vehicles</button>
+                <button className="secondary small" onClick={() => setCrewEdit({ id: c.id, email: c.email ?? "", vehicles: c.vehicle_ids ?? [], photo: c.photo_url ?? "" })}>E-mail, photo &amp; vehicles</button>
                 {" · "}
                 {c.vetted
                   ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
@@ -752,6 +753,10 @@ export default function Dispatch() {
                 <label>Job e-mails go to{" "}
                   <input type="email" value={crewEdit.email} placeholder="name@example.com"
                     onChange={(e) => setCrewEdit({ ...crewEdit, email: e.target.value })} />
+                </label>
+                <label style={{ display: "block", marginTop: 6 }}>Photo for the guest's "chauffeur assigned" e-mail (web address starting https://){" "}
+                  <input type="url" value={crewEdit.photo} placeholder="https://…"
+                    onChange={(e) => setCrewEdit({ ...crewEdit, photo: e.target.value })} />
                 </label>
                 <p className="muted" style={{ margin: "6px 0" }}>Vehicles this chauffeur may drive (none ticked = any):</p>
                 {fleet.filter((f) => !f.partner_id).map((f) => (

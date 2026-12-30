@@ -854,7 +854,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	}
 	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
-		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted, phone, email, vehicle_ids FROM crew_members ORDER BY full_name`)
+		`SELECT id, tenant_id, full_name, certificates, languages, styles, quality_score, active, vetted, phone, email, vehicle_ids, photo_url FROM crew_members ORDER BY full_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -863,7 +863,7 @@ func (s pgDispatch) ListCrew(ctx context.Context, tenantID string) ([]model.Crew
 	for rows.Next() {
 		var c model.CrewMember
 		var certs, langs, styles, vids []byte
-		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted, &c.Phone, &c.Email, &vids); err != nil {
+		if err := rows.Scan(&c.ID, &c.TenantID, &c.FullName, &certs, &langs, &styles, &c.QualityScore, &c.Active, &c.Vetted, &c.Phone, &c.Email, &vids, &c.PhotoURL); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(vids, &c.VehicleIDs)

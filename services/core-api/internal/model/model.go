@@ -707,6 +707,8 @@ type CrewMember struct {
 	// DDPortugal DSP-02 / FLT-02: where the job e-mail goes, and the vehicles this chauffeur may drive (empty = any).
 	Email      string   `json:"email,omitempty"`
 	VehicleIDs []string `json:"vehicle_ids,omitempty"`
+	// PhotoURL: the chauffeur's photo (https) in the "chauffeur assigned" e-mail; empty = none.
+	PhotoURL string `json:"photo_url,omitempty"`
 	Certificates []string `json:"certificates"`
 	// Phase 62 chauffeur matching: declared capabilities the matcher
 	// scores against the rider's validated preference vocabulary.

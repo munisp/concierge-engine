@@ -26,7 +26,7 @@ import uuid
 from typing import Any, Optional
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel
 
@@ -73,6 +73,11 @@ class SendRequest(BaseModel):
     cc: list[str] = []
     reply_to: str = ""
     from_name: str = ""
+    # Attachments: [{filename, content_type, content_b64}], at most 5 and 5 MB in all.
+    attachments: list[dict] = []
+
+
+MAX_ATTACH_BYTES = 5 * 1024 * 1024
 
 
 @app.get("/healthz")
@@ -85,15 +90,22 @@ def healthz() -> dict:
 @app.post("/v1/send")
 def outbound(req: SendRequest) -> dict[str, Any]:
     send_ref = uuid.uuid4().hex[:12]
+    if len(req.attachments) > 5 or sum(len(a.get("content_b64", "")) * 3 // 4 for a in req.attachments) > MAX_ATTACH_BYTES:
+        raise HTTPException(status_code=413, detail="attachments too large")
+    for a in req.attachments:
+        if not a.get("filename") or not a.get("content_b64"):
+            raise HTTPException(status_code=422, detail="attachment needs filename and content_b64")
     msg, message_id = build_message(
         SMTP_CFG, to=req.to, subject=req.subject, body=req.body,
         unsubscribe_url=req.unsubscribe_url,
         tracking_base=PUBLIC_BASE, tracking_secret=TRACKING_SECRET,
         tenant_id=req.tenant_id, client_id=req.client_id, send_ref=send_ref,
-        html=req.html, cc=req.cc, reply_to=req.reply_to, from_name=req.from_name)
+        html=req.html, cc=req.cc, reply_to=req.reply_to, from_name=req.from_name,
+        attachments=req.attachments)
     if not SMTP_CFG.configured:
         sandbox.sent.append({"tenant_id": req.tenant_id, "to": req.to, "cc": req.cc,
-                             "subject": req.subject, "message_id": message_id})
+                             "subject": req.subject, "message_id": message_id,
+                             "attachments": [a["filename"] for a in req.attachments]})
         return {"mode": "sandbox", "message_id": message_id}
     try:
         send(SMTP_CFG, msg, req.to, cc=req.cc)

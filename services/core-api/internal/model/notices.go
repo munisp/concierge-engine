@@ -33,7 +33,11 @@ type NoticeSettings struct {
 	DefaultLang          string            `json:"default_lang,omitempty"`  // en | pt; the guest's own language wins
 	Terms                map[string]string `json:"terms,omitempty"`         // lang -> terms text (blank line = new paragraph)
 	GroundRules          map[string]string `json:"ground_rules,omitempty"`  // lang -> shorter rules for the chauffeur e-mail
-	UpdatedAt            time.Time         `json:"updated_at"`
+	// DDPortugal 2026-12-30: the business's logo (https) at the top of every e-mail, and an optional message
+	// of its own per e-mail, keyed "<kind>.<lang>" (e.g. "confirmation.en").
+	LogoURL   string            `json:"logo_url,omitempty"`
+	Messages  map[string]string `json:"messages,omitempty"`
+	UpdatedAt time.Time         `json:"updated_at"`
 }
 
 // BookingNotice: one e-mail sent (or not) for a booking. Key makes automatic sends happen once:

@@ -157,6 +157,15 @@ func (svc *DispatchService) SetCrewDetails(ctx context.Context, tenantID, id, em
 	return svc.s.Store.Dispatch().SetCrewDetails(ctx, tenantID, id, email, vehicleIDs)
 }
 
+// SetCrewPhoto: the chauffeur's photo for the "chauffeur assigned" e-mail, a public https address (empty clears).
+func (svc *DispatchService) SetCrewPhoto(ctx context.Context, tenantID, id, photoURL string) error {
+	photoURL = strings.TrimSpace(photoURL)
+	if photoURL != "" && (!strings.HasPrefix(photoURL, "https://") || len(photoURL) > 500 || strings.ContainsAny(photoURL, " \"<>")) {
+		return httpx.ErrValidation
+	}
+	return svc.s.Store.Dispatch().SetCrewPhoto(ctx, tenantID, id, photoURL)
+}
+
 // vettedOnly refuses assignments to a chauffeur or partner the business has not vetted.
 func (svc *DispatchService) vettedOnly(ctx context.Context, a *model.Assignment) error {
 	if a.CrewMemberID != "" {

@@ -194,6 +194,7 @@ type NoticeSettings = {
   on_the_way_off?: boolean; arrived_off?: boolean; changed_off?: boolean;
   chauffeur_hours_before?: number; copy_to?: string; reply_to?: string; contact_phone?: string; default_lang?: string;
   terms?: Record<string, string>; ground_rules?: Record<string, string>;
+  logo_url?: string; messages?: Record<string, string>;
 };
 
 function GuestEmailSettings() {
@@ -225,6 +226,7 @@ function GuestEmailSettings() {
         <label>Copy every e-mail to<input type="email" placeholder="info@yourcompany.com" value={s.copy_to ?? ""} onChange={(e) => set({ copy_to: e.target.value.trim() })} /></label>
         <label>Guests reply to<input type="email" placeholder="info@yourcompany.com" value={s.reply_to ?? ""} onChange={(e) => set({ reply_to: e.target.value.trim() })} /></label>
         <label>Phone for urgent matters<input placeholder="+351 9…" value={s.contact_phone ?? ""} onChange={(e) => set({ contact_phone: e.target.value })} /></label>
+        <label>Your logo (web address starting https://)<input type="url" placeholder="https://…/logo.png" value={s.logo_url ?? ""} onChange={(e) => set({ logo_url: e.target.value.trim() })} /></label>
         <label>Language when the guest's is unknown
           <select value={s.default_lang || "en"} onChange={(e) => set({ default_lang: e.target.value })}>
             <option value="en">English</option><option value="pt">Português</option>
@@ -241,8 +243,21 @@ function GuestEmailSettings() {
         <label style={{ flex: 1 }}>English<textarea rows={5} value={s.ground_rules?.en ?? ""} onChange={(e) => text("ground_rules", "en", e.target.value)} /></label>
         <label style={{ flex: 1 }}>Português<textarea rows={5} value={s.ground_rules?.pt ?? ""} onChange={(e) => text("ground_rules", "pt", e.target.value)} /></label>
       </div>
-      <p />
-      <SaveButton onSave={async () => { setS(await api.put<NoticeSettings>("/v1/notice-settings", s)); return "saved"; }} />
+      <h3>Your own message (optional, shown under the greeting)</h3>
+      {([["confirmation", "Booking confirmation"], ["chauffeur", "Chauffeur details"], ["cancellation", "Cancellation"]] as const).map(([k, label]) => (
+        <div key={k} className="row" style={{ alignItems: "stretch" }}>
+          <label style={{ flex: 1 }}>{label} — English<textarea rows={2} value={s.messages?.[`${k}.en`] ?? ""}
+            onChange={(e) => set({ messages: { ...(s.messages ?? {}), [`${k}.en`]: e.target.value } })} /></label>
+          <label style={{ flex: 1 }}>{label} — Português<textarea rows={2} value={s.messages?.[`${k}.pt`] ?? ""}
+            onChange={(e) => set({ messages: { ...(s.messages ?? {}), [`${k}.pt`]: e.target.value } })} /></label>
+        </div>
+      ))}
+      <p className="muted">Confirmation and updated-booking e-mails carry the reservation as a PDF and a calendar entry for the pick-up;
+        the cancellation carries a calendar update that removes it.</p>
+      <SaveButton onSave={async () => {
+        const messages = Object.fromEntries(Object.entries(s.messages ?? {}).filter(([, v]) => v.trim() !== ""));
+        setS(await api.put<NoticeSettings>("/v1/notice-settings", { ...s, messages })); return "saved";
+      }} />
     </div>
   );
 }

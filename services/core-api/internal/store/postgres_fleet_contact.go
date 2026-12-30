@@ -33,6 +33,10 @@ func (s pgDispatch) SetCrewDetails(ctx context.Context, tenantID, id, email stri
 	return s.setMany(ctx, tenantID, `UPDATE crew_members SET email = $2, vehicle_ids = $3 WHERE id = $1`, id, email, vj)
 }
 
+func (s pgDispatch) SetCrewPhoto(ctx context.Context, tenantID, id, photoURL string) error {
+	return s.setOne(ctx, tenantID, `UPDATE crew_members SET photo_url = $2 WHERE id = $1`, id, photoURL)
+}
+
 func (s pgDispatch) setMany(ctx context.Context, tenantID, q string, args ...any) error {
 	tx, err := s.p.tenantTx(ctx, tenantID)
 	if err != nil {

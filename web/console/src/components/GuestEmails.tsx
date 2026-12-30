@@ -19,6 +19,15 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
     if (!r.ok) { onError(`Preview failed (${r.status})`); return; }
     setPreview(await r.text());
   }
+  const ref = bookingID.slice(0, 8).toUpperCase();
+  async function download(kind: string, name: string) {
+    const r = await apiFetch(`/v1/bookings/${bookingID}/notices/${kind}/files/${name}`);
+    if (!r.ok) { onError(r.status === 404 ? "This file needs a pick-up time on the booking." : `Download failed (${r.status})`); return; }
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   async function send(kind: string, label: string) {
     if (!window.confirm(`Send the "${label}" e-mail for this booking again now?`)) return;
     try { await api.post(`/v1/bookings/${bookingID}/notices/${kind}`); load(); } catch (e) { onError(String(e)); }
@@ -50,6 +59,10 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
           <button className="secondary small" onClick={() => void show(k, "en")}>Preview (English)</button>
           <button className="secondary small" onClick={() => void show(k, "pt")}>Preview (Português)</button>
           <button className="small" onClick={() => void send(k, label)}>Send again</button>
+          {k === "confirmation" && <>
+            <button className="secondary small" onClick={() => void download(k, `Reservation_${ref}.pdf`)}>Reservation PDF</button>
+            <button className="secondary small" onClick={() => void download(k, `confirmation-${ref}.ics`)}>Calendar file</button>
+          </>}
         </div>
       ))}
       {preview && <iframe title="E-mail preview" sandbox="" srcDoc={preview} style={{ width: "100%", height: 560, border: "1px solid #ddd", marginTop: 8 }} />}

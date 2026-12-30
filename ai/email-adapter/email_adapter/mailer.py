@@ -10,6 +10,7 @@ tracking when a public base URL is configured.
 from __future__ import annotations
 
 import re
+import base64
 import smtplib
 import uuid
 from dataclasses import dataclass, field
@@ -54,7 +55,8 @@ def build_message(cfg: SMTPConfig, *, to: str, subject: str, body: str,
                   tracking_base: str = "", tracking_secret: str = "",
                   tenant_id: str = "", client_id: str = "",
                   send_ref: str = "", html: str = "", cc: list[str] | None = None,
-                  reply_to: str = "", from_name: str = "") -> tuple[EmailMessage, str]:
+                  reply_to: str = "", from_name: str = "",
+                  attachments: list[dict] | None = None) -> tuple[EmailMessage, str]:
     """Build the MIME message; returns (message, message_id)."""
     sender = cfg.sender or cfg.user
     message_id = f"<{uuid.uuid4().hex}@{_domain_of(sender)}>"
@@ -87,6 +89,12 @@ def build_message(cfg: SMTPConfig, *, to: str, subject: str, body: str,
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
+    # Attachments (DDPortugal 2026-12-30): the reservation PDF and the calendar file.
+    for a in attachments or []:
+        ctype = a.get("content_type") or "application/octet-stream"
+        maintype, _, subtype = ctype.partition("/")
+        msg.add_attachment(base64.b64decode(a["content_b64"]), maintype=maintype,
+                           subtype=subtype or "octet-stream", filename=a["filename"])
     return msg, message_id
 
 

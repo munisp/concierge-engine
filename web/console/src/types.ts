@@ -171,4 +171,5 @@ export interface CrewMember {
   vetted: boolean; // 2026-12-15: only vetted chauffeurs can be assigned
   email?: string; // DDPortugal DSP-02: where the job e-mail goes
   vehicle_ids?: string[]; // DDPortugal FLT-02: vehicles this chauffeur may drive (empty = any)
+  photo_url?: string; // shown in the "chauffeur assigned" e-mail
 }

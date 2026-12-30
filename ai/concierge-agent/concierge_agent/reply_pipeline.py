@@ -9,6 +9,15 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+# Calendar dates ("2027-06-20", "20/06/2027", "20 June 2027", "June 20, 2027") repeat the guest's own request; they
+# are not prices or times the AI could invent, so the numeric check skips them (2026-12-30: "2027", "06" and "20"
+# were each held as unchecked claims).
+_MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro"
+_DATE = re.compile(
+    r"\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:de\s+)?(?:" + _MONTHS + r")(?:\s+(?:de\s+)?\d{4})?\b"
+    r"|\b(?:" + _MONTHS + r")\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b",
+    re.IGNORECASE)
 _NUMERIC = re.compile(r"(\d[\d.,]*\s?(?:EUR|USD|GBP|AED|km|%|:\d{2})?)")
 
 
@@ -54,7 +63,8 @@ def _factuality_check(body: str, allowed_values: list[str], reasons: list[str]) 
     if not allowed_values:
         return
     # Sentence punctuation is not part of the number: "Terminal 1," claims "1".
-    claims = [c.strip().rstrip(".,") for c in _NUMERIC.findall(body) if any(ch.isdigit() for ch in c)]
+    undated = _DATE.sub(" ", body)
+    claims = [c.strip().rstrip(".,") for c in _NUMERIC.findall(undated) if any(ch.isdigit() for ch in c)]
     for claim in claims:
         if len(claim) < 2:
             continue

@@ -72,10 +72,12 @@ export default function Clients() {
   // Phase 44: consent evidence timeline
   const [consentHistory, setConsentHistory] = useState<ConsentEvent[]>([]);
 
-  const search = async () => {
-    setErr(""); setResults([]); setView(null);
+  // The whole client book shows when the page opens; typing narrows it.
+  useEffect(() => { void search(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const search = async (words = q) => {
+    setErr(""); setView(null);
     try {
-      setResults(await api.get<Client[]>(`/v1/clients?q=${encodeURIComponent(q)}`));
+      setResults(await api.get<Client[]>(`/v1/clients?q=${encodeURIComponent(words.trim())}`));
     } catch (e) { setErr(String(e)); }
   };
 
@@ -188,12 +190,14 @@ export default function Clients() {
       {msg && <p className="ok">{msg}</p>}
 
       <div className="card">
-        <h2>Search</h2>
+        <h2>{q.trim() ? `Clients matching “${q.trim()}”` : `All clients (${results.length})`}</h2>
         <div className="row">
           <input placeholder="name, email or phone" value={q} onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && search()} />
-          <button onClick={search}>Search</button>
+            onKeyDown={(e) => e.key === "Enter" && void search()} />
+          <button onClick={() => void search()}>Search</button>
+          {q && <button className="secondary" onClick={() => { setQ(""); void search(""); }}>Show all</button>}
         </div>
+        {results.length === 0 && <p className="muted">{q.trim() ? "No client matches that." : "No clients yet. Every booking adds its guest here."}</p>}
         {results.length > 0 && (
           <PagedTable>
             <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Tier</th><th></th></tr></thead>

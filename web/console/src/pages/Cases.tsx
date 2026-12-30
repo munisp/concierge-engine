@@ -252,7 +252,7 @@ export default function Cases() {
         </div>
         <PagedTable>
           <thead>
-            <tr><th>Title</th><th>Kind</th><th>Priority</th><th>State</th><th>SLA</th><th>Triaged by</th></tr>
+            <tr><th>Title</th><th>Kind</th><th>Priority</th><th>State</th><th>SLA</th><th>Sorted by</th></tr>
           </thead>
           <tbody>
             {cases.map((c) => (
@@ -264,7 +264,7 @@ export default function Cases() {
                 <td>
                   {overdue(c) ? <span className="badge badge-bad">Overdue</span> : fmtDateTime(c.sla_due_at)}
                 </td>
-                <td><code>{c.triage_engine}</code></td>
+                <td>{!c.triage_engine ? "—" : /^(staff|manual|human)/i.test(c.triage_engine) ? "Staff" : "AI assistant"}</td>
               </tr>
             ))}
           </tbody>

@@ -405,3 +405,28 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .btn.secondary:hover { background: var(--sunk); border-color: var(--accent); color: var(--accent-strong); }
 button.danger.secondary { background: var(--panel); color: var(--bad); border-color: #e3b9b3; }
 button.danger.secondary:hover { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+
+/* ---- Concierge desk (2026-12-30) ---- */
+.desk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.desk-head h1 { margin: 0 0 4px; } .desk-head p { margin: 0; max-width: 62ch; }
+.desk-count { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+.desk-grid { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 16px; align-items: start; }
+.desk-queue { display: grid; gap: 8px; }
+.desk-item { all: unset; box-sizing: border-box; display: grid; gap: 6px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line);
+  border-left: 3px solid transparent; border-radius: 10px; cursor: pointer; font-size: 14px; color: var(--ink); }
+.desk-item:hover { border-color: var(--line-strong); } .desk-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.desk-item.on { border-left-color: var(--accent); background: #fdf8ee; }
+.desk-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .desk-item-top small { color: var(--ink-3); }
+.desk-item-why { font-weight: 600; line-height: 1.35; }
+.desk-item-last { color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-detail .card { margin: 0; }
+.desk-why { background: var(--warn-bg); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; }
+.desk-why small { text-transform: uppercase; letter-spacing: .06em; color: var(--warn); font-weight: 600; font-size: 11.5px; } .desk-why p { margin: 4px 0 0; }
+.thread .msg { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 12px; text-align: left; }
+.thread .msg.AI, .thread .msg.AI_AGENT, .thread .msg.HUMAN_STAFF { align-items: flex-end; text-align: left; }
+.thread .bubble { max-width: 78%; background: var(--panel); border: 1px solid var(--line); border-radius: 12px 12px 12px 3px; padding: 8px 12px; white-space: pre-wrap; }
+.thread .msg.AI .bubble, .thread .msg.AI_AGENT .bubble { background: var(--accent-soft); border-color: #e7d5ae; border-radius: 12px 12px 3px 12px; }
+.thread .msg.HUMAN_STAFF .bubble { background: var(--ink); color: #f3ede2; border-color: var(--ink); border-radius: 12px 12px 3px 12px; }
+.thread .msg .who { margin-top: 3px; }
+.desk-reply { display: grid; gap: 6px; margin: 14px 0 10px; }
+@media (max-width: 860px) { .desk-grid { grid-template-columns: 1fr; } }

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import PagedTable from "./PagedTable";
+import { newestFirst } from "../lists";
 
 // DDPortugal, the rows that were partly done (2026-12-30): capture share against its target (KPI-01), the
 // business's own privacy notice (NFR-03) and the connected services with what to do by hand (NFR-10).
 
 type KPIMonth = { month: string; in_platform: number; outside: number; share_pct: number; meets_target: boolean };
+const pctBad = (v: number) => !Number.isFinite(v) || v < 0 || v > 100;
 type KPI = { baseline_pct: number; target_pct: number; outside: Record<string, number>; months: KPIMonth[] };
 
 export function CaptureKPICard() {
@@ -28,13 +30,25 @@ export function CaptureKPICard() {
       <h2>Bookings captured in the platform</h2>
       <p className="muted">The share of your bookings that went through the platform each month. Enter the bookings you still
         took another way (phone notes, spreadsheets) so the share is right.</p>
-      <div className="row" style={{ flexWrap: "wrap" }}>
-        <label>Starting point (%)<input type="number" min={0} max={100} value={k.baseline_pct} onChange={(e) => set({ baseline_pct: Number(e.target.value) })} /></label>
-        <label>Target (%)<input type="number" min={0} max={100} value={k.target_pct} onChange={(e) => set({ target_pct: Number(e.target.value) })} /></label>
+      <div className="form">
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="kpi-baseline">Starting point (%)</label>
+            <input id="kpi-baseline" type="number" min={0} max={100} value={k.baseline_pct} aria-invalid={pctBad(k.baseline_pct) || undefined}
+              onChange={(e) => set({ baseline_pct: Number(e.target.value) })} />
+            {pctBad(k.baseline_pct) ? <small className="field-error">Use a share between 0 and 100.</small> : <small className="hint">The share before you started using the platform.</small>}
+          </div>
+          <div className="field">
+            <label htmlFor="kpi-target">Target (%)</label>
+            <input id="kpi-target" type="number" min={0} max={100} value={k.target_pct} aria-invalid={pctBad(k.target_pct) || undefined}
+              onChange={(e) => set({ target_pct: Number(e.target.value) })} />
+            {pctBad(k.target_pct) && <small className="field-error">Use a share between 0 and 100.</small>}
+          </div>
+        </div>
       </div>
       <PagedTable>
         <thead><tr><th>Month</th><th>In the platform</th><th>Taken another way</th><th>Share</th><th>Target met</th></tr></thead>
-        <tbody>{k.months.map((m) => (
+        <tbody>{newestFirst(k.months, "month").map((m) => (
           <tr key={m.month}>
             <td>{m.month}</td><td>{m.in_platform}</td>
             <td><input type="number" min={0} aria-label={`Bookings taken another way in ${m.month}`} style={{ width: 90 }}
@@ -44,9 +58,10 @@ export function CaptureKPICard() {
           </tr>
         ))}</tbody>
       </PagedTable>
-      <p />
-      <button onClick={() => void save()}>Save</button>
-      {msg && <span className="muted"> {msg}</span>}
+      <div className="form-actions">
+        <button disabled={pctBad(k.baseline_pct) || pctBad(k.target_pct)} onClick={() => void save()}>Save</button>
+        {msg && <span className="muted" role="status">{msg}</span>}
+      </div>
       {err && <p className="error" role="alert">{err}</p>}
     </div>
   );
@@ -67,12 +82,22 @@ export function PrivacyNoticeCard() {
       <h2>Your privacy notice</h2>
       <p className="muted">Shown on your website's privacy page under the standard text, with the keeping periods you set above.
         Leave a blank line between paragraphs.</p>
-      <div className="row" style={{ alignItems: "stretch" }}>
-        <label style={{ flex: 1 }}>English<textarea rows={8} value={t.en ?? ""} onChange={(e) => setT({ ...t, en: e.target.value })} /></label>
-        <label style={{ flex: 1 }}>Português<textarea rows={8} value={t.pt ?? ""} onChange={(e) => setT({ ...t, pt: e.target.value })} /></label>
-      </div>
-      <button onClick={() => void save()}>Save</button>
-      {msg && <span className="muted"> {msg}</span>}
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="pn-en">English</label>
+            <textarea id="pn-en" lang="en" rows={8} value={t.en ?? ""} onChange={(e) => setT({ ...t, en: e.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="pn-pt">Português</label>
+            <textarea id="pn-pt" lang="pt" rows={8} value={t.pt ?? ""} onChange={(e) => setT({ ...t, pt: e.target.value })} />
+          </div>
+        </div>
+        <div className="form-actions">
+          <button type="submit">Save</button>
+          {msg && <span className="muted" role="status">{msg}</span>}
+        </div>
+      </form>
       {err && <p className="error" role="alert">{err}</p>}
     </div>
   );

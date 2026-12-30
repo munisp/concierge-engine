@@ -46,7 +46,7 @@ export default function Insights() {
       <p className="muted">
         Operational KPIs from the live store — every figure traces to real
         bookings, postings, assignments and reviews.
-        Window: <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+        <label htmlFor="ins-window">Window:</label> <select id="ins-window" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {[7, 30, 90, 365].map((d) => <option key={d} value={d}>{d} days</option>)}
         </select>
       </p>

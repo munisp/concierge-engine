@@ -3,6 +3,8 @@ import { useEffect, useState, useCallback } from "react";
 import { api } from "../api";
 import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
 import PagedTable from "../components/PagedTable";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 import Tabs from "../components/Tabs";
 
 // Phase 14 growth board: acquisition funnel (first-touch attributed),
@@ -442,6 +444,14 @@ export default function Growth() {
     return f > 0 ? `${((t / f) * 100).toFixed(1)}%` : "—";
   };
 
+  const isAmt = (v: string) => /^\d+(\.\d{1,2})?$/.test(v.trim());
+  const isWhole = (v: string) => /^\d+$/.test(v.trim());
+  const spBad = spAmount.trim() !== "" && !isAmt(spAmount);
+  const pCreditBad = pCredit.trim() !== "" && !isAmt(pCredit);
+  const pMaxBad = pMax.trim() !== "" && !isWhole(pMax);
+  const pDaysBad = pDays.trim() !== "" && !isWhole(pDays);
+  const supBad = supEmail.trim() !== "" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(supEmail.trim());
+
   return (
     <div>
       <h1>Growth</h1>
@@ -486,7 +496,7 @@ export default function Growth() {
                   <PagedTable>
                     <thead><tr><th>Booking</th><th>Channel</th><th>Campaign</th><th>Fee</th></tr></thead>
                     <tbody>
-                      {invoice.lines.slice(0, 10).map((l) => (
+                      {newestFirst(invoice.lines, "created_at").map((l) => (
                         <tr key={l.booking_id}>
                           <td>{l.booking_id.slice(0, 8)}</td>
                           <td>{l.channel || "—"}</td><td>{l.campaign || "—"}</td>
@@ -561,56 +571,95 @@ export default function Growth() {
                 Fan one message out to a segment. Every send keeps its consent gate, weekly cap and
                 quiet-hours deferral; re-running the same campaign name is idempotent per client.
               </p>
-              <div className="row">
-                <input placeholder="campaign name (e.g. spring-launch)" value={bCampaign} onChange={(e) => setBCampaign(e.target.value)} />
-                <select value={bChannel} onChange={(e) => setBChannel(e.target.value)} title="Channel (Phase 39)">
-                  <option value="whatsapp">WhatsApp</option>
-                  <option value="email">email</option>
-                </select>
-                <select value={bTemplateId} onChange={(e) => setBTemplateId(e.target.value)}>
-                  <option value="">freeform body…</option>
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
-                  ))}
-                </select>
-                <label><input type="checkbox" checked={bAB} onChange={(e) => setBAB(e.target.checked)} disabled={!bTemplateId} /> A/B (needs a #b template)</label>
-              </div>
-              {bChannel === "email" && (
-                <div className="row">
-                  <input style={{ flex: 1 }} placeholder="email subject (required)" value={bSubject} onChange={(e) => setBSubject(e.target.value)} />
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (bCampaign && (bBody || bTemplateId) && !(bChannel === "email" && !bSubject)) void broadcast(); }}>
+                <fieldset className="form-section">
+                  <legend>Message</legend>
+                  <div className="form-grid">
+                    <div className="field">
+                      <label htmlFor="gr-b-name">Campaign name <span className="req">*</span></label>
+                      <input id="gr-b-name" required placeholder="e.g. spring-launch" value={bCampaign} onChange={(e) => setBCampaign(e.target.value)} />
+                      <small className="hint">Re-running the same name never messages a client twice.</small>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="gr-b-channel">Channel</label>
+                      <select id="gr-b-channel" value={bChannel} onChange={(e) => setBChannel(e.target.value)}>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="email">email</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="gr-b-template">Template</label>
+                      <select id="gr-b-template" value={bTemplateId} onChange={(e) => setBTemplateId(e.target.value)}>
+                        <option value="">freeform body…</option>
+                        {templates.map((t) => (
+                          <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="gr-b-ab"><input id="gr-b-ab" type="checkbox" checked={bAB} onChange={(e) => setBAB(e.target.checked)} disabled={!bTemplateId} /> A/B test</label>
+                      <small className="hint">Needs a template and its #b twin.</small>
+                    </div>
+                    {bChannel === "email" && (
+                      <div className="field span-2">
+                        <label htmlFor="gr-b-subject">Email subject <span className="req">*</span></label>
+                        <input id="gr-b-subject" required value={bSubject} onChange={(e) => setBSubject(e.target.value)} />
+                      </div>
+                    )}
+                    {!bTemplateId && (
+                      <div className="field span-2">
+                        <label htmlFor="gr-b-body">Message body <span className="req">*</span></label>
+                        <textarea id="gr-b-body" rows={3} required value={bBody} onChange={(e) => setBBody(e.target.value)} />
+                      </div>
+                    )}
+                  </div>
+                  {bChannel === "email" && (
+                    <p className="muted">
+                      Email sends go to the client's email address with a mandated unsubscribe footer and
+                      List-Unsubscribe header. Consented clients follow the normal cap; b2b-sourced leads
+                      (Phase 38) may receive at most two introduction emails before the lane closes.
+                    </p>
+                  )}
+                </fieldset>
+                <fieldset className="form-section">
+                  <legend>Audience</legend>
+                  <div className="form-grid">
+                    <div className="field">
+                      <label htmlFor="gr-b-tier">Loyalty tier</label>
+                      <select id="gr-b-tier" value={bTier} onChange={(e) => setBTier(e.target.value)}>
+                        <option value="">any tier</option>
+                        <option value="vip">vip</option>
+                        <option value="gold">gold</option>
+                        <option value="silver">silver</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="gr-b-basis">Contact basis</label>
+                      <select id="gr-b-basis" value={bBasis} onChange={(e) => setBBasis(e.target.value)}>
+                        <option value="">any basis</option>
+                        <option value="self_reported">self-reported</option>
+                        <option value="partner_consent">partner-consented</option>
+                        <option value="b2b_legitimate_interest">b2b sourced</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="gr-b-min">Minimum bookings</label>
+                      <input id="gr-b-min" type="number" min={0} step={1} value={bMinBookings} onChange={(e) => setBMinBookings(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="gr-b-dormant">No booking for at least (days)</label>
+                      <input id="gr-b-dormant" type="number" min={0} step={1} value={bDormantDays} onChange={(e) => setBDormantDays(e.target.value)} />
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor="gr-b-consent"><input id="gr-b-consent" type="checkbox" checked={bConsentOnly} onChange={(e) => setBConsentOnly(e.target.checked)} /> Consented clients only</label>
+                    </div>
+                  </div>
+                </fieldset>
+                <div className="form-actions">
+                  <button type="submit" disabled={!bCampaign || (!bBody && !bTemplateId) || (bChannel === "email" && !bSubject)}>Send broadcast</button>
+                  <button type="button" className="secondary" onClick={previewSegment}>Preview audience</button>
                 </div>
-              )}
-              {!bTemplateId && (
-                <div className="row">
-                  <input style={{ flex: 1 }} placeholder="message body" value={bBody} onChange={(e) => setBBody(e.target.value)} />
-                </div>
-              )}
-              {bChannel === "email" && (
-                <p className="muted">
-                  Email sends go to the client's email address with a mandated unsubscribe footer and
-                  List-Unsubscribe header. Consented clients follow the normal cap; b2b-sourced leads
-                  (Phase 38) may receive at most two introduction emails before the lane closes.
-                </p>
-              )}
-              <div className="row">
-                <select value={bTier} onChange={(e) => setBTier(e.target.value)}>
-                  <option value="">any tier</option>
-                  <option value="vip">vip</option>
-                  <option value="gold">gold</option>
-                  <option value="silver">silver</option>
-                </select>
-                <input placeholder="min bookings" value={bMinBookings} onChange={(e) => setBMinBookings(e.target.value)} style={{ width: 110 }} />
-                <input placeholder="dormant ≥ days" value={bDormantDays} onChange={(e) => setBDormantDays(e.target.value)} style={{ width: 130 }} />
-                <select value={bBasis} onChange={(e) => setBBasis(e.target.value)} title="Lead contact basis (Phase 38)">
-                  <option value="">any basis</option>
-                  <option value="self_reported">self-reported</option>
-                  <option value="partner_consent">partner-consented</option>
-                  <option value="b2b_legitimate_interest">b2b sourced</option>
-                </select>
-                <label><input type="checkbox" checked={bConsentOnly} onChange={(e) => setBConsentOnly(e.target.checked)} /> consented only</label>
-                <button onClick={previewSegment}>Preview audience</button>
-                <button onClick={broadcast} disabled={!bCampaign || (!bBody && !bTemplateId) || (bChannel === "email" && !bSubject)}>Send broadcast</button>
-              </div>
+              </form>
               {segCount !== null && <p className="ok">Audience: <strong>{segCount}</strong> clients match.</p>}
               {bResult && (
                 <p className="ok">
@@ -623,10 +672,15 @@ export default function Growth() {
 
             <div className="card">
               <h2>Campaign funnel</h2>
-              <div className="row">
-                <input placeholder="campaign name" value={fName} onChange={(e) => setFName(e.target.value)} />
-                <button onClick={loadFunnel} disabled={!fName}>Load funnel</button>
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (fName) void loadFunnel(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="gr-f-name">Campaign name <span className="req">*</span></label>
+                    <input id="gr-f-name" required value={fName} onChange={(e) => setFName(e.target.value)} />
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!fName}>Load funnel</button></div>
+              </form>
               {funnel35 && (
                 <>
                   <p>
@@ -656,16 +710,34 @@ export default function Growth() {
                 its name. Fund the next event from evidence: budget follows the lowest
                 cost-per-conversion, never the loudest clicks.
               </p>
-              <div className="row">
-                <input placeholder="campaign" value={spCampaign} onChange={(e) => setSpCampaign(e.target.value)} />
-                <input placeholder="channel (paid_search…)" value={spChannel} onChange={(e) => setSpChannel(e.target.value)} />
-                <input placeholder="amount (2500.00)" value={spAmount} onChange={(e) => setSpAmount(e.target.value)} />
-                <select value={spCurrency} onChange={(e) => setSpCurrency(e.target.value)}>
-                  {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <input placeholder="note (invoice ref…)" value={spNote} onChange={(e) => setSpNote(e.target.value)} />
-                <button onClick={recordSpend} disabled={!spCampaign || !spAmount}>Record spend</button>
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (spCampaign && spAmount && !spBad) void recordSpend(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="gr-sp-campaign">Campaign <span className="req">*</span></label>
+                    <input id="gr-sp-campaign" required value={spCampaign} onChange={(e) => setSpCampaign(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-sp-channel">Channel</label>
+                    <input id="gr-sp-channel" placeholder="e.g. paid_search" value={spChannel} onChange={(e) => setSpChannel(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-sp-amount">Amount <span className="req">*</span></label>
+                    <input id="gr-sp-amount" required inputMode="decimal" placeholder="2500.00" value={spAmount} aria-invalid={spBad || undefined} onChange={(e) => setSpAmount(e.target.value)} />
+                    {spBad && <small className="field-error">Type an amount, e.g. 2500.00.</small>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-sp-currency">Currency</label>
+                    <select id="gr-sp-currency" value={spCurrency} onChange={(e) => setSpCurrency(e.target.value)}>
+                      {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div className="field span-2">
+                    <label htmlFor="gr-sp-note">Note</label>
+                    <input id="gr-sp-note" placeholder="e.g. invoice reference" value={spNote} onChange={(e) => setSpNote(e.target.value)} />
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!spCampaign || !spAmount}>Record spend</button></div>
+              </form>
               {spMsg && <p className="ok">{spMsg}</p>}
               {board.length === 0 ? <p>No campaigns yet — run a broadcast or record spend.</p> : (
                 <PagedTable>
@@ -715,12 +787,19 @@ export default function Growth() {
 
             <div className="card">
               <h2>Client referral codes</h2>
-              <div className="row">
-                <input placeholder="client id" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-                <button onClick={getCode}>Get code</button>
-                <button onClick={getRewards} disabled={!clientId}>Rewards</button>
-                {code && <strong>{code}</strong>}
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); void getCode(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="gr-ref-client">Client id</label>
+                    <input id="gr-ref-client" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+                  </div>
+                  {code && <div className="field"><span className="muted">Code</span><strong>{code}</strong></div>}
+                </div>
+                <div className="form-actions">
+                  <button type="submit">Get code</button>
+                  <button type="button" className="secondary" onClick={getRewards} disabled={!clientId}>Rewards</button>
+                </div>
+              </form>
               <p className="muted">
                 Share as a capture link: <code>/capture?ref={code || "VIP-…"}</code> — the referee's
                 first booking fires <code>referral.converted</code> and lands in the funnel above.
@@ -738,7 +817,7 @@ export default function Growth() {
                     <PagedTable>
                       <thead><tr><th>When</th><th>Kind</th><th>Amount</th><th>State</th><th>Expires</th></tr></thead>
                       <tbody>
-                        {rewards.rewards.map((rw) => (
+                        {newestFirst(rewards.rewards, "created_at").map((rw) => (
                           <tr key={rw.id}>
                             <td>{fmtDateTime(rw.created_at)}</td>
                             <td>{rw.kind === "referee_welcome" ? "welcome credit" : "referral reward"}</td>
@@ -760,27 +839,49 @@ export default function Growth() {
                 Fixed-credit codes clients redeem once each — the credit lands in their reward
                 balance and comes off their next payment link automatically.
               </p>
-              <div className="row">
-                <input placeholder="code (e.g. SUMMER25)" value={pCode} onChange={(e) => setPCode(e.target.value)} />
-                <input placeholder="credit (25.00)" value={pCredit} onChange={(e) => setPCredit(e.target.value)} />
-                <select value={pCurrency} onChange={(e) => setPCurrency(e.target.value)}>
-                  {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <input placeholder="max redemptions" value={pMax} onChange={(e) => setPMax(e.target.value)} />
-                <input placeholder="valid days" value={pDays} onChange={(e) => setPDays(e.target.value)} />
-                <label title="One-recipient voucher an existing client hands to a non-client">
-                  <input type="checkbox" checked={pGift} onChange={(e) => setPGift(e.target.checked)} /> gift
-                </label>
-                <label title="Competitor-switch offer — redemption alerts your operator roster">
-                  <input type="checkbox" checked={pSwitch} onChange={(e) => setPSwitch(e.target.checked)} /> switch offer
-                </label>
-                <button onClick={createPromo} disabled={!pCode || !pCredit}>Create</button>
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (pCode && pCredit && !pCreditBad && !pMaxBad && !pDaysBad) void createPromo(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="gr-p-code">Code <span className="req">*</span></label>
+                    <input id="gr-p-code" required placeholder="e.g. SUMMER25" value={pCode} onChange={(e) => setPCode(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-p-credit">Credit <span className="req">*</span></label>
+                    <input id="gr-p-credit" required inputMode="decimal" placeholder="25.00" value={pCredit} aria-invalid={pCreditBad || undefined} onChange={(e) => setPCredit(e.target.value)} />
+                    {pCreditBad && <small className="field-error">Type an amount, e.g. 25.00.</small>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-p-currency">Currency</label>
+                    <select id="gr-p-currency" value={pCurrency} onChange={(e) => setPCurrency(e.target.value)}>
+                      {currencyChoices(biz).map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-p-max">Most redemptions</label>
+                    <input id="gr-p-max" inputMode="numeric" value={pMax} aria-invalid={pMaxBad || undefined} onChange={(e) => setPMax(e.target.value)} />
+                    {pMaxBad ? <small className="field-error">Use a whole number.</small> : <small className="hint">Empty means no limit.</small>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-p-days">Valid for (days)</label>
+                    <input id="gr-p-days" inputMode="numeric" value={pDays} aria-invalid={pDaysBad || undefined} onChange={(e) => setPDays(e.target.value)} />
+                    {pDaysBad ? <small className="field-error">Use a whole number.</small> : <small className="hint">Empty means it never expires.</small>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-p-gift"><input id="gr-p-gift" type="checkbox" checked={pGift} onChange={(e) => setPGift(e.target.checked)} /> Gift voucher</label>
+                    <small className="hint">One-recipient voucher an existing client hands to a non-client.</small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-p-switch"><input id="gr-p-switch" type="checkbox" checked={pSwitch} onChange={(e) => setPSwitch(e.target.checked)} /> Switch offer</label>
+                    <small className="hint">Competitor-switch offer; redemption alerts your operators.</small>
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!pCode || !pCredit}>Create</button></div>
+              </form>
               {promos.length === 0 ? <p>No campaigns yet.</p> : (
                 <PagedTable>
                   <thead><tr><th>Code</th><th>Credit</th><th>Cap</th><th>Kind</th><th>Expires</th><th>Status</th></tr></thead>
                   <tbody>
-                    {promos.map((pr) => (
+                    {newestFirst(promos, "created_at").map((pr) => (
                       <tr key={pr.id}>
                         <td><strong>{pr.code}</strong></td>
                         <td>{(pr.credit_minor / 100).toFixed(2)} {pr.currency}</td>
@@ -799,51 +900,72 @@ export default function Growth() {
         { id: "outreach", label: "Outreach", content: (<>
             <div className="card">
               <h2>Outreach composer</h2>
-              <div className="row">
-                <input placeholder="client id" value={oClient} onChange={(e) => setOClient(e.target.value)} />
-                <select value={oPurpose} onChange={(e) => setOPurpose(e.target.value)}>
-                  <option value="service">service</option>
-                  <option value="marketing">marketing</option>
-                </select>
-                <select value={oChannel} onChange={(e) => setOChannel(e.target.value)}>
-                  <option value="whatsapp">WhatsApp</option>
-                  <option value="email">email</option>
-                </select>
-                <button onClick={checkVerdict}>Check verdict</button>
-              </div>
-              {oChannel === "email" && (
-                <div className="row">
-                  <input style={{ flex: 1 }} placeholder="subject (required for email)" value={oSubject}
-                    onChange={(e) => setOSubject(e.target.value)} />
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (oClient && (oBody || oTemplate || oTemplateId) && !(oChannel === "email" && !oSubject)) void send(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="gr-o-client">Client id <span className="req">*</span></label>
+                    <input id="gr-o-client" required value={oClient} onChange={(e) => setOClient(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-o-purpose">Purpose</label>
+                    <select id="gr-o-purpose" value={oPurpose} onChange={(e) => setOPurpose(e.target.value)}>
+                      <option value="service">service</option>
+                      <option value="marketing">marketing</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-o-channel">Channel</label>
+                    <select id="gr-o-channel" value={oChannel} onChange={(e) => setOChannel(e.target.value)}>
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="email">email</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-o-when">Send later (optional)</label>
+                    <input id="gr-o-when" type="datetime-local" value={oWhen} onChange={(e) => setOWhen(e.target.value)} />
+                  </div>
+                  {oChannel === "email" && (
+                    <div className="field span-2">
+                      <label htmlFor="gr-o-subject">Subject <span className="req">*</span></label>
+                      <input id="gr-o-subject" required value={oSubject} onChange={(e) => setOSubject(e.target.value)} />
+                    </div>
+                  )}
+                  <div className="field span-2">
+                    <label htmlFor="gr-o-body">Body</label>
+                    <textarea id="gr-o-body" rows={3} value={oBody} onChange={(e) => setOBody(e.target.value)} disabled={!!oTemplateId} />
+                    <small className="hint">Freeform text works inside the 24-hour conversation window.</small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-o-tpl">Saved template</label>
+                    <select id="gr-o-tpl" value={oTemplateId} onChange={(e) => setOTemplateId(e.target.value)}>
+                      <option value="">none</option>
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-o-watpl">Or approved WhatsApp template name</label>
+                    <input id="gr-o-watpl" value={oTemplate} onChange={(e) => setOTemplate(e.target.value)} />
+                  </div>
                 </div>
-              )}
-              {verdict && (
-                <p className={verdict.allowed ? "ok" : "error"}>
-                  {verdict.allowed ? "allowed" : `held — ${verdict.reason}`}
-                  {oPurpose === "marketing" &&
-                    ` · consent ${verdict.marketing_consent ? "yes" : "no"} · ${verdict.marketing_sent_7d}/${verdict.marketing_cap} this week`}
-                  {verdict.email_bounce_rate !== undefined &&
-                    ` · email bounce ${(verdict.email_bounce_rate * 100).toFixed(1)}% (${verdict.email_sent_7d} sent 7d)`}
-                  {verdict.email_suppressed && " · address suppressed"}
-                  {verdict.wa_unreachable && " · WA number unreachable"}
-                  {verdict.reengagement_touch && " · re-engagement touch (1 per 90d)"}
-                </p>
-              )}
-              <div className="row">
-                <input placeholder="body (freeform, inside 24h session)" value={oBody}
-                  onChange={(e) => setOBody(e.target.value)} disabled={!!oTemplateId} />
-              </div>
-              <div className="row">
-                <select value={oTemplateId} onChange={(e) => setOTemplateId(e.target.value)}>
-                  <option value="">saved template… (rendered server-side)</option>
-                  {templates.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name} ({t.purpose})</option>
-                  ))}
-                </select>
-                <input placeholder="or approved WA template name" value={oTemplate} onChange={(e) => setOTemplate(e.target.value)} />
-                <input type="datetime-local" title="schedule for later (optional)" value={oWhen} onChange={(e) => setOWhen(e.target.value)} />
-                <button onClick={send} disabled={!oClient || (!oBody && !oTemplate && !oTemplateId) || (oChannel === "email" && !oSubject)}>Send</button>
-              </div>
+                {verdict && (
+                  <p className={verdict.allowed ? "ok" : "error"} role="status">
+                    {verdict.allowed ? "allowed" : `held — ${verdict.reason}`}
+                    {oPurpose === "marketing" &&
+                      ` · consent ${verdict.marketing_consent ? "yes" : "no"} · ${verdict.marketing_sent_7d}/${verdict.marketing_cap} this week`}
+                    {verdict.email_bounce_rate !== undefined &&
+                      ` · email bounce ${(verdict.email_bounce_rate * 100).toFixed(1)}% (${verdict.email_sent_7d} sent 7d)`}
+                    {verdict.email_suppressed && " · address suppressed"}
+                    {verdict.wa_unreachable && " · WA number unreachable"}
+                    {verdict.reengagement_touch && " · re-engagement touch (1 per 90d)"}
+                  </p>
+                )}
+                <div className="form-actions">
+                  <button type="submit" disabled={!oClient || (!oBody && !oTemplate && !oTemplateId) || (oChannel === "email" && !oSubject)}>Send</button>
+                  <button type="button" className="secondary" onClick={checkVerdict}>Check verdict</button>
+                </div>
+              </form>
               {oTemplateId && (
                 <p className="muted">Body renders server-side from the template — {"{{client_name}}"} and {"{{tenant_name}}"} are substituted at send time.</p>
               )}
@@ -852,24 +974,33 @@ export default function Growth() {
 
             <div className="card">
               <h2>Message templates</h2>
-              <div className="row">
-                <input placeholder="name (e.g. winback-q4)" value={tplName} onChange={(e) => setTplName(e.target.value)} />
-                <select value={tplPurpose} onChange={(e) => setTplPurpose(e.target.value)}>
-                  <option value="any">any purpose</option>
-                  <option value="service">service</option>
-                  <option value="marketing">marketing</option>
-                </select>
-                <button onClick={saveTemplate} disabled={!tplName || !tplBody}>Save template</button>
-              </div>
-              <div className="row">
-                <input style={{ flex: 1 }} placeholder="body — {{client_name}} and {{tenant_name}} substituted at send time"
-                  value={tplBody} onChange={(e) => setTplBody(e.target.value)} />
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (tplName && tplBody) void saveTemplate(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="gr-t-name">Name <span className="req">*</span></label>
+                    <input id="gr-t-name" required placeholder="e.g. winback-q4" value={tplName} onChange={(e) => setTplName(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-t-purpose">Purpose</label>
+                    <select id="gr-t-purpose" value={tplPurpose} onChange={(e) => setTplPurpose(e.target.value)}>
+                      <option value="any">any purpose</option>
+                      <option value="service">service</option>
+                      <option value="marketing">marketing</option>
+                    </select>
+                  </div>
+                  <div className="field span-2">
+                    <label htmlFor="gr-t-body">Body <span className="req">*</span></label>
+                    <textarea id="gr-t-body" required rows={3} value={tplBody} onChange={(e) => setTplBody(e.target.value)} />
+                    <small className="hint">{"{{client_name}}"} and {"{{tenant_name}}"} are filled in when sent.</small>
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!tplName || !tplBody}>Save template</button></div>
+              </form>
               {templates.length === 0 ? <p>No templates yet.</p> : (
                 <PagedTable>
                   <thead><tr><th>Name</th><th>Purpose</th><th>Body</th><th>Updated</th><th></th></tr></thead>
                   <tbody>
-                    {templates.map((t) => (
+                    {newestFirst(templates, "updated_at").map((t) => (
                       <tr key={t.id}>
                         <td>{t.name}</td>
                         <td>{t.purpose}</td>
@@ -891,7 +1022,7 @@ export default function Growth() {
               </div>
               {sends.length === 0 ? <p>No outreach sends yet.</p> : sendsView === "feed" ? (
                 <div className="outfeed">
-                  {sends.map((s) => (
+                  <PagedList items={newestFirst(sends, "created_at")} render={(s) => (
                     <div className={`bubble ${s.status}`} key={s.id}>
                       <div className="bubble-head">
                         {s.channel === "email" ? "✉ " : ""}{s.purpose}{s.template ? ` · ${s.template}` : ""} → client {s.client_id.slice(0, 8)}
@@ -907,13 +1038,13 @@ export default function Growth() {
                         {s.external_ref ? ` · ${s.external_ref.slice(0, 14)}` : ""}
                       </div>
                     </div>
-                  ))}
+                  )} />
                 </div>
               ) : (
                 <PagedTable>
                   <thead><tr><th>When</th><th>Client</th><th>Channel</th><th>Purpose</th><th>Status</th><th>Detail</th><th>Ref</th></tr></thead>
                   <tbody>
-                    {sends.map((s) => (
+                    {newestFirst(sends, "created_at").map((s) => (
                       <tr key={s.id}>
                         <td>{fmtDateTime(s.created_at)}</td>
                         <td>{s.client_id.slice(0, 8)}</td>
@@ -938,21 +1069,30 @@ export default function Growth() {
                 it verifiably works again. Clients with {8}+ marketing emails and zero opens sunset out
                 of the marketing lane on their own — no list entry needed.
               </p>
-              <div className="row">
-                <input placeholder="address@example.com" value={supEmail} onChange={(e) => setSupEmail(e.target.value)} />
-                <select value={supReason} onChange={(e) => setSupReason(e.target.value)}>
-                  <option value="manual">manual</option>
-                  <option value="hard_bounce">hard bounce</option>
-                  <option value="complaint">complaint</option>
-                </select>
-                <button onClick={addSuppression} disabled={!supEmail}>Suppress</button>
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (supEmail && !supBad) void addSuppression(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="gr-sup-email">E-mail address <span className="req">*</span></label>
+                    <input id="gr-sup-email" type="email" required placeholder="address@example.com" value={supEmail} aria-invalid={supBad || undefined} onChange={(e) => setSupEmail(e.target.value)} />
+                    {supBad && <small className="field-error">That doesn't look like an e-mail address.</small>}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="gr-sup-reason">Reason</label>
+                    <select id="gr-sup-reason" value={supReason} onChange={(e) => setSupReason(e.target.value)}>
+                      <option value="manual">manual</option>
+                      <option value="hard_bounce">hard bounce</option>
+                      <option value="complaint">complaint</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!supEmail}>Suppress</button></div>
+              </form>
               {supMsg && <p className="ok">{supMsg}</p>}
               {suppressions.length === 0 ? <p>No suppressed addresses — the list is clean.</p> : (
                 <PagedTable>
                   <thead><tr><th>Address</th><th>Reason</th><th>Source</th><th>Since</th><th></th></tr></thead>
                   <tbody>
-                    {suppressions.map((s) => (
+                    {newestFirst(suppressions, "created_at").map((s) => (
                       <tr key={s.id}>
                         <td><strong>{s.email}</strong></td>
                         <td>{s.reason}</td>
@@ -1072,7 +1212,8 @@ function IndustryPacks() {
       {err && <p className="error">{err}</p>}
       {note && <p className="notice">{note}</p>}
 
-      {packs.map((p) => (
+      {/* Packs have no timestamp; new ones are appended, so reversed = newest first. */}
+      <PagedList items={[...packs].reverse()} render={(p) => (
         <div key={p.slug} style={{ borderTop: "1px solid #eee", padding: "10px 0" }}>
           <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <strong>{p.name}</strong>
@@ -1089,24 +1230,26 @@ function IndustryPacks() {
             </button>
             <button className="secondary" onClick={() => removePack(p.slug)}>Delete</button>
           </div>
-          <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
-            <input
-              style={{ flex: 1, minWidth: 220 }}
-              placeholder="Campaign message (body)"
-              value={launchBody[p.slug] ?? ""}
-              onChange={(e) => setLaunchBody((m) => ({ ...m, [p.slug]: e.target.value }))}
-            />
-            <select
-              value={launchChannel[p.slug] ?? ""}
-              onChange={(e) => setLaunchChannel((m) => ({ ...m, [p.slug]: e.target.value }))}
-            >
-              <option value="">whatsapp</option>
-              <option value="email">email</option>
-            </select>
-            <button onClick={() => void launch(p.slug)} disabled={!(launchBody[p.slug] ?? "").trim()}>
-              Launch campaign
-            </button>
-          </div>
+          <form className="form" style={{ marginTop: 6 }} onSubmit={(e) => { e.preventDefault(); if ((launchBody[p.slug] ?? "").trim()) void launch(p.slug); }}>
+            <div className="form-grid">
+              <div className="field span-2">
+                <label htmlFor={`gr-pk-body-${p.slug}`}>Campaign message <span className="req">*</span></label>
+                <textarea id={`gr-pk-body-${p.slug}`} rows={2} value={launchBody[p.slug] ?? ""}
+                  onChange={(e) => setLaunchBody((m) => ({ ...m, [p.slug]: e.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor={`gr-pk-ch-${p.slug}`}>Channel</label>
+                <select id={`gr-pk-ch-${p.slug}`} value={launchChannel[p.slug] ?? ""}
+                  onChange={(e) => setLaunchChannel((m) => ({ ...m, [p.slug]: e.target.value }))}>
+                  <option value="">whatsapp</option>
+                  <option value="email">email</option>
+                </select>
+              </div>
+            </div>
+            <div className="form-actions">
+              <button type="submit" disabled={!(launchBody[p.slug] ?? "").trim()}>Launch campaign</button>
+            </div>
+          </form>
           {launchOut[p.slug] && (
             <p className="muted" style={{ marginTop: 6 }}>
               campaign <code>{launchOut[p.slug].campaign}</code> — matched {launchOut[p.slug].result.matched},
@@ -1115,30 +1258,44 @@ function IndustryPacks() {
             </p>
           )}
         </div>
-      ))}
+      )} />
 
       <h3 style={{ margin: "14px 0 4px" }}>New pack</h3>
-      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-        <input style={{ minWidth: 220 }} placeholder="Pack name (e.g. F1 Race Weekend)"
-          value={name} onChange={(e) => setName(e.target.value)} />
-        <input style={{ flex: 1, minWidth: 220 }} placeholder="Pitch (plain text, shown on the pack page)"
-          value={pitch} onChange={(e) => setPitch(e.target.value)} />
-      </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, margin: "8px 0" }}>
-        {catalog.map((s) => (
-          <label key={s.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <input type="checkbox"
-              checked={picked.includes(s.id)}
-              onChange={() =>
-                setPicked((cur) => cur.includes(s.id) ? cur.filter((x) => x !== s.id) : [...cur, s.id])
-              } />
-            {s.name} <span className="muted">{s.vertical}</span>
-          </label>
-        ))}
-      </div>
-      <button onClick={() => void create()} disabled={!name.trim() || picked.length === 0}>
-        Create pack
-      </button>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="gr-pk-name">Pack name <span className="req">*</span></label>
+            <input id="gr-pk-name" required placeholder="e.g. F1 Race Weekend" value={name} onChange={(e) => setName(e.target.value)} />
+            {name.trim() && packs.some((p) => p.slug === slugify(name))
+              ? <small className="field-error">A pack with that name already exists.</small>
+              : name.trim() && <small className="hint">Page address: /packs/{slugify(name)}</small>}
+          </div>
+          <div className="field">
+            <label htmlFor="gr-pk-pitch">Pitch</label>
+            <input id="gr-pk-pitch" value={pitch} onChange={(e) => setPitch(e.target.value)} />
+            <small className="hint">Plain text, shown on the pack page.</small>
+          </div>
+        </div>
+        <fieldset className="form-section">
+          <legend>Services <span className="req">*</span></legend>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, margin: "8px 0" }}>
+            {catalog.map((s) => (
+              <label key={s.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <input type="checkbox"
+                  checked={picked.includes(s.id)}
+                  onChange={() =>
+                    setPicked((cur) => cur.includes(s.id) ? cur.filter((x) => x !== s.id) : [...cur, s.id])
+                  } />
+                {s.name} <span className="muted">{s.vertical}</span>
+              </label>
+            ))}
+          </div>
+          {catalog.length > 0 && picked.length === 0 && <small className="hint">Pick at least one service.</small>}
+        </fieldset>
+        <div className="form-actions">
+          <button type="submit" disabled={!name.trim() || picked.length === 0}>Create pack</button>
+        </div>
+      </form>
     </div>
   );
 }

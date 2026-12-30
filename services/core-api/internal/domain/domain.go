@@ -140,6 +140,7 @@ type Services struct {
 	publicBase    string
 	consoleBase   string
 	waURL         string // shared operator-alert transport (Phase 27 notices)
+	deps          Deps   // DDPortugal NFR-10: the connected services, for the health card
 	emailURL      string // Phase 39 email adapter base; empty = record-only (Phase 71 statement delivery reuses it)
 	operatorPhone string
 	now           func() time.Time
@@ -151,7 +152,7 @@ func NewServices(st store.Store, deps Deps) *Services {
 		now = time.Now
 	}
 	s := &Services{Store: st, now: now, publicBase: deps.PublicBase, consoleBase: deps.ConsoleBase,
-		waURL: deps.WhatsAppURL, emailURL: deps.EmailURL, operatorPhone: deps.OperatorPhone}
+		waURL: deps.WhatsAppURL, emailURL: deps.EmailURL, operatorPhone: deps.OperatorPhone, deps: deps}
 	s.Policy = NewPolicyClient(deps.PolicyURL)
 	s.Ledger = NewLedgerClient(deps.LedgerURL)
 	s.Stripe = NewStripeClient(deps.StripeKey, deps.StripeBase, deps.StripeWHSec, now)

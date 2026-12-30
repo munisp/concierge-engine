@@ -4,6 +4,7 @@ import type { Tenant } from "../types";
 import { fmtDateTime, setBusinessZone } from "../time";
 import ExportCSV from "../components/ExportCSV";
 import ImageUpload from "../components/ImageUpload";
+import { CaptureKPICard, ConnectedServicesCard, PrivacyNoticeCard } from "../components/Wave5Cards";
 
 // Tenant settings (Phase 24): every config object that was API-only now has
 // an editor. Each card PUTs ONLY its own object — the API applies patches
@@ -527,6 +528,8 @@ export default function Settings() {
       <CommissionBaseCard tenant={tenant} />
       <CancellationCard tenant={tenant} />
       <GuestEmailSettings />
+      <ConnectedServicesCard />
+      <CaptureKPICard />
       <PriceChangeLog />
       <div className="card">
         <h2>Download all your business data</h2>
@@ -642,6 +645,7 @@ export default function Settings() {
         })} />{" "}
         <RunRetention />
       </div>
+      <PrivacyNoticeCard />
 
       <StorageCard />
 

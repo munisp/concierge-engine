@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"strings"
 
+	"concierge-engine/services/core-api/internal/domain"
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
 )
@@ -35,6 +36,9 @@ type siteLegalView struct {
 	Email      string
 	Phone      string
 	Address    string
+	// DDPortugal NFR-03: the business's own notice (paragraphs) and the keeping periods it has set.
+	Own       []string
+	Retention domain.RetentionDays
 }
 
 func brandString(t *model.Tenant, key string) string {
@@ -57,7 +61,20 @@ func (h *handlers) siteLegal(kind string) http.HandlerFunc {
 			RequestURL: withLang(base+"/request", lang), PrivacyURL: withLang(base+"/privacy", lang), ContactURL: withLang(base+"/contact", lang),
 			ThemeCSS: p.ThemeCSS, FontsURL: p.FontsURL, WhatsApp: p.WhatsApp,
 			Email: brandString(t, "contact_email"), Phone: brandString(t, "contact_phone"),
-			Address: brandString(t, "address"),
+			Address: brandString(t, "address"), Retention: domain.RetentionInForce(t),
+		}
+		if kind == "privacy" {
+			if pn, err := h.svc.PrivacyNoticeGet(r.Context(), t.ID); err == nil {
+				txt := pn.Text[lang[:min(2, len(lang))]]
+				if txt == "" {
+					txt = pn.Text["en"]
+				}
+				for _, para := range strings.Split(strings.ReplaceAll(txt, "\r\n", "\n"), "\n\n") {
+					if p := strings.TrimSpace(para); p != "" {
+						v.Own = append(v.Own, p)
+					}
+				}
+			}
 		}
 		if v.Email != "" && !siteEmailRe.MatchString(v.Email) {
 			v.Email = ""
@@ -101,6 +118,14 @@ footer{text-align:center;color:var(--muted);font-size:.85rem;padding:24px}footer
 <p>{{printf (tr .Lang "The %s team, and the driver given your trip (they see your name, phone number and trip details). Payments are handled by the payment provider named on the payment page; we never see your full card number.") .Tenant}}</p>
 <h2>{{tr .Lang "Your choices"}}</h2>
 <p>{{printf (tr .Lang "You can ask %s for a copy of your details, to correct them, or to delete them, and you can ask us to stop sending you offers at any time. Use the details on the") .Tenant}} <a href="{{.ContactURL}}">{{tr .Lang "contact page"}}</a>.</p>
+<h2>{{tr .Lang "How long we keep them"}}</h2>
+{{if .Retention.Disabled}}<p>{{printf (tr .Lang "Ask %s how long they keep your details.") .Tenant}}</p>{{else}}<ul>
+<li>{{tr .Lang "Your driver's location during the trip:"}} {{if .Retention.Locations}}{{.Retention.Locations}} {{tr .Lang "days"}}{{else}}{{tr .Lang "kept until you ask us to delete it"}}{{end}}</li>
+<li>{{tr .Lang "Chat and WhatsApp messages, after the conversation is closed:"}} {{if .Retention.Messages}}{{.Retention.Messages}} {{tr .Lang "days"}}{{else}}{{tr .Lang "kept until you ask us to delete it"}}{{end}}</li>
+<li>{{tr .Lang "Which advert or link brought you to us:"}} {{if .Retention.Ads}}{{.Retention.Ads}} {{tr .Lang "days"}}{{else}}{{tr .Lang "kept until you ask us to delete it"}}{{end}}</li>
+<li>{{tr .Lang "Bookings, payments and invoices: kept as long as the law requires for accounting."}}</li>
+</ul>{{end}}
+{{range .Own}}<p>{{.}}</p>{{end}}
 {{else}}
 <h1>{{tr .Lang "Contact"}}</h1>
 <p class="muted">{{printf (tr .Lang "How to reach %s.") .Tenant}}</p>

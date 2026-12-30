@@ -194,6 +194,7 @@ func New(svc *domain.Services, optFns ...Option) http.Handler {
 	h.registerDDPGaps2(mux)
 	h.registerExperiences(mux)
 	h.registerInvoicing(mux)
+	h.registerDDPWave5(mux)
 	h.registerIncentives(mux)
 	h.registerPhase66(mux)
 	h.registerPhase67(mux)

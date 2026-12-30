@@ -6,6 +6,7 @@ import ChangeBooking from "../components/ChangeBooking";
 import BookingAddons from "../components/BookingAddons";
 import GuestEmails from "../components/GuestEmails";
 import ImageUpload from "../components/ImageUpload";
+import { ServiceAlert } from "../components/Wave5Cards";
 import BookingMoney from "../components/BookingMoney";
 import TripTimes from "../components/TripTimes";
 import FollowFlight from "../components/FollowFlight";
@@ -586,6 +587,7 @@ export default function Dispatch() {
     <div>
       <h1>Dispatch board</h1>
       <p><ExportCSV list="bookings" label="Export bookings (CSV)" /></p>
+      <ServiceAlert />
       <EmailFollowUps />
       {error && <p className="error">{error}</p>}
       <OpenRequests onPaid={() => void refresh()} onError={setError} />

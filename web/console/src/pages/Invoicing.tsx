@@ -28,6 +28,14 @@ export default function Invoicing() {
     if (!bill) return; setErr(""); setDone("");
     try { await api.put(`/v1/partners/${bill.party_id}/billing`, bill); setBill(null); setDone("Invoicing details saved."); void load(); } catch (e) { setErr(msg(e)); }
   }
+  async function issue(r: Row) {
+    if (!window.confirm(`Issue the certified invoice for ${r.kind === "statement" ? "statement" : "booking"} ${r.reference} in InvoiceXpress now? A certified invoice cannot be deleted, only cancelled with a credit note.`)) return;
+    setErr(""); setDone("");
+    try {
+      const out = await api.post<{ number: string }>("/v1/folios/invoice-issue", { period, kind: r.kind, doc_id: r.doc_id });
+      setDone(`Invoice ${out.number} issued and saved.`); void load();
+    } catch (e) { setErr(msg(e)); }
+  }
   async function saveRef() {
     if (!ref) return; setErr(""); setDone("");
     try { await api.put("/v1/folios/invoice-ref", { doc_kind: ref.row.kind, doc_id: ref.row.doc_id, number: ref.number, issued_on: ref.issued_on }); setRef(null); setDone("Invoice number saved."); void load(); }
@@ -54,7 +62,7 @@ export default function Invoicing() {
                 <td>{r.tax_id || (r.kind === "booking" ? "Final consumer" : "—")}{r.problem && <div className="error">{r.problem}</div>}</td>
                 <td>{r.date}</td><td>{money(r.net_minor, r.currency)}</td><td>{money(r.vat_minor, r.currency)}{r.vat_rate_pct > 0 && ` (${r.vat_rate_pct}%)`}</td>
                 <td>{money(r.total_minor, r.currency)}</td><td>{r.invoice ? `${r.invoice} · ${r.invoiced_on}` : "—"}</td>
-                <td><button className="secondary small" onClick={() => setRef({ row: r, number: r.invoice ?? "", issued_on: r.invoiced_on ?? new Date().toLocaleDateString("en-CA") })}>Invoice number</button></td>
+                <td>{!r.invoice && !r.problem && <button className="small" onClick={() => void issue(r)}>Issue in InvoiceXpress</button>}{" "}<button className="secondary small" onClick={() => setRef({ row: r, number: r.invoice ?? "", issued_on: r.invoiced_on ?? new Date().toLocaleDateString("en-CA") })}>Invoice number</button></td>
               </tr>
             ))}
           </tbody>

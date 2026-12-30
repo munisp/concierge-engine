@@ -235,6 +235,8 @@ func ownerOnly(r *http.Request) bool {
 		return true
 	case strings.HasPrefix(p, "/v1/incentives/") || strings.HasPrefix(p, "/v1/partner-targets") || (p == "/v1/incentive-settings" && r.Method != http.MethodGet): // DDPortugal INC
 		return true
+	case r.Method != http.MethodGet && (p == "/v1/kpi-settings" || p == "/v1/privacy-notice" || p == "/v1/integrations/fallbacks"): // DDPortugal KPI-01, NFR-03, NFR-10
+		return true
 	}
 	return false
 }

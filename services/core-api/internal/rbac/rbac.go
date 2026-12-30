@@ -7,6 +7,8 @@
 //	chauffeur     → read
 //	dispatcher    → read + write
 //	concierge     → read + write
+//	finance       → read + statements, payments, invoices, costs; profit views
+//	marketing     → read + leads, campaigns, offers, referrals, website
 //	tenant-owner  → read + write + webhooks:manage (full)
 //	partner       → partner desk only (/v1/partner/*, token carries partner_id)
 //
@@ -30,6 +32,9 @@ var roleToScopes = map[string][]string{
 	"dispatcher":   {"read", "write"},
 	"concierge":    {"read", "write"},
 	"tenant-owner": {"read", "write", "webhooks:manage"},
+	// DDPortugal ROLE-08 / ROLE-09 (2026-12-30): read access plus their own area (see tenantctx.scopeOK).
+	"finance":   {"read", "finance"},
+	"marketing": {"read", "marketing"},
 	// Operator staff: full access, may act for any business (chosen per
 	// request) and may use /v1/platform/*.
 	PlatformAdmin: {"read", "write", "webhooks:manage"},
@@ -56,7 +61,7 @@ func HasRole(roles []string, need string) bool {
 
 // AllRoles returns the known realm roles (for validation / docs).
 func AllRoles() []string {
-	return []string{"viewer", "chauffeur", "dispatcher", "concierge", "tenant-owner", PlatformAdmin, Partner}
+	return []string{"viewer", "chauffeur", "dispatcher", "concierge", "finance", "marketing", "tenant-owner", PlatformAdmin, Partner}
 }
 
 // RoleFromContext returns the first role stored by the OIDC middleware.

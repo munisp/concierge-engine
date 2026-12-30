@@ -191,6 +191,7 @@ function BusinessBasics({ tenant }: { tenant: Tenant }) {
 // Guest e-mails (DDPortugal, 2026-12-21): booking confirmation, chauffeur details before pickup, cancellation.
 type NoticeSettings = {
   enabled: boolean; confirmation_off?: boolean; chauffeur_off?: boolean; cancellation_off?: boolean;
+  on_the_way_off?: boolean; arrived_off?: boolean; changed_off?: boolean;
   chauffeur_hours_before?: number; copy_to?: string; reply_to?: string; contact_phone?: string; default_lang?: string;
   terms?: Record<string, string>; ground_rules?: Record<string, string>;
 };
@@ -206,12 +207,16 @@ function GuestEmailSettings() {
       <h2>Guest e-mails</h2>
       <p className="muted">Sent automatically to the guest, the booking's billing contact and the partner who booked, with a copy
         to your inbox: a confirmation when a booking is confirmed, the chauffeur's details (name, phone, car, plate) before pickup
-        — and again if the chauffeur changes — and a confirmation when a booking is cancelled, with any fee. In Portuguese for
+        — and again if the chauffeur changes — when the chauffeur sets off (with the live map link) and arrives, when a booking's
+        details are changed, and a confirmation when a booking is cancelled, with any fee. In Portuguese for
         guests whose language is Portuguese. Staff can preview and resend them from the dispatch board.</p>
       <label><input type="checkbox" checked={s.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Send guest e-mails</label>
       <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
         <label><input type="checkbox" checked={!s.confirmation_off} onChange={(e) => set({ confirmation_off: !e.target.checked })} /> Booking confirmation</label>
         <label><input type="checkbox" checked={!s.chauffeur_off} onChange={(e) => set({ chauffeur_off: !e.target.checked })} /> Chauffeur details</label>
+        <label><input type="checkbox" checked={!s.on_the_way_off} onChange={(e) => set({ on_the_way_off: !e.target.checked })} /> Chauffeur on the way (with live map)</label>
+        <label><input type="checkbox" checked={!s.arrived_off} onChange={(e) => set({ arrived_off: !e.target.checked })} /> Chauffeur arrived</label>
+        <label><input type="checkbox" checked={!s.changed_off} onChange={(e) => set({ changed_off: !e.target.checked })} /> Booking updated</label>
         <label><input type="checkbox" checked={!s.cancellation_off} onChange={(e) => set({ cancellation_off: !e.target.checked })} /> Cancellation</label>
       </div>
       <div className="row" style={{ flexWrap: "wrap" }}>
@@ -409,6 +414,9 @@ export default function Settings() {
   const [acqChannels, setAcqChannels] = useState("seo, referral, outreach, ads, partner");
   const [acqGoal, setAcqGoal] = useState(100);
   const [acqDays, setAcqDays] = useState(90);
+  const [acqLiveFrom, setAcqLiveFrom] = useState("");
+  const [acqIntroduced, setAcqIntroduced] = useState<string[]>([]);
+  const [acqPartners, setAcqPartners] = useState<{ id: string; name: string }[]>([]);
   // Phase 28: public site & SEO
   const [siteDomains, setSiteDomains] = useState("");
   const [siteVerify, setSiteVerify] = useState("");
@@ -455,6 +463,9 @@ export default function Settings() {
       ["seo", "referral", "outreach", "ads", "partner"]).join(", "));
     setAcqGoal(tenant.acquisition_config?.goal_clients ?? 100);
     setAcqDays(tenant.acquisition_config?.goal_days ?? 90);
+    setAcqLiveFrom((tenant.acquisition_config?.live_from ?? "").slice(0, 10));
+    setAcqIntroduced(tenant.acquisition_config?.introduced_partner_ids ?? []);
+    api.get<{ id: string; name: string }[]>("/v1/partners").then((l) => setAcqPartners(Array.isArray(l) ? l : [])).catch(() => setAcqPartners([]));
     setSiteDomains((tenant.site_config?.custom_domains ?? []).join("\n"));
     setSiteVerify(tenant.site_config?.google_verification ?? "");
     setSiteLocale(tenant.site_config?.locale ?? "");
@@ -613,12 +624,24 @@ export default function Settings() {
         <input aria-label="Cohort goal (new clients)" type="number" value={acqGoal} onChange={(e) => setAcqGoal(Number(e.target.value))} />
         <label>Cohort window (days)</label>
         <input aria-label="Cohort window (days)" type="number" value={acqDays} onChange={(e) => setAcqDays(Number(e.target.value))} />
+        <label>Charge only for clients who first came on or after</label>
+        <input aria-label="Charge only for clients who first came on or after" type="date" value={acqLiveFrom} onChange={(e) => setAcqLiveFrom(e.target.value)} />
+        <p className="muted">Clients you already had, and clients you imported, are never charged. Bookings from partners are charged only for partners the platform introduced:</p>
+        {acqPartners.length === 0 && <p className="muted">No partners yet.</p>}
+        {acqPartners.map((pt) => (
+          <label key={pt.id} className="desk-check">
+            <input type="checkbox" checked={acqIntroduced.includes(pt.id)}
+              onChange={(e) => setAcqIntroduced(e.target.checked ? [...acqIntroduced, pt.id] : acqIntroduced.filter((x) => x !== pt.id))} /> {pt.name}
+          </label>
+        ))}
         <p />
         <SaveButton onSave={() => save({
           acquisition_config: {
             disabled: acqDisabled, fee_pct: acqFeePct / 100,
             channels: acqChannels.split(",").map((c) => c.trim()).filter(Boolean),
             goal_clients: acqGoal, goal_days: acqDays,
+            cohort_started_at: tenant?.acquisition_config?.cohort_started_at,
+            live_from: acqLiveFrom || undefined, introduced_partner_ids: acqIntroduced,
           },
         })} />
       </div>

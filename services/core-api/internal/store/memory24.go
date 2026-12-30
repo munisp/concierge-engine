@@ -27,6 +27,8 @@ func copyFolio(f *model.Folio) model.Folio {
 	cp.Payments = append([]model.FolioPayment(nil), f.Payments...)
 	cp.Deliveries = append([]model.FolioDelivery(nil), f.Deliveries...)
 	cp.Credits = append([]model.FolioCredit(nil), f.Credits...)
+	cp.Disputes = append([]model.FolioDispute(nil), f.Disputes...)
+	cp.Disputed = cp.OpenDispute() != nil
 	return cp
 }
 
@@ -111,6 +113,9 @@ func (s *memFolios) Update(_ context.Context, f *model.Folio) error {
 	}
 	if cp.Credits == nil {
 		cp.Credits = existing.Credits // …nor the credit ledger (Phase 73)
+	}
+	if cp.Disputes == nil {
+		cp.Disputes = existing.Disputes // …nor the disputes (DDPortugal FIN-06)
 	}
 	s.m.folios[key] = &cp
 	return nil

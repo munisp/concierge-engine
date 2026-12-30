@@ -41,3 +41,18 @@ type FlightAttention struct {
 	Reason       string    `json:"reason"`
 	At           time.Time `json:"at"`
 }
+
+// FollowedFlight (DDPortugal FLTAPI-04): a flight a booking follows, with where its data came from and when it
+// was last updated, so staff can tell current provider data from stale or timetable-only data.
+type FollowedFlight struct {
+	BookingID    string    `json:"booking_id,omitempty"`
+	FlightNumber string    `json:"flight_number"`
+	Status       string    `json:"status"`
+	DelayMinutes int       `json:"delay_minutes"`
+	Arrival      time.Time `json:"arrival,omitzero"`
+	Pickup       time.Time `json:"pickup,omitzero"`
+	Source       string    `json:"source"` // live | manual | scheduled
+	UpdatedAt    time.Time `json:"updated_at"`
+	Stale        bool      `json:"stale"`
+	Note         string    `json:"note,omitempty"`
+}

@@ -1517,6 +1517,11 @@ func renderSite(w http.ResponseWriter, r *http.Request, p sitePage) {
 	if p.HeroTag == "" {
 		p.HeroTag = p.Description
 	}
+	// NFR-12: the booking button, privacy and contact links keep the page's language.
+	if strings.Contains(p.CTA, "/capture?") {
+		p.CTA = withLang(p.CTA, p.Lang)
+	}
+	p.PrivacyURL, p.ContactURL = withLang(p.PrivacyURL, p.Lang), withLang(p.ContactURL, p.Lang)
 	var buf bytes.Buffer
 	if err := siteTmpl.Execute(&buf, p); err != nil {
 		httpx.WriteError(w, err)

@@ -95,6 +95,49 @@ func (svc *Services) countClientBookings(ctx context.Context, tenantID, clientID
 	return n, nil
 }
 
+// acquisitionDecision (DDPortugal §10.1) decides whether a client's first booking is platform-generated
+// demand. It returns the channel and campaign of the client's very first touch and, when no fee applies,
+// the reason. Only the first recorded touch counts: a later campaign message to someone who was already a
+// client never turns them into platform demand.
+func (svc *Services) acquisitionDecision(ctx context.Context, tenantID string, sr *model.ServiceRequest, cfg model.AcquisitionConfig) (acq, campaign, why string) {
+	var channel string
+	if evs, err := svc.Store.Attribution().List(ctx, tenantID, sr.ClientID, 1); err == nil && len(evs) > 0 {
+		channel, campaign = evs[0].Channel, evs[0].Campaign
+	}
+	acq = classifyAcquisition(channel, campaign)
+	if cl, err := svc.Store.Clients().Get(ctx, tenantID, sr.ClientID); err == nil {
+		if imp, _ := cl.Consent["imported"].(bool); imp {
+			return acq, campaign, "existing client (imported)"
+		}
+		if cfg.LiveFrom != "" {
+			if d, err := time.Parse("2006-01-02", cfg.LiveFrom); err == nil && cl.CreatedAt.Before(d) {
+				return acq, campaign, "existing client (on file before " + cfg.LiveFrom + ")"
+			}
+		}
+	}
+	if acq == "partner" || sr.SourcePartnerID != "" {
+		introduced := false
+		for _, id := range cfg.IntroducedPartnerIDs {
+			if id != "" && id == sr.SourcePartnerID {
+				introduced = true
+			}
+		}
+		if !introduced {
+			return acq, campaign, "existing partner relationship"
+		}
+		acq = "partner"
+	}
+	for _, c := range cfg.Channels {
+		if c == acq {
+			return acq, campaign, ""
+		}
+	}
+	if acq == "" {
+		return acq, campaign, "no recorded source"
+	}
+	return acq, campaign, "own channel (" + acq + ")"
+}
+
 // assessAcquisitionFee runs at settlement. Errors propagate like any
 // settlement posting — the posting is idempotent, so a failed capture can
 // be retried without double-charging.
@@ -122,16 +165,11 @@ func (svc *PaymentService) assessAcquisitionFee(ctx context.Context, intent *mod
 	if n != 1 {
 		return nil
 	}
-	channel, campaign := svc.s.FirstTouch(ctx, intent.TenantID, sr.ClientID)
-	acq := classifyAcquisition(channel, campaign)
-	eligible := false
-	for _, c := range cfg.Channels {
-		if c == acq {
-			eligible = true
-			break
-		}
-	}
-	if !eligible {
+	acq, campaign, why := svc.s.acquisitionDecision(ctx, intent.TenantID, sr, cfg)
+	if why != "" {
+		// Recorded so the business can see why a first booking carried no fee (§10.1: auditable).
+		svc.s.Events.Emit(ctx, intent.TenantID, "booking", intent.BookingID, "acquisition_fee.not_charged",
+			map[string]any{"client_id": sr.ClientID, "channel": acq, "campaign": campaign, "reason": why})
 		return nil
 	}
 	fee := int64(math.Round(float64(intent.AmountMinor) * cfg.FeePct))

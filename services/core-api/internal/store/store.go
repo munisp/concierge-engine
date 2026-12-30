@@ -75,6 +75,8 @@ type RequestStore interface {
 	// ByIDs: these requests with their items, in one read; ids not found
 	// are left out. For whole-business figures that used a Get per booking.
 	ByIDs(ctx context.Context, tenantID string, ids []string) ([]model.ServiceRequest, error)
+	// Since (DDPortugal KPI-02): requests created at or after from, newest first, without their items.
+	Since(ctx context.Context, tenantID string, from time.Time, limit int) ([]model.ServiceRequest, error)
 }
 
 type QuoteStore interface {
@@ -264,6 +266,8 @@ type AttributionStore interface {
 	// Phase 14: acquisition analytics.
 	// List returns a client's attribution events, oldest first (first-touch).
 	List(ctx context.Context, tenantID, clientID string, limit int) ([]model.AttributionEvent, error)
+	// FirstChannels (DDPortugal KPI-02): each client's first recorded channel and campaign, in one read.
+	FirstChannels(ctx context.Context, tenantID string, clientIDs []string) (map[string][2]string, error)
 	// Funnel aggregates events by (kind, channel, campaign).
 	Funnel(ctx context.Context, tenantID string) ([]FunnelRow, error)
 	// CountSince (Phase 40) counts events of one kind — optionally narrowed
@@ -403,6 +407,45 @@ type NoticeStore interface {
 	Record(ctx context.Context, n *model.BookingNotice) error
 	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingNotice, error)
 	Has(ctx context.Context, tenantID, bookingID, key string) (bool, error)
+	// Recent (DDPortugal TRK-06): every guest e-mail since a time, newest first.
+	Recent(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.BookingNotice, error)
+}
+
+// AmendmentStore (DDPortugal BKG-03): changes to confirmed bookings, oldest first.
+type AmendmentStore interface {
+	Add(ctx context.Context, a *model.BookingAmendment) error
+	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingAmendment, error)
+	// CountSince: changes per booking made at or after from (reports).
+	CountSince(ctx context.Context, tenantID string, from time.Time) (map[string]int, error)
+}
+
+// ExperienceStore (DDPortugal CON-01..04): supplier terms, experiences, and places booked on them.
+type ExperienceStore interface {
+	PutTerms(ctx context.Context, t *model.SupplierTerms) error
+	Terms(ctx context.Context, tenantID, partnerID string) (*model.SupplierTerms, error) // ErrNotFound = none yet
+	ListTerms(ctx context.Context, tenantID string) ([]model.SupplierTerms, error)
+	Put(ctx context.Context, e *model.Experience) error // insert or replace
+	Get(ctx context.Context, tenantID, id string) (*model.Experience, error)
+	List(ctx context.Context, tenantID string) ([]model.Experience, error)
+	// AddBooking takes the places only if the start time still has room for them (ErrConflict otherwise);
+	// two people booking the last places at once cannot both succeed.
+	AddBooking(ctx context.Context, b *model.ExperienceBooking, capacity int) error
+	UpdateBooking(ctx context.Context, b *model.ExperienceBooking) error
+	GetBooking(ctx context.Context, tenantID, id string) (*model.ExperienceBooking, error)
+	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.ExperienceBooking, error)
+	// Taken: places booked (BOOKED only) per start time of one experience between from and to.
+	Taken(ctx context.Context, tenantID, experienceID string, from, to time.Time) (map[int64]int, error)
+	// Between: every place booked (any status) with a start time in [from, to).
+	Between(ctx context.Context, tenantID string, from, to time.Time) ([]model.ExperienceBooking, error)
+}
+
+// InvoicingStore (DDPortugal FIN-07): billing details per partner and certified invoice numbers.
+type InvoicingStore interface {
+	PutBilling(ctx context.Context, b *model.BillingDetails) error
+	Billing(ctx context.Context, tenantID, partyID string) (*model.BillingDetails, error) // ErrNotFound = none yet
+	ListBilling(ctx context.Context, tenantID string) ([]model.BillingDetails, error)
+	PutRef(ctx context.Context, r *model.InvoiceRef) error
+	Refs(ctx context.Context, tenantID, docKind string) ([]model.InvoiceRef, error)
 }
 
 // TripAckStore (DDPortugal DSP-07): one confirmation per assignment; Create refuses a second (ErrConflict).
@@ -715,6 +758,9 @@ type Store interface {
 	RateCards() RateCardStore
 	Cancellations() CancellationStore
 	TripAcks() TripAckStore
+	Amendments() AmendmentStore
+	Experiences() ExperienceStore
+	Invoicing() InvoicingStore
 	Notices() NoticeStore
 	Money() MoneyStore
 	Fleet() FleetStore

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, askChangeReason, getTenantId } from "../api";
 import MediaThumb from "../components/MediaThumb";
+import PriceTester from "../components/PriceTester";
 import type { CatalogService, Media, Tenant } from "../types";
 import { money } from "../types";
 
@@ -45,6 +46,8 @@ function minor(major: string): number {
 
 export default function Catalog() {
   const [services, setServices] = useState<CatalogService[]>([]);
+  const [partners, setPartners] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { api.get<{ id: string; name: string }[]>("/v1/partners").then((l) => setPartners(Array.isArray(l) ? l : [])).catch(() => setPartners([])); }, []);
   const [media, setMedia] = useState<Media[]>([]);
   const [currency, setCurrency] = useState("EUR");
   const [err, setErr] = useState("");
@@ -238,6 +241,7 @@ export default function Catalog() {
           );
         })}
       </div>
+      <PriceTester services={services.filter((s) => s.active)} partners={partners} />
     </div>
   );
 }

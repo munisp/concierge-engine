@@ -21,6 +21,8 @@ type AgingRow = {
   total_minor: number; // outstanding receivable (after partial payments)
   collected_minor: number; // already paid against the row's open folios
   oldest_overdue_days: number;
+  disputed_folios?: number; // DDPortugal FIN-06
+  disputed_minor?: number;
 };
 
 type AgingReport = { terms_days: number; rows: AgingRow[] };
@@ -103,7 +105,7 @@ export default function Aging() {
       </div>
       <p className="muted">
         Issued partner statements vs {report.terms_days}-day payment terms — derived from live
-        folios on every load. Manage a partner's statements under <Link to="/partners">Partners</Link>.
+        folios on every load. Disputed statements get no reminders until resolved. Manage a partner's statements under <Link to="/partners">Partners</Link>.
       </p>
 
       {byCurrency.size > 0 && (
@@ -123,7 +125,7 @@ export default function Aging() {
         <thead>
           <tr>
             <th>Partner</th><th>CCY</th><th>Open</th><th>Current</th>
-            <th>1–7d</th><th>8–30d</th><th>30+d</th><th>Total</th><th>Oldest</th>
+            <th>1–7d</th><th>8–30d</th><th>30+d</th><th>Total</th><th>Disputed</th><th>Oldest</th>
           </tr>
         </thead>
         <tbody>
@@ -137,13 +139,16 @@ export default function Aging() {
               <td className={r.overdue_8_30_minor > 0 ? "error" : "muted"}>{minor(r.overdue_8_30_minor)}</td>
               <td className={r.overdue_30_plus_minor > 0 ? "error" : "muted"}>{minor(r.overdue_30_plus_minor)}</td>
               <td><strong>{minor(r.total_minor)}</strong></td>
+              <td className={r.disputed_minor ? "error" : "muted"}>
+                {r.disputed_minor ? `${minor(r.disputed_minor)} (${r.disputed_folios})` : "—"}
+              </td>
               <td className={r.oldest_overdue_days > 0 ? "error" : "muted"}>
                 {r.oldest_overdue_days > 0 ? `${r.oldest_overdue_days}d overdue` : "in terms"}
               </td>
             </tr>
           ))}
           {rows.length === 0 && (
-            <tr><td colSpan={9} className="muted">Nothing outstanding — no issued, unsettled statements.</td></tr>
+            <tr><td colSpan={10} className="muted">Nothing outstanding — no issued, unsettled statements.</td></tr>
           )}
         </tbody>
       </table>

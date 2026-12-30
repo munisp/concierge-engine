@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"sort"
+	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -79,4 +80,22 @@ func (s *memBookings) SetSource(_ context.Context, tenantID, id, kind, partnerID
 	b.SourceKind = kind
 	b.SourcePartnerID = partnerID
 	return nil
+}
+
+func (s *memRequests) Since(_ context.Context, tenantID string, from time.Time, limit int) ([]model.ServiceRequest, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	out := []model.ServiceRequest{}
+	for _, r := range s.m.requests {
+		if r.TenantID == tenantID && !r.CreatedAt.Before(from) {
+			cp := *r
+			cp.Items = nil
+			out = append(out, cp)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }

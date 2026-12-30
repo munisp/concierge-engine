@@ -64,4 +64,8 @@ type Folio struct {
 	// AdjustedTotalMinor), so the frozen lines stay untouched and the
 	// balance always matches the credit evidence.
 	Credits []FolioCredit `json:"credits,omitempty"`
+	// Disputes (DDPortugal FIN-06): the partner's queries on the statement, kept verbatim.
+	Disputes []FolioDispute `json:"disputes,omitempty"`
+	// Disputed (derived on read): an open dispute exists.
+	Disputed bool `json:"disputed,omitempty"`
 }

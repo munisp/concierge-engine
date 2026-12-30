@@ -753,6 +753,10 @@ type FolioCredit = {
   created_at: string;
   recorded_by: string;
 };
+type FolioDispute = {
+  id: string; amount_minor: number; reason: string; opened_by: string; opened_at: string;
+  resolution?: string; resolved_by?: string; resolved_at?: string;
+};
 type Folio = {
   id: string;
   partner_id: string;
@@ -765,6 +769,8 @@ type Folio = {
   payments?: FolioPayment[];
   deliveries?: FolioDelivery[];
   credits?: FolioCredit[];
+  disputes?: FolioDispute[]; // DDPortugal FIN-06
+  disputed?: boolean;
   issued_at?: string;
   settled_at?: string;
 };
@@ -883,6 +889,28 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
     } catch (e) { onError(String(e)); }
   }
 
+  // DDPortugal FIN-06: the partner questions the statement; reminders stop until it is resolved.
+  async function openDispute(f: Folio) {
+    const reason = window.prompt(`What does the partner dispute on ${f.period}?`, "");
+    if (!reason) return;
+    const raw = window.prompt(`Amount in question, in ${f.currency} (leave empty for the whole balance)`, "");
+    if (raw === null) return;
+    const amount = raw.trim() === "" ? 0 : Math.round(parseFloat(raw) * 100);
+    if (!Number.isFinite(amount) || amount < 0) { onError("invalid amount"); return; }
+    try {
+      await api.post(`/v1/folios/${f.id}/dispute`, { amount_minor: amount, reason });
+      await load(partnerID);
+    } catch (e) { onError(String(e)); }
+  }
+  async function resolveDispute(f: Folio) {
+    const resolution = window.prompt("How was the dispute resolved? (e.g. credit note issued, partner agreed)", "");
+    if (!resolution) return;
+    try {
+      await api.post(`/v1/folios/${f.id}/dispute/resolve`, { resolution });
+      await load(partnerID);
+    } catch (e) { onError(String(e)); }
+  }
+
   // Phase 67: whole days since issue — the operator's at-a-glance age.
   const ageDays = (f: Folio) =>
     f.issued_at ? Math.max(0, Math.floor((Date.now() - Date.parse(f.issued_at)) / 86400000)) : 0;
@@ -934,6 +962,7 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
                 </td>
                 <td>
                   <strong>{f.state}</strong>
+                  {f.disputed && <span className="error"> · DISPUTED</span>}
                   {f.state === "ISSUED" && (
                     <span className="muted"> — {ageDays(f)}d ago</span>
                   )}
@@ -959,6 +988,9 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
                       <button className="secondary" onClick={() => void remind(f)}>
                         Remind{(f.reminders ?? []).length > 0 ? ` (${(f.reminders ?? []).length})` : ""}
                       </button>
+                      {f.disputed
+                        ? <button className="secondary" onClick={() => void resolveDispute(f)}>Resolve dispute</button>
+                        : <button className="secondary" onClick={() => void openDispute(f)}>Dispute</button>}
                       <button onClick={() => void settle(f)}>Settle</button>
                     </>
                   )}
@@ -996,6 +1028,14 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
                   <td colSpan={5} className="muted">
                     {c.kind} −{minor(c.amount_minor)} {f.currency}
                     {c.reason ? ` — ${c.reason}` : ""} — {fmtDateTime(c.created_at)}
+                  </td>
+                </tr>
+              ))}
+              {openID === f.id && (f.disputes ?? []).map((d) => (
+                <tr key={`dis-${d.id}`}>
+                  <td colSpan={5} className={d.resolved_at ? "muted" : "error"}>
+                    dispute{d.amount_minor ? ` ${minor(d.amount_minor)} ${f.currency}` : " (whole balance)"} — {d.reason} — {d.opened_by}, {fmtDateTime(d.opened_at)}
+                    {d.resolved_at ? ` — resolved: ${d.resolution} (${d.resolved_by}, ${fmtDateTime(d.resolved_at)})` : " — open"}
                   </td>
                 </tr>
               ))}

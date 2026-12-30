@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { api, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
+import ChangeBooking from "../components/ChangeBooking";
+import BookingAddons from "../components/BookingAddons";
 import GuestEmails from "../components/GuestEmails";
 import BookingMoney from "../components/BookingMoney";
 import TripTimes from "../components/TripTimes";
 import FollowFlight from "../components/FollowFlight";
 import ExportCSV from "../components/ExportCSV";
+import EmailFollowUps from "../components/EmailFollowUps";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
 // (assignment / trip_status / geostamp events).
@@ -557,6 +560,7 @@ export default function Dispatch() {
     <div>
       <h1>Dispatch board</h1>
       <p><ExportCSV list="bookings" label="Export bookings (CSV)" /></p>
+      <EmailFollowUps />
       {error && <p className="error">{error}</p>}
       <OpenRequests onPaid={() => void refresh()} onError={setError} />
       <AwaitingChauffeur crewName={crewName} />
@@ -571,7 +575,9 @@ export default function Dispatch() {
               {waiting.map((b) => (
                 <tr key={b.id}>
                   <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
-                    <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} /></td>
+                    <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} />{" "}
+                    <ChangeBooking bookingID={b.id} onError={setError} onSaved={() => void refresh()} />{" "}
+                    <BookingAddons bookingID={b.id} onError={setError} /></td>
                   <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
                   <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
                   <td>{money(b.total_minor, b.currency)}</td>
@@ -763,6 +769,8 @@ export default function Dispatch() {
               <SoundtrackButton bookingID={a.booking_id} onError={setError} />
               <GuestEmails bookingID={a.booking_id} onError={setError} />
               <BookingMoney bookingID={a.booking_id} onError={setError} />
+              <ChangeBooking bookingID={a.booking_id} onError={setError} />
+              <BookingAddons bookingID={a.booking_id} onError={setError} />
               <TripTimes assignmentID={a.id} onError={setError} />
               <FollowFlight bookingID={a.booking_id} onError={setError} />
               {!a.crew_member_id && (

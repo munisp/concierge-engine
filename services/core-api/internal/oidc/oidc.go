@@ -225,6 +225,7 @@ func (v *Verifier) verify(ctx context.Context, token string) (*Claims, error) {
 var appRoles = map[string]bool{
 	"platform-admin": true, "tenant-owner": true, "concierge": true,
 	"dispatcher": true, "chauffeur": true, "viewer": true, "partner": true,
+	"finance": true, "marketing": true,
 }
 
 func extractRoles(role string, realmRoles []string) []string {

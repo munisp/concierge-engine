@@ -7,6 +7,7 @@ package domain
 
 import (
 	"context"
+	"strings"
 
 	"concierge-engine/services/core-api/internal/model"
 )
@@ -23,6 +24,15 @@ var journeyCopy = map[string]string{
 	"CANCELLED_TRIP":     "Your trip has been cancelled. Reply here and we'll make it right.",
 }
 
+// journeyCopyPT (DDPortugal NFR-12): the same messages for clients whose language is Portuguese.
+var journeyCopyPT = map[string]string{
+	"EN_ROUTE_TO_PICKUP": "O seu motorista está a caminho.",
+	"ARRIVED":            "O seu motorista chegou ao local de recolha.",
+	"PASSENGER_ON_BOARD": "Já está a bordo — boa viagem.",
+	"COMPLETED_TRIP":     "Obrigado por viajar connosco — esperamos que a viagem tenha corrido bem.",
+	"CANCELLED_TRIP":     "A sua viagem foi cancelada. Responda a esta mensagem e resolvemos.",
+}
+
 // journeyNotify sends the client the transition's message. Called from
 // DispatchService.UpdateStatus after the store write succeeded.
 func (svc *Services) journeyNotify(ctx context.Context, tenantID string, a *model.Assignment, status string) {
@@ -37,6 +47,9 @@ func (svc *Services) journeyNotify(ctx context.Context, tenantID string, a *mode
 	sr, err := svc.Store.Requests().Get(ctx, tenantID, b.RequestID)
 	if err != nil || sr.ClientID == "" {
 		return
+	}
+	if c, err := svc.Store.Clients().Get(ctx, tenantID, sr.ClientID); err == nil && strings.HasPrefix(strings.ToLower(c.Locale), "pt") {
+		copy = journeyCopyPT[status]
 	}
 	_, _ = svc.Outreach.Send(ctx, tenantID, SendOutreachInput{
 		ClientID: sr.ClientID, Purpose: model.OutreachService, Body: copy,

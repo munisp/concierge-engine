@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -63,9 +65,9 @@ func (s pgNotices) Record(ctx context.Context, n *model.BookingNotice) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO booking_notices (tenant_id, booking_id, key, kind, lang, recipients, status, subject, sent_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (tenant_id, booking_id, key) DO NOTHING`,
-		n.TenantID, n.BookingID, n.Key, n.Kind, n.Lang, string(rec), n.Status, n.Subject, n.SentAt)
+	res, err := tx.ExecContext(ctx, `INSERT INTO booking_notices (tenant_id, booking_id, key, kind, lang, recipients, status, subject, sent_at, external_ref)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (tenant_id, booking_id, key) DO NOTHING`,
+		n.TenantID, n.BookingID, n.Key, n.Kind, n.Lang, string(rec), n.Status, n.Subject, n.SentAt, n.ExternalRef)
 	if err != nil {
 		return err
 	}
@@ -76,13 +78,24 @@ func (s pgNotices) Record(ctx context.Context, n *model.BookingNotice) error {
 }
 
 func (s pgNotices) ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingNotice, error) {
+	return s.query(ctx, tenantID, `WHERE tenant_id=$1 AND booking_id=$2 ORDER BY sent_at`, bookingID)
+}
+
+func (s pgNotices) Recent(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.BookingNotice, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	return s.query(ctx, tenantID, `WHERE tenant_id=$1 AND sent_at >= $2 ORDER BY sent_at DESC LIMIT `+strconv.Itoa(limit), since)
+}
+
+func (s pgNotices) query(ctx context.Context, tenantID, where string, arg any) ([]model.BookingNotice, error) {
 	tx, err := s.p.tenantTx(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT tenant_id, booking_id, key, kind, lang, recipients, status, subject, sent_at
-		FROM booking_notices WHERE tenant_id=$1 AND booking_id=$2 ORDER BY sent_at`, tenantID, bookingID)
+	rows, err := tx.QueryContext(ctx, `SELECT tenant_id, booking_id, key, kind, lang, recipients, status, subject, sent_at, external_ref
+		FROM booking_notices `+where, tenantID, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +104,7 @@ func (s pgNotices) ForBooking(ctx context.Context, tenantID, bookingID string) (
 	for rows.Next() {
 		var n model.BookingNotice
 		var rec []byte
-		if err := rows.Scan(&n.TenantID, &n.BookingID, &n.Key, &n.Kind, &n.Lang, &rec, &n.Status, &n.Subject, &n.SentAt); err != nil {
+		if err := rows.Scan(&n.TenantID, &n.BookingID, &n.Key, &n.Kind, &n.Lang, &rec, &n.Status, &n.Subject, &n.SentAt, &n.ExternalRef); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(rec, &n.Recipients)

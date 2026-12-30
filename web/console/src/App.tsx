@@ -34,6 +34,10 @@ import Kyc from "./pages/Kyc";
 import Profit from "./pages/Profit";
 import Fleet from "./pages/Fleet";
 import Flights from "./pages/Flights";
+import DispatchMap from "./pages/DispatchMap";
+import ChannelReport from "./pages/ChannelReport";
+import Experiences from "./pages/Experiences";
+import Invoicing from "./pages/Invoicing";
 import Incentives from "./pages/Incentives";
 
 type NavItem = { to: string; label: string; adminOnly?: boolean; ownerOnly?: boolean };
@@ -42,6 +46,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/capture", label: "New booking" },
     { to: "/console", label: "Concierge desk" },
     { to: "/dispatch", label: "Dispatch board" },
+    { to: "/dispatch-map", label: "Dispatch map" },
     { to: "/flights", label: "Flights" },
     { to: "/cases", label: "Cases" },
     { to: "/kyc", label: "KYC checks" },
@@ -51,6 +56,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/incentives", label: "Partner incentives", ownerOnly: true },
     { to: "/receipts", label: "Receipts & SLA" },
     { to: "/aging", label: "Aging" },
+    { to: "/invoicing", label: "Invoicing" },
     { to: "/geo", label: "Geo" },
   ] },
   { group: "Clients & growth", items: [
@@ -61,11 +67,13 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/corporate", label: "Corporate" },
     { to: "/growth", label: "Growth" },
     { to: "/insights", label: "Insights" },
+    { to: "/channels", label: "Channel report" },
   ] },
   { group: "Supply", items: [
     { to: "/fleet", label: "Fleet" },
     { to: "/partners", label: "Partners" },
     { to: "/catalog", label: "Catalog" },
+    { to: "/experiences", label: "Experiences" },
   ] },
   { group: "Business", items: [
     { to: "/studio", label: "Site Studio" },
@@ -158,7 +166,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
             <div className="side-group-label">{g.group}</div>
             {g.items
               .filter((i) => !i.adminOnly || !session || session.isPlatformAdmin)
-              .filter((i) => !i.ownerOnly || !session || session.isPlatformAdmin || session.role === "tenant-owner") // core-api ownerOnly()
+              .filter((i) => !i.ownerOnly || !session || session.isPlatformAdmin || session.role === "tenant-owner" || session.role === "finance") // core-api ownerOnly(); finance may view (ROLE-08)
               .map((i) => (
                 <NavLink key={i.to} to={i.to} onClick={onNavigate} className={({ isActive }) => (isActive ? "active" : "")}>
                   {i.label}
@@ -246,6 +254,10 @@ export default function App() {
             <Route path="/cases" element={<Cases />} />
             <Route path="/kyc" element={<Kyc />} />
             <Route path="/dispatch" element={<Dispatch />} />
+            <Route path="/dispatch-map" element={<DispatchMap />} />
+            <Route path="/channels" element={<ChannelReport />} />
+            <Route path="/experiences" element={<Experiences />} />
+            <Route path="/invoicing" element={<Invoicing />} />
             <Route path="/fleet" element={<Fleet />} />
             <Route path="/flights" element={<Flights />} />
             <Route path="/incentives" element={<Incentives />} />

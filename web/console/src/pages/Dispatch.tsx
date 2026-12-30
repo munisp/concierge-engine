@@ -5,6 +5,7 @@ import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
 import ChangeBooking from "../components/ChangeBooking";
 import BookingAddons from "../components/BookingAddons";
 import GuestEmails from "../components/GuestEmails";
+import ImageUpload from "../components/ImageUpload";
 import BookingMoney from "../components/BookingMoney";
 import TripTimes from "../components/TripTimes";
 import FollowFlight from "../components/FollowFlight";
@@ -754,10 +755,8 @@ export default function Dispatch() {
                   <input type="email" value={crewEdit.email} placeholder="name@example.com"
                     onChange={(e) => setCrewEdit({ ...crewEdit, email: e.target.value })} />
                 </label>
-                <label style={{ display: "block", marginTop: 6 }}>Photo for the guest's "chauffeur assigned" e-mail (web address starting https://){" "}
-                  <input type="url" value={crewEdit.photo} placeholder="https://…"
-                    onChange={(e) => setCrewEdit({ ...crewEdit, photo: e.target.value })} />
-                </label>
+                <p className="muted" style={{ margin: "6px 0" }}>Photo for the guest's "chauffeur assigned" e-mail (PNG or JPEG, up to 2 MB):</p>
+                <ImageUpload label="Photo" url={crewEdit.photo} onChange={(u) => setCrewEdit({ ...crewEdit, photo: u })} onError={setError} />
                 <p className="muted" style={{ margin: "6px 0" }}>Vehicles this chauffeur may drive (none ticked = any):</p>
                 {fleet.filter((f) => !f.partner_id).map((f) => (
                   <label key={f.id} style={{ display: "block" }}>

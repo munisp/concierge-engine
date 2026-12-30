@@ -1623,9 +1623,13 @@
   "Calendar file": "Ficheiro de calendário",
   "Confirmation and updated-booking e-mails carry the reservation as a PDF and a calendar entry for the pick-up; the cancellation carries a calendar update that removes it.": "Os e-mails de confirmação e de reserva atualizada levam a reserva em PDF e uma entrada de calendário para a recolha; o cancelamento leva uma atualização de calendário que a retira.",
   "E-mail, photo & vehicles": "E-mail, fotografia e viaturas",
-  "Photo for the guest's \"chauffeur assigned\" e-mail (web address starting https://)": "Fotografia para o e-mail \"motorista atribuído\" do cliente (endereço web a começar por https://)",
   "Reservation PDF": "Reserva em PDF",
   "This file needs a pick-up time on the booking.": "Este ficheiro precisa de uma hora de recolha na reserva.",
-  "Your logo (web address starting https://)": "O seu logótipo (endereço web a começar por https://)",
-  "Your own message (optional, shown under the greeting)": "A sua própria mensagem (opcional, mostrada a seguir à saudação)"
+  "Your own message (optional, shown under the greeting)": "A sua própria mensagem (opcional, mostrada a seguir à saudação)",
+  "Your logo (top of every e-mail)": "O seu logótipo (no topo de cada e-mail)",
+  "PNG or JPEG, up to 2 MB. A logo that reads well on a dark background looks best. Save to use it.": "PNG ou JPEG, até 2 MB. Um logótipo que se leia bem sobre fundo escuro fica melhor. Guarde para o usar.",
+  "Photo for the guest's \"chauffeur assigned\" e-mail (PNG or JPEG, up to 2 MB):": "Fotografia para o e-mail \"motorista atribuído\" do cliente (PNG ou JPEG, até 2 MB):",
+  "Please choose a PNG or JPEG picture.": "Escolha uma imagem PNG ou JPEG.",
+  "That picture is larger than 2 MB. Please choose a smaller one.": "Essa imagem tem mais de 2 MB. Escolha uma mais pequena.",
+  "Uploading…": "A carregar…"
 }

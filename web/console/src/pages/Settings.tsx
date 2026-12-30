@@ -3,6 +3,7 @@ import { api, askChangeReason, getTenantId } from "../api";
 import type { Tenant } from "../types";
 import { fmtDateTime, setBusinessZone } from "../time";
 import ExportCSV from "../components/ExportCSV";
+import ImageUpload from "../components/ImageUpload";
 
 // Tenant settings (Phase 24): every config object that was API-only now has
 // an editor. Each card PUTs ONLY its own object — the API applies patches
@@ -200,6 +201,7 @@ type NoticeSettings = {
 function GuestEmailSettings() {
   const [s, setS] = useState<NoticeSettings | null>(null);
   useEffect(() => { void api.get<NoticeSettings>("/v1/notice-settings").then(setS).catch(() => setS({ enabled: false })); }, []);
+  const [upErr, setUpErr] = useState("");
   if (!s) return null;
   const set = (patch: Partial<NoticeSettings>) => setS({ ...s, ...patch });
   const text = (field: "terms" | "ground_rules", lang: string, v: string) => set({ [field]: { ...(s[field] ?? {}), [lang]: v } });
@@ -226,12 +228,15 @@ function GuestEmailSettings() {
         <label>Copy every e-mail to<input type="email" placeholder="info@yourcompany.com" value={s.copy_to ?? ""} onChange={(e) => set({ copy_to: e.target.value.trim() })} /></label>
         <label>Guests reply to<input type="email" placeholder="info@yourcompany.com" value={s.reply_to ?? ""} onChange={(e) => set({ reply_to: e.target.value.trim() })} /></label>
         <label>Phone for urgent matters<input placeholder="+351 9…" value={s.contact_phone ?? ""} onChange={(e) => set({ contact_phone: e.target.value })} /></label>
-        <label>Your logo (web address starting https://)<input type="url" placeholder="https://…/logo.png" value={s.logo_url ?? ""} onChange={(e) => set({ logo_url: e.target.value.trim() })} /></label>
         <label>Language when the guest's is unknown
           <select value={s.default_lang || "en"} onChange={(e) => set({ default_lang: e.target.value })}>
             <option value="en">English</option><option value="pt">Português</option>
           </select></label>
       </div>
+      <h3>Your logo (top of every e-mail)</h3>
+      <p className="muted">PNG or JPEG, up to 2 MB. A logo that reads well on a dark background looks best. Save to use it.</p>
+      <ImageUpload label="Logo" url={s.logo_url} onChange={(u) => { setUpErr(""); set({ logo_url: u }); }} onError={setUpErr} />
+      {upErr && <p className="error" role="alert">{upErr}</p>}
       <h3>Terms &amp; conditions (confirmation and cancellation e-mails)</h3>
       <p className="muted">Leave a blank line between paragraphs.</p>
       <div className="row" style={{ alignItems: "stretch" }}>

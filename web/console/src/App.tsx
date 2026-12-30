@@ -36,7 +36,7 @@ import Fleet from "./pages/Fleet";
 import Flights from "./pages/Flights";
 import Incentives from "./pages/Incentives";
 
-type NavItem = { to: string; label: string; adminOnly?: boolean };
+type NavItem = { to: string; label: string; adminOnly?: boolean; ownerOnly?: boolean };
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Bookings", items: [
     { to: "/capture", label: "New booking" },
@@ -47,8 +47,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/kyc", label: "KYC checks" },
   ] },
   { group: "Money & service", items: [
-    { to: "/profit", label: "Profit" },
-    { to: "/incentives", label: "Partner incentives" },
+    { to: "/profit", label: "Profit", ownerOnly: true },
+    { to: "/incentives", label: "Partner incentives", ownerOnly: true },
     { to: "/receipts", label: "Receipts & SLA" },
     { to: "/aging", label: "Aging" },
     { to: "/geo", label: "Geo" },
@@ -158,6 +158,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
             <div className="side-group-label">{g.group}</div>
             {g.items
               .filter((i) => !i.adminOnly || !session || session.isPlatformAdmin)
+              .filter((i) => !i.ownerOnly || !session || session.isPlatformAdmin || session.role === "tenant-owner") // core-api ownerOnly()
               .map((i) => (
                 <NavLink key={i.to} to={i.to} onClick={onNavigate} className={({ isActive }) => (isActive ? "active" : "")}>
                   {i.label}

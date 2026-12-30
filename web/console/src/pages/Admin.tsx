@@ -39,7 +39,7 @@ export default function Admin() {
       <h1>Tenant admin</h1>
       {(!getSession() || getSession()!.isPlatformAdmin) && <div className="card">
         <label>Tenant ID</label>
-        <input value={tenantId} onChange={(e) => setTenantIdState(e.target.value)}
+        <input aria-label="Tenant ID" value={tenantId} onChange={(e) => setTenantIdState(e.target.value)}
           placeholder="paste tenant UUID" />
         <p />
         <button onClick={saveTenantId}>Use this tenant</button>
@@ -64,13 +64,13 @@ export default function Admin() {
             <div className="row">
               <div>
                 <label>Dial</label>
-                <select value={dial} onChange={(e) => setDial(Number(e.target.value))}>
+                <select aria-label="Dial" value={dial} onChange={(e) => setDial(Number(e.target.value))}>
                   {[0, 1, 2, 3].map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
               </div>
               <div>
                 <label>Evidence reference (eval report)</label>
-                <input value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+                <input aria-label="Evidence reference (eval report)" value={evidence} onChange={(e) => setEvidence(e.target.value)} />
               </div>
             </div>
             <p />

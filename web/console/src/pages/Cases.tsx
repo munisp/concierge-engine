@@ -244,7 +244,7 @@ export default function Cases() {
       <section>
         <h2>Board</h2>
         <div className="form-row">
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <select aria-label="Show cases" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">all states</option>
             {Object.keys(NEXT_STATES).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>

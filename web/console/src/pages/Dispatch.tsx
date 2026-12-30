@@ -646,8 +646,8 @@ export default function Dispatch() {
       <div className="card">
         <h2>Fleet availability</h2>
         <div className="row">
-          <input type="datetime-local" value={availFrom} onChange={(e) => setAvailFrom(e.target.value)} />
-          <input type="datetime-local" value={availTo} onChange={(e) => setAvailTo(e.target.value)} />
+          <input aria-label="Available from" type="datetime-local" value={availFrom} onChange={(e) => setAvailFrom(e.target.value)} />
+          <input aria-label="Available until" type="datetime-local" value={availTo} onChange={(e) => setAvailTo(e.target.value)} />
           <button onClick={checkAvailability} disabled={!availFrom || !availTo}>Check</button>
         </div>
         {avail && (
@@ -682,7 +682,7 @@ export default function Dispatch() {
               </p>
             ))}
             <div className="row">
-              <select value={fKind} onChange={(e) => setFKind(e.target.value)}>
+              <select aria-label="Vehicle type" value={fKind} onChange={(e) => setFKind(e.target.value)}>
                 <option value="sedan">sedan</option>
                 <option value="suv">suv</option>
                 <option value="van">van</option>

@@ -6,7 +6,7 @@
 :root {
   --ink: #0e1116;
   --ink-2: #4a4f59;
-  --ink-3: #737885;
+  --ink-3: #5f6470; /* 4.5:1+ on cream and white (WCAG AA); was #737885 */
   --paper: #f6f4ef;
   --panel: #ffffff;
   --sunk: #faf8f4;

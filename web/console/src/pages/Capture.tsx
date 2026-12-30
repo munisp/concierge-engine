@@ -203,6 +203,21 @@ export default function Capture() {
     setIntentPsp(intent.psp);
   }
 
+  // A real provider (the Integration Hub's checkout, Stripe, Paystack) takes the money on its own page and tells
+  // core-api by webhook, so this page asks every 3 s until the payment is in, then says so (as the test button does).
+  useEffect(() => {
+    if (!intentId || !paymentUrl || paidBooking) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const it = await api.get<{ state?: string; booking_id?: string }>(`/v1/payments/intents/${intentId}`);
+        if (!stop && it.state === "CAPTURED") setPaidBooking(it.booking_id || "confirmed");
+      } catch { /* try again on the next tick */ }
+    };
+    const t = window.setInterval(tick, 3000);
+    return () => { stop = true; window.clearInterval(t); };
+  }, [intentId, paymentUrl, paidBooking]);
+
   async function payTest() {
     setError("");
     try {
@@ -237,7 +252,7 @@ export default function Capture() {
           <div><label>Passengers</label><input type="number" min={1} max={16} value={passengers} onChange={(e) => setPassengers(Number(e.target.value))} /></div>
           <div>
             <label>Vehicle class</label>
-            <select value={vehicleClass} onChange={(e) => setVehicleClass(e.target.value)}>
+            <select aria-label="Vehicle class" value={vehicleClass} onChange={(e) => setVehicleClass(e.target.value)}>
               <option value="business">Business</option>
               <option value="first">First</option>
               <option value="suv">SUV</option>
@@ -248,7 +263,7 @@ export default function Capture() {
           <div className="row">
             <div style={{ flex: 1 }}>
               <label>Service</label>
-              <select value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={{ width: "100%" }}>
+              <select aria-label="Service" value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={{ width: "100%" }}>
                 <option value="">Point-to-point transfer (default)</option>
                 {services.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -336,7 +351,7 @@ export default function Capture() {
                 )}
                 {paidBooking && (
                   <p className="ok">
-                    Paid. Booking {paidBooking.slice(0, 8)} is confirmed and waiting on the{" "}
+                    Paid. Booking {paidBooking === "confirmed" || paidBooking === "pending" ? "" : paidBooking.slice(0, 8) + " "}is confirmed and waiting on the{" "}
                     <a href="/dispatch">dispatch board</a>.
                   </p>
                 )}

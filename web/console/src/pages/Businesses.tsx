@@ -11,9 +11,11 @@ import { emptyForm, readAnswer, toBody, type RegForm } from "../registerShared";
 type Reg = {
   id: string; business_name: string; country: string; currency: string; time_zone: string; owner_name: string; email: string;
   phone?: string; website?: string; fleet_size?: number; note?: string; status: string; source: string; tenant_id?: string;
-  login_status?: string; reason?: string; created_at: string; confirmed_at?: string; decided_at?: string;
+  login_status?: string; liveryos_status?: string; reason?: string; created_at: string; confirmed_at?: string; decided_at?: string;
 };
 type Tenant = { id: string; name: string; slug: string; time_zone?: string; pricing_rules?: { currency?: string } };
+type Link = { tenant_id: string; fleet_id: string; market: string; updated_at: string };
+const LIVERY_CURRENCIES = ["EUR", "NGN"];
 const STATUS: Record<string, string> = { email_pending: "E-mail not confirmed yet", awaiting_approval: "Waiting for approval",
   approved: "Approved", rejected: "Turned down" };
 
@@ -23,7 +25,18 @@ export default function Businesses() {
   const [regs, setRegs] = useState<Reg[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [msg, setMsg] = useState("");
+  const [links, setLinks] = useState<{ configured: boolean; links: Link[] }>({ configured: false, links: [] });
+  const [linking, setLinking] = useState("");
+  const [linkMsg, setLinkMsg] = useState("");
+  async function connect(t: Tenant) {
+    setLinking(t.id); setLinkMsg("");
+    const a = await readAnswer(await apiFetch(`/v1/platform/businesses/${t.id}/liveryos`, { method: "POST" }));
+    setLinking("");
+    setLinkMsg(a.ok ? `${t.name} is connected to LiveryOS (fleet ${a.data.fleet_id}).` : `${t.name}: ${a.message ?? "not connected"}`);
+    load();
+  }
   const load = () => {
+    void api.get<{ configured: boolean; links: Link[] }>("/v1/platform/liveryos-links").then(setLinks).catch(() => undefined);
     void api.get<Reg[]>("/v1/platform/registrations").then(setRegs).catch((e) => setMsg(String(e)));
     void api.get<Tenant[]>("/v1/platform/tenants").then(setTenants).catch(() => setTenants([]));
   };
@@ -38,12 +51,23 @@ export default function Businesses() {
         { id: "new", label: "New business", content: <NewBusiness done={load} /> },
         { id: "all", label: `All businesses (${tenants.length})`, content: (
           <div className="card">
+            <p className="muted">LiveryOS: each business gets its own fleet there, so the rides it hands out are booked in its own
+              name and currency. New businesses are connected when they are created; connect older ones here.</p>
+            {linkMsg && <p className="notice" role="status">{linkMsg}</p>}
             <PagedTable>
-              <thead><tr><th>Business</th><th>Web address</th><th>Currency</th><th>Time zone</th><th /></tr></thead>
-              <tbody>{tenants.map((t) => (
-                <tr key={t.id}><td>{t.name}</td><td>{t.slug}</td><td>{t.pricing_rules?.currency ?? "—"}</td><td>{t.time_zone ?? "—"}</td>
-                  <td><button className="secondary small" onClick={() => open(t.id)}>Open</button></td></tr>
-              ))}</tbody>
+              <thead><tr><th>Business</th><th>Web address</th><th>Currency</th><th>Time zone</th><th>LiveryOS</th><th /></tr></thead>
+              <tbody>{tenants.map((t) => {
+                const link = links.links.find((l) => l.tenant_id === t.id);
+                const cur = t.pricing_rules?.currency ?? "";
+                return (
+                <tr key={t.id}><td>{t.name}</td><td>{t.slug}</td><td>{cur || "—"}</td><td>{t.time_zone ?? "—"}</td>
+                  <td>{link ? <>Connected<div className="muted">Fleet {link.fleet_id} ({link.market})</div></>
+                    : !links.configured ? <span className="muted">Not set up on this server</span>
+                    : !LIVERY_CURRENCIES.includes(cur) ? <span className="muted">Euros and naira only</span>
+                    : <button className="secondary small" disabled={!!linking} onClick={() => void connect(t)}>
+                        {linking === t.id ? "Connecting…" : "Connect to LiveryOS"}</button>}</td>
+                  <td><button className="secondary small" onClick={() => open(t.id)}>Open</button></td></tr>);
+              })}</tbody>
             </PagedTable>
           </div>) },
       ]} />
@@ -109,7 +133,7 @@ function Requests({ regs, reload }: { regs: Reg[]; reload: () => void }) {
                 <td>{r.business_name}<div className="muted">{r.source === "platform" ? "Created by the platform team" : "Registered online"} · {fmtDateTime(r.created_at)}</div></td>
                 <td>{r.owner_name}<div className="muted">{r.email}</div></td>
                 <td>{STATUS[r.status] ?? r.status}{r.reason && <div className="muted">{r.reason}</div>}</td>
-                <td>{r.login_status ?? "—"}</td>
+                <td>{r.login_status ?? "—"}{r.liveryos_status && <div className="muted">LiveryOS: {r.liveryos_status}</div>}</td>
                 <td>{r.status === "approved" && r.tenant_id && <div className="row" style={{ gap: 6 }}>
                   <button className="secondary small" onClick={() => open(r.tenant_id!)}>Open</button>
                   <button className="secondary small" disabled={!!busy} onClick={() => void act(r.id, "resend-login")}>Resend login e-mail</button></div>}</td>
@@ -140,7 +164,7 @@ function NewBusiness({ done }: { done: () => void }) {
       <h2>New business</h2>
       <p className="muted">Creates the business with a starter list of services in its currency, and the owner's login. The owner gets an
         e-mail to choose their password, then a short setup guide.</p>
-      {made && <div className="notice" role="status"><strong>{made.business_name}</strong> is created. Owner login: {made.login_status}.{" "}
+      {made && <div className="notice" role="status"><strong>{made.business_name}</strong> is created. Owner login: {made.login_status}.{made.liveryos_status && <> LiveryOS: {made.liveryos_status}.</>}{" "}
         {made.tenant_id && <button type="button" className="link" onClick={() => open(made.tenant_id!)}>Open it</button>}</div>}
       <BusinessForm f={f} set={(p) => setF((x) => ({ ...x, ...p }))} field={err.field} full />
       {err.message && <p className="error" role="alert">{err.message}</p>}

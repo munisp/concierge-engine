@@ -71,6 +71,9 @@ type Config struct {
 	// empty URL = svc.FarmIn nil and the routes answer 503 honestly.
 	LiveryOSPartnerURL string // CE_LIVERYOS_PARTNER_URL (https only)
 	LiveryOSPartnerKey string // CE_LIVERYOS_PARTNER_KEY (scoped: quotes.request, bookings.create)
+	// 2026-12-30: shared secret for LiveryOS's POST /api/platform/fleets, which gives each approved business
+	// its own fleet + key. Empty = businesses are not connected automatically.
+	LiveryOSProvisionSecret string // CE_LIVERYOS_PROVISION_SECRET
 	LiveryOSMarket     string // CE_LIVERYOS_MARKET (PT|NG)
 	LiveryOSPartnerCA  string // CE_LIVERYOS_PARTNER_CA — PEM file for private-CA deployments
 	// Keycloak OIDC integration (CE_KEYCLOAK_ISSUER). Empty = inactive;
@@ -142,6 +145,7 @@ func Load() Config {
 		LiveryOSBusinessLinks:      parseBusinessLinks(getenv("CE_LIVERYOS_BUSINESS_LINKS", "")),
 		LiveryOSPartnerURL:         getenv("CE_LIVERYOS_PARTNER_URL", ""),
 		LiveryOSPartnerKey:         getenv("CE_LIVERYOS_PARTNER_KEY", ""),
+		LiveryOSProvisionSecret:    getenv("CE_LIVERYOS_PROVISION_SECRET", ""),
 		LiveryOSMarket:             getenv("CE_LIVERYOS_MARKET", "PT"),
 		LiveryOSPartnerCA:          getenv("CE_LIVERYOS_PARTNER_CA", ""),
 		PayoutCallbackSecret:       getenv("CE_PAYOUT_CALLBACK_SECRET", ""),

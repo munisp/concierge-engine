@@ -291,12 +291,26 @@ func (svc *RegistrationService) provision(ctx context.Context, r *model.Business
 	now := svc.s.Now()
 	r.Status, r.TenantID, r.DecidedAt = model.RegApproved, t.ID, &now
 	svc.ownerLogin(ctx, r)
+	r.LiveryOSStatus = svc.ConnectLiveryOS(ctx, t.ID)
 	if err := svc.s.Store.Registrations().Update(ctx, r); err != nil {
 		return nil, err
 	}
 	svc.s.Events.Emit(ctx, t.ID, "tenant", t.ID, "tenant.registered",
 		map[string]any{"source": r.Source, "registration_id": r.ID, "login": r.LoginStatus})
 	return r, nil
+}
+
+// ConnectLiveryOS gives the business its own LiveryOS fleet and says what happened in plain words.
+// A failure never undoes the business: the platform admin can connect it again from Businesses.
+func (svc *RegistrationService) ConnectLiveryOS(ctx context.Context, tenantID string) string {
+	if svc.s.LiveryOS == nil {
+		return "not connected: LiveryOS is not set up on this server"
+	}
+	link, err := svc.s.LiveryOS.Connect(ctx, tenantID)
+	if err != nil {
+		return "not connected: " + err.Error()
+	}
+	return "connected: fleet " + link.FleetID + " (" + link.Market + ")"
 }
 
 // ownerLogin creates the owner's login (or resends its e-mail) and writes what happened in LoginStatus.

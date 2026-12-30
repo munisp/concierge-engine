@@ -20,6 +20,7 @@ type FarmInPoller struct {
 	baseURL    string
 	partnerKey string
 	tenantKeys map[string]string // business id -> its own partner key
+	keyLookup  func(string) string
 	interval   time.Duration
 	clock      func() time.Time
 	disabled   bool
@@ -115,9 +116,20 @@ func (p *FarmInPoller) WithTenantKeys(keys map[string]string) *FarmInPoller {
 	return p
 }
 
+// WithKeyLookup adds keys that appear while running (businesses connected to LiveryOS after start-up).
+func (p *FarmInPoller) WithKeyLookup(f func(tenantID string) string) *FarmInPoller {
+	p.keyLookup = f
+	return p
+}
+
 func (p *FarmInPoller) keyFor(tenantID string) string {
 	if k, ok := p.tenantKeys[tenantID]; ok && k != "" {
 		return k
+	}
+	if p.keyLookup != nil {
+		if k := p.keyLookup(tenantID); k != "" {
+			return k
+		}
 	}
 	return p.partnerKey
 }

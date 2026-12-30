@@ -50,6 +50,7 @@ type memory struct {
 	noticeSettings map[string]*model.NoticeSettings
 	bookingNotices map[string]*model.BookingNotice
 	registrations  map[string]*model.BusinessRegistration
+	liveryLinks    map[string]*model.LiveryOSLink
 	amendments     []model.BookingAmendment
 	supplierTerms  map[string]model.SupplierTerms
 	experiences    map[string]model.Experience
@@ -134,6 +135,7 @@ func NewMemory() Store {
 		noticeSettings: map[string]*model.NoticeSettings{},
 		bookingNotices: map[string]*model.BookingNotice{},
 		registrations:  map[string]*model.BusinessRegistration{},
+		liveryLinks:    map[string]*model.LiveryOSLink{},
 		money:          map[string]*model.MoneyEntry{},
 		settings:       map[string][]byte{},
 		fleetRecords:   map[string]*model.FleetRecord{},

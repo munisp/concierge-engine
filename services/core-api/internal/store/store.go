@@ -426,6 +426,14 @@ type RegistrationStore interface {
 	ByEmail(ctx context.Context, email string) ([]model.BusinessRegistration, error)
 }
 
+// LiveryOSLinkStore (2026-12-30): each business's own LiveryOS fleet + sealed partner key. Platform-level.
+type LiveryOSLinkStore interface {
+	Put(ctx context.Context, l *model.LiveryOSLink) error
+	Get(ctx context.Context, tenantID string) (*model.LiveryOSLink, error)
+	ByFleet(ctx context.Context, fleetID string) (*model.LiveryOSLink, error)
+	List(ctx context.Context) ([]model.LiveryOSLink, error)
+}
+
 // AmendmentStore (DDPortugal BKG-03): changes to confirmed bookings, oldest first.
 type AmendmentStore interface {
 	Add(ctx context.Context, a *model.BookingAmendment) error
@@ -778,6 +786,7 @@ type Store interface {
 	Invoicing() InvoicingStore
 	Notices() NoticeStore
 	Registrations() RegistrationStore
+	LiveryOSLinks() LiveryOSLinkStore
 	Money() MoneyStore
 	Fleet() FleetStore
 	Incentives() IncentiveStore

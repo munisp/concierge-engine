@@ -20,6 +20,8 @@ type BusinessRegistration struct {
 	Source       string     `json:"source"` // self | platform
 	TenantID     string     `json:"tenant_id,omitempty"`
 	LoginStatus  string     `json:"login_status,omitempty"` // created | e-mail sent | why it failed
+	// LiveryOSStatus: the business's own LiveryOS fleet, or why it is not connected (2026-12-30).
+	LiveryOSStatus string `json:"liveryos_status,omitempty"`
 	Reason       string     `json:"reason,omitempty"`       // why it was turned down
 	CreatedAt    time.Time  `json:"created_at"`
 	ConfirmedAt  *time.Time `json:"confirmed_at,omitempty"`

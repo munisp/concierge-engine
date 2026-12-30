@@ -114,6 +114,8 @@ type Services struct {
 	Incentives    *IncentiveService
 	Notices       *NoticeService
 	Registrations *RegistrationService
+	// LiveryOS (2026-12-30) sets up each business's own LiveryOS fleet; nil = not set up on this server.
+	LiveryOS *LiveryOSLinker
 	Folios        *FolioService
 	// PayoutCallbackSecret authenticates adapter payout callbacks (Phase 48).
 	PayoutCallbackSecret string

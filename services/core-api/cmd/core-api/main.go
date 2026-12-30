@@ -435,6 +435,9 @@ func main() {
 			if id, ok := cfg.LiveryOSTenantMap[label]; ok {
 				return id, nil
 			}
+			if id, ok := svc.LiveryOS.BusinessForFleet(context.Background(), label); ok {
+				return id, nil
+			}
 			return "", fmt.Errorf("no CE business for liveryos tenant %q (booking %q) — set CE_LIVERYOS_TENANT_MAP", label, bookingID)
 		}
 		incidentHook := func(ctx context.Context, label string, pl partnerbridge.IncidentPayload, eventID string) error {
@@ -518,6 +521,32 @@ func main() {
 			log.Printf("liveryos farm-in: business %s uses its own link, market %s", biz, link.Market)
 		}
 		svc.FarmIn = farmIn
+		// 2026-12-30: every approved business gets its own LiveryOS fleet + key (see domain/liveryos_links.go).
+		var linker *domain.LiveryOSLinker
+		if cfg.LiveryOSProvisionSecret != "" {
+			prov, perr := partnerbridge.NewProvisioner(cfg.LiveryOSPartnerURL, cfg.LiveryOSProvisionSecret, farmHTTP)
+			if perr == nil {
+				linker, perr = domain.NewLiveryOSLinker(svc, prov, cfg.TripSecret, func(biz, key, market string) error {
+					c, err := partnerbridge.NewClient(cfg.LiveryOSPartnerURL, key, market, farmHTTP)
+					if err != nil {
+						return err
+					}
+					return farmIn.AddBusinessLink(biz, c, market)
+				})
+			}
+			if perr != nil {
+				log.Printf("liveryos fleets: not set up: %v", perr)
+			} else {
+				svc.LiveryOS = linker
+				n, errs := linker.LoadAll(context.Background())
+				for _, e := range errs {
+					log.Printf("liveryos fleets: %v", e)
+				}
+				log.Printf("liveryos fleets: approving a business sets up its own fleet; %d connected businesses loaded", n)
+			}
+		} else {
+			log.Println("liveryos fleets: CE_LIVERYOS_PROVISION_SECRET unset — businesses are not connected automatically")
+		}
 		log.Printf("liveryos farm-in: %s market %s (POST /v1/requests/{id}/farm-in live)",
 			cfg.LiveryOSPartnerURL, cfg.LiveryOSMarket)
 		// Gap 5: farm-in status poller.
@@ -526,7 +555,7 @@ func main() {
 			if err != nil {
 				log.Printf("liveryos farm-in poller: %v", err)
 			} else if !poller.IsDisabled() {
-				go poller.WithTenantKeys(tenantKeys).Run(dispatchCtx)
+				go poller.WithTenantKeys(tenantKeys).WithKeyLookup(linker.KeyFor).Run(dispatchCtx)
 				log.Println("liveryos farm-in poller: started")
 			} else {
 				log.Println("liveryos farm-in poller: disabled (endpoint unconfigured)")

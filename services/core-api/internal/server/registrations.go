@@ -9,6 +9,8 @@ package server
 //	POST /v1/platform/registrations/{id}/reject         {reason}, e-mailed to the business
 //	POST /v1/platform/registrations/{id}/resend-login   the owner's set-password e-mail again
 //	POST /v1/platform/businesses                        New business: create it and the owner login now
+//	GET  /v1/platform/liveryos-links                    which businesses have their own LiveryOS fleet (no keys)
+//	POST /v1/platform/businesses/{id}/liveryos          connect a business to LiveryOS (again)
 
 import (
 	"errors"
@@ -27,6 +29,8 @@ func (h *handlers) registerRegistrations(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/platform/registrations/{id}/reject", h.registrationReject)
 	mux.HandleFunc("POST /v1/platform/registrations/{id}/resend-login", h.registrationResend)
 	mux.HandleFunc("POST /v1/platform/businesses", h.businessCreate)
+	mux.HandleFunc("GET /v1/platform/liveryos-links", h.liveryLinks)
+	mux.HandleFunc("POST /v1/platform/businesses/{id}/liveryos", h.liveryConnect)
 }
 
 // writeRegErr: a form problem is a 422 that names the field; the rest as usual.
@@ -134,4 +138,31 @@ func (h *handlers) businessCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, reg)
+}
+
+func (h *handlers) liveryLinks(w http.ResponseWriter, r *http.Request) {
+	if h.svc.LiveryOS == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"configured": false, "links": []any{}})
+		return
+	}
+	links, err := h.svc.LiveryOS.Status(r.Context())
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"configured": true, "links": links})
+}
+
+func (h *handlers) liveryConnect(w http.ResponseWriter, r *http.Request) {
+	if h.svc.LiveryOS == nil {
+		writeRegErr(w, &domain.FieldError{Field: "liveryos", Message: "LiveryOS is not set up on this server."})
+		return
+	}
+	link, err := h.svc.LiveryOS.Connect(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeRegErr(w, err)
+		return
+	}
+	link.SealedKey = ""
+	httpx.WriteJSON(w, http.StatusOK, link)
 }

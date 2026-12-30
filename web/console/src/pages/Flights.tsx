@@ -6,6 +6,9 @@ import { fmtDateTime } from "../time";
 type OriginRule = { label: string; airports: string[]; extra_minutes: number };
 type Rules = { base_buffer_minutes: number; heavy_luggage_extra_minutes: number; assistance_extra_minutes: number; origin_rules: OriginRule[];
   max_buffer_minutes: number; min_shift_minutes: number; move_earlier: boolean; flag_delay_minutes: number; notify_guest: boolean; auto_follow: boolean };
+type Followed = { booking_id?: string; flight_number: string; status: string; delay_minutes: number; arrival?: string; pickup?: string;
+  source: string; updated_at: string; stale: boolean; note?: string };
+const SOURCE: Record<string, string> = { live: "Live flight data", manual: "Typed in by the team", scheduled: "Timetable only" };
 type Attention = { booking_id: string; flight_number: string; status: string; delay_minutes: number; pickup: string; reason: string };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -13,12 +16,14 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export default function Flights() {
   const [rules, setRules] = useState<Rules | null>(null);
   const [att, setAtt] = useState<Attention[]>([]);
+  const [followed, setFollowed] = useState<Followed[]>([]);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
   const [newRule, setNewRule] = useState({ label: "", airports: "", extra: 15 });
   useEffect(() => {
     api.get<Rules>("/v1/flight-rules").then(setRules).catch((e) => setErr(msg(e)));
     api.get<Attention[]>("/v1/flights/attention").then(setAtt).catch((e) => setErr(msg(e)));
+    api.get<Followed[]>("/v1/flights/followed").then((l) => setFollowed(l ?? [])).catch(() => setFollowed([]));
   }, []);
   if (!rules) return <div className="page"><h1>Flights</h1>{err && <p className="error">{err}</p>}</div>;
   const r = rules;
@@ -46,6 +51,24 @@ export default function Flights() {
               <tr key={a.booking_id + a.flight_number}>
                 <td>{a.flight_number}</td><td>{a.status.toLowerCase()}</td><td>{a.delay_minutes} min</td>
                 <td>{fmtDateTime(a.pickup)}</td><td><code>{a.booking_id.slice(0, 8)}</code></td><td>{a.reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="card">
+        <h2>Flights we follow</h2>
+        <p className="muted">Flights on jobs from yesterday to three days ahead, where the information comes from and when it last changed.</p>
+        <table>
+          <thead><tr><th>Flight</th><th>Status</th><th>Lands</th><th>Pick-up</th><th>Information from</th><th>Last updated</th><th /></tr></thead>
+          <tbody>
+            {followed.length === 0 && <tr><td colSpan={7} className="muted">No flights followed right now.</td></tr>}
+            {followed.map((f) => (
+              <tr key={(f.booking_id ?? "") + f.flight_number}>
+                <td>{f.flight_number}</td><td>{f.status.toLowerCase()}{f.delay_minutes > 0 && ` · ${f.delay_minutes} min late`}</td>
+                <td>{f.arrival ? fmtDateTime(f.arrival) : "—"}</td><td>{f.pickup ? fmtDateTime(f.pickup) : "—"}</td>
+                <td>{SOURCE[f.source] ?? (f.source || "—")}</td><td>{fmtDateTime(f.updated_at)}</td>
+                <td>{f.stale && <strong className="error" title={f.note}>Check by hand</strong>}</td>
               </tr>
             ))}
           </tbody>

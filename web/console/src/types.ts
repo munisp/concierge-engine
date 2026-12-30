@@ -44,7 +44,8 @@ export interface Tenant {
   time_zone?: string;
   kyc_config?: { disabled?: boolean; standard_above_minor?: number; enhanced_above_minor?: number; case_expiry_days?: number };
   acquisition_config?: { disabled?: boolean; fee_pct?: number; channels?: string[];
-    goal_clients?: number; goal_days?: number; cohort_started_at?: string };
+    goal_clients?: number; goal_days?: number; cohort_started_at?: string;
+    live_from?: string; introduced_partner_ids?: string[] };
 }
 
 export interface ServiceItem {

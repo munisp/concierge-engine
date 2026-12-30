@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"concierge-engine/services/core-api/internal/model"
 )
@@ -51,6 +52,30 @@ func (s pgAmendments) ForBooking(ctx context.Context, tenantID, bookingID string
 		}
 		_ = json.Unmarshal(ch, &a.Changes)
 		out = append(out, a)
+	}
+	return out, tx.Commit()
+}
+
+func (s pgAmendments) CountSince(ctx context.Context, tenantID string, from time.Time) (map[string]int, error) {
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT booking_id::text, count(*) FROM booking_amendments
+		WHERE tenant_id=$1 AND created_at >= $2 GROUP BY booking_id`, tenantID, from)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
 	}
 	return out, tx.Commit()
 }

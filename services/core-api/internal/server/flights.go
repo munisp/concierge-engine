@@ -18,6 +18,7 @@ func (h *handlers) registerFlights(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/flight-rules", h.flightRulesPut)
 	mux.HandleFunc("POST /v1/bookings/{id}/follow-flight", h.followFlight)
 	mux.HandleFunc("GET /v1/flights/attention", h.flightAttention)
+	mux.HandleFunc("GET /v1/flights/followed", h.flightsFollowed) // DDPortugal FLTAPI-04
 }
 
 func (h *handlers) flightRulesGet(w http.ResponseWriter, r *http.Request) {
@@ -59,4 +60,13 @@ func (h *handlers) followFlight(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) flightAttention(w http.ResponseWriter, r *http.Request) {
 	out, err := h.svc.Journeys.Attention(r.Context(), tenantOf(r))
 	reply(w, out, err)
+}
+
+func (h *handlers) flightsFollowed(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.Journeys.Followed(r.Context(), tenantOf(r))
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }

@@ -3,10 +3,11 @@ import { api, apiFetch } from "../api";
 import { fmtDateTime } from "../time";
 
 // DDPortugal guest e-mails for one booking: what was sent, a preview in English or Portuguese, and send again.
-type Notice = { key: string; kind: string; lang: string; recipients: string[]; status: string; subject: string; sent_at: string };
+type Notice = { key: string; kind: string; lang: string; recipients: string[]; status: string; subject: string; sent_at: string; delivery?: string; follow_up?: string };
 const KINDS: [string, string][] = [["confirmation", "Booking confirmation"], ["chauffeur", "Chauffeur details"],
   ["on_the_way", "Chauffeur on the way"], ["arrived", "Chauffeur arrived"], ["changed", "Booking updated"], ["cancellation", "Cancellation"]];
 const STATUS: Record<string, string> = { sent: "Sent", sandbox: "Test mode (not delivered)" };
+const DELIVERY: Record<string, string> = { delivered: "Delivered", read: "Opened", failed: "Not delivered", sent: "Sent" };
 
 export default function GuestEmails({ bookingID, onError }: { bookingID: string; onError: (m: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -31,13 +32,14 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
       </div>
       {rows.length === 0 ? <p className="muted">None sent yet.</p> : (
         <table>
-          <thead><tr><th>When</th><th>E-mail</th><th>To</th><th>Result</th></tr></thead>
+          <thead><tr><th>When</th><th>E-mail</th><th>To</th><th>Result</th><th>Delivery</th></tr></thead>
           <tbody>{rows.map((n) => (
             <tr key={n.key}>
               <td>{fmtDateTime(n.sent_at)}</td>
               <td>{n.subject}</td>
               <td>{n.recipients.join(", ") || "—"}</td>
               <td>{STATUS[n.status] ?? n.status}</td>
+              <td>{n.delivery ? (DELIVERY[n.delivery] ?? n.delivery) : "—"}{n.follow_up && <div className="error">Follow up: {n.follow_up}</div>}</td>
             </tr>
           ))}</tbody>
         </table>

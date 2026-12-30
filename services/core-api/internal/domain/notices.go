@@ -73,7 +73,66 @@ func (svc *NoticeService) PutSettings(ctx context.Context, n *model.NoticeSettin
 }
 
 func (svc *NoticeService) ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingNotice, error) {
-	return svc.s.Store.Notices().ForBooking(ctx, tenantID, bookingID)
+	list, err := svc.s.Store.Notices().ForBooking(ctx, tenantID, bookingID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		svc.withDelivery(ctx, tenantID, &list[i])
+	}
+	return list, nil
+}
+
+// withDelivery (DDPortugal TRK-06) adds the latest delivery report and whether the e-mail needs following up.
+func (svc *NoticeService) withDelivery(ctx context.Context, tenantID string, n *model.BookingNotice) {
+	if n.ExternalRef != "" && svc.s.Receipts != nil {
+		if rs, err := svc.s.Receipts.For(ctx, tenantID, n.ExternalRef); err == nil {
+			for _, r := range rs {
+				if n.Delivery == "" || r.Status == "failed" || (n.Delivery != "failed" && r.Status != "sent") {
+					n.Delivery = r.Status
+				}
+			}
+		}
+	}
+	switch {
+	case n.Delivery == "failed":
+		n.FollowUp = "the provider reported it was not delivered"
+	case strings.HasPrefix(n.Status, "failed"):
+		n.FollowUp = "it could not be sent"
+	case strings.HasPrefix(n.Status, "held"):
+		n.FollowUp = "it was held back"
+	case n.Status == "skipped:no-email":
+		n.FollowUp = "nobody on the booking has an e-mail address"
+	case n.Status == "skipped:no-adapter":
+		n.FollowUp = "e-mail sending is not set up"
+	}
+}
+
+// FollowUps (DDPortugal TRK-06): guest e-mails of the last days that did not reach anyone and were not later
+// sent successfully for the same booking and kind.
+func (svc *NoticeService) FollowUps(ctx context.Context, tenantID string, days int) ([]model.BookingNotice, error) {
+	if days <= 0 || days > 90 {
+		days = 14
+	}
+	list, err := svc.s.Store.Notices().Recent(ctx, tenantID, svc.s.Now().AddDate(0, 0, -days), 2000)
+	if err != nil {
+		return nil, err
+	}
+	okLater := map[string]bool{} // booking/kind sent fine afterwards (list is newest first)
+	out := []model.BookingNotice{}
+	for i := range list {
+		n := &list[i]
+		svc.withDelivery(ctx, tenantID, n)
+		k := n.BookingID + "/" + n.Kind
+		if n.FollowUp == "" {
+			okLater[k] = true
+			continue
+		}
+		if !okLater[k] {
+			out = append(out, *n)
+		}
+	}
+	return out, nil
 }
 
 func validNoticeKind(k string) bool {
@@ -143,8 +202,8 @@ func (svc *NoticeService) Send(ctx context.Context, tenantID, bookingID, kind, k
 	default:
 		payload, _ := json.Marshal(map[string]any{"tenant_id": tenantID, "to": v.To[0], "cc": append(v.To[1:], ccOf(st, v.To)...),
 			"subject": subject, "body": text, "html": htm, "reply_to": st.ReplyTo, "from_name": v.Business})
-		status, detail, _ := postToAdapter(ctx, svc.emailURL, payload)
-		n.Status = status
+		status, detail, ref := postToAdapter(ctx, svc.emailURL, payload)
+		n.Status, n.ExternalRef = status, ref
 		if status == "sent" && detail == "sandbox" {
 			n.Status = "sandbox"
 		} else if status != "sent" {

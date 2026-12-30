@@ -160,3 +160,22 @@ func (s *memClients) FindByReferralCode(_ context.Context, tenantID, code string
 	}
 	return nil, httpx.ErrNotFound
 }
+
+func (s *memAttribution) FirstChannels(_ context.Context, tenantID string, clientIDs []string) (map[string][2]string, error) {
+	s.m.mu.RLock()
+	defer s.m.mu.RUnlock()
+	want := map[string]bool{}
+	for _, id := range clientIDs {
+		want[id] = true
+	}
+	out := map[string][2]string{}
+	for _, e := range s.m.attribution { // oldest first
+		if e.TenantID != tenantID || !want[e.ClientID] || e.Channel == "" {
+			continue
+		}
+		if _, ok := out[e.ClientID]; !ok {
+			out[e.ClientID] = [2]string{e.Channel, e.Campaign}
+		}
+	}
+	return out, nil
+}

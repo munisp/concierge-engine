@@ -25,6 +25,9 @@ func (svc *FolioService) OpenDispute(ctx context.Context, tenantID, folioID, act
 		if f.OpenDispute() != nil {
 			return bad("this statement already has an open dispute")
 		}
+		if f.OutstandingMinor() == 0 {
+			return bad("nothing is owed on this statement")
+		}
 		if amountMinor > f.OutstandingMinor() {
 			return bad("the disputed amount is more than the balance")
 		}

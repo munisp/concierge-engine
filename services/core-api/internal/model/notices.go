@@ -46,4 +46,9 @@ type BookingNotice struct {
 	Status     string    `json:"status"` // sent | sandbox | held:<why> | skipped:<why>
 	Subject    string    `json:"subject"`
 	SentAt     time.Time `json:"sent_at"`
+	// DDPortugal TRK-06: the provider's message id, the latest delivery report for it (derived on read) and
+	// whether someone needs to follow it up (not sent, held, no address, or reported failed).
+	ExternalRef string `json:"external_ref,omitempty"`
+	Delivery    string `json:"delivery,omitempty"`
+	FollowUp    string `json:"follow_up,omitempty"`
 }

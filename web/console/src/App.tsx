@@ -34,6 +34,8 @@ import Kyc from "./pages/Kyc";
 import Profit from "./pages/Profit";
 import Fleet from "./pages/Fleet";
 import Flights from "./pages/Flights";
+import DispatchMap from "./pages/DispatchMap";
+import ChannelReport from "./pages/ChannelReport";
 import Incentives from "./pages/Incentives";
 
 type NavItem = { to: string; label: string; adminOnly?: boolean; ownerOnly?: boolean };
@@ -42,6 +44,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/capture", label: "New booking" },
     { to: "/console", label: "Concierge desk" },
     { to: "/dispatch", label: "Dispatch board" },
+    { to: "/dispatch-map", label: "Dispatch map" },
     { to: "/flights", label: "Flights" },
     { to: "/cases", label: "Cases" },
     { to: "/kyc", label: "KYC checks" },
@@ -61,6 +64,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/corporate", label: "Corporate" },
     { to: "/growth", label: "Growth" },
     { to: "/insights", label: "Insights" },
+    { to: "/channels", label: "Channel report" },
   ] },
   { group: "Supply", items: [
     { to: "/fleet", label: "Fleet" },
@@ -246,6 +250,8 @@ export default function App() {
             <Route path="/cases" element={<Cases />} />
             <Route path="/kyc" element={<Kyc />} />
             <Route path="/dispatch" element={<Dispatch />} />
+            <Route path="/dispatch-map" element={<DispatchMap />} />
+            <Route path="/channels" element={<ChannelReport />} />
             <Route path="/fleet" element={<Fleet />} />
             <Route path="/flights" element={<Flights />} />
             <Route path="/incentives" element={<Incentives />} />

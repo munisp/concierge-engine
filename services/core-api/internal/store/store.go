@@ -75,6 +75,8 @@ type RequestStore interface {
 	// ByIDs: these requests with their items, in one read; ids not found
 	// are left out. For whole-business figures that used a Get per booking.
 	ByIDs(ctx context.Context, tenantID string, ids []string) ([]model.ServiceRequest, error)
+	// Since (DDPortugal KPI-02): requests created at or after from, newest first, without their items.
+	Since(ctx context.Context, tenantID string, from time.Time, limit int) ([]model.ServiceRequest, error)
 }
 
 type QuoteStore interface {
@@ -264,6 +266,8 @@ type AttributionStore interface {
 	// Phase 14: acquisition analytics.
 	// List returns a client's attribution events, oldest first (first-touch).
 	List(ctx context.Context, tenantID, clientID string, limit int) ([]model.AttributionEvent, error)
+	// FirstChannels (DDPortugal KPI-02): each client's first recorded channel and campaign, in one read.
+	FirstChannels(ctx context.Context, tenantID string, clientIDs []string) (map[string][2]string, error)
 	// Funnel aggregates events by (kind, channel, campaign).
 	Funnel(ctx context.Context, tenantID string) ([]FunnelRow, error)
 	// CountSince (Phase 40) counts events of one kind — optionally narrowed
@@ -403,12 +407,16 @@ type NoticeStore interface {
 	Record(ctx context.Context, n *model.BookingNotice) error
 	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingNotice, error)
 	Has(ctx context.Context, tenantID, bookingID, key string) (bool, error)
+	// Recent (DDPortugal TRK-06): every guest e-mail since a time, newest first.
+	Recent(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.BookingNotice, error)
 }
 
 // AmendmentStore (DDPortugal BKG-03): changes to confirmed bookings, oldest first.
 type AmendmentStore interface {
 	Add(ctx context.Context, a *model.BookingAmendment) error
 	ForBooking(ctx context.Context, tenantID, bookingID string) ([]model.BookingAmendment, error)
+	// CountSince: changes per booking made at or after from (reports).
+	CountSince(ctx context.Context, tenantID string, from time.Time) (map[string]int, error)
 }
 
 // TripAckStore (DDPortugal DSP-07): one confirmation per assignment; Create refuses a second (ErrConflict).

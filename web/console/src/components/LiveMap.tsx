@@ -8,17 +8,17 @@ import { useEffect, useRef, useState } from "react";
 
 export type LatLng = { lat: number; lng: number };
 
-const TILE = 256;
-const TILE_URL = (z: number, x: number, y: number) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+export const TILE = 256;
+export const TILE_URL = (z: number, x: number, y: number) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 
 // Web-mercator world pixels at zoom z.
-function project(p: LatLng, z: number) {
+export function project(p: LatLng, z: number) {
   const s = TILE * 2 ** z;
   const sin = Math.sin((Math.max(-85, Math.min(85, p.lat)) * Math.PI) / 180);
   return { x: ((p.lng + 180) / 360) * s, y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * s };
 }
 
-function fitZoom(points: LatLng[], w: number, h: number) {
+export function fitZoom(points: LatLng[], w: number, h: number) {
   if (points.length < 2) return 15;
   for (let z = 17; z >= 3; z--) {
     const px = points.map((p) => project(p, z));

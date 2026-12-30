@@ -414,6 +414,9 @@ export default function Settings() {
   const [acqChannels, setAcqChannels] = useState("seo, referral, outreach, ads, partner");
   const [acqGoal, setAcqGoal] = useState(100);
   const [acqDays, setAcqDays] = useState(90);
+  const [acqLiveFrom, setAcqLiveFrom] = useState("");
+  const [acqIntroduced, setAcqIntroduced] = useState<string[]>([]);
+  const [acqPartners, setAcqPartners] = useState<{ id: string; name: string }[]>([]);
   // Phase 28: public site & SEO
   const [siteDomains, setSiteDomains] = useState("");
   const [siteVerify, setSiteVerify] = useState("");
@@ -460,6 +463,9 @@ export default function Settings() {
       ["seo", "referral", "outreach", "ads", "partner"]).join(", "));
     setAcqGoal(tenant.acquisition_config?.goal_clients ?? 100);
     setAcqDays(tenant.acquisition_config?.goal_days ?? 90);
+    setAcqLiveFrom((tenant.acquisition_config?.live_from ?? "").slice(0, 10));
+    setAcqIntroduced(tenant.acquisition_config?.introduced_partner_ids ?? []);
+    api.get<{ id: string; name: string }[]>("/v1/partners").then((l) => setAcqPartners(Array.isArray(l) ? l : [])).catch(() => setAcqPartners([]));
     setSiteDomains((tenant.site_config?.custom_domains ?? []).join("\n"));
     setSiteVerify(tenant.site_config?.google_verification ?? "");
     setSiteLocale(tenant.site_config?.locale ?? "");
@@ -618,12 +624,24 @@ export default function Settings() {
         <input aria-label="Cohort goal (new clients)" type="number" value={acqGoal} onChange={(e) => setAcqGoal(Number(e.target.value))} />
         <label>Cohort window (days)</label>
         <input aria-label="Cohort window (days)" type="number" value={acqDays} onChange={(e) => setAcqDays(Number(e.target.value))} />
+        <label>Charge only for clients who first came on or after</label>
+        <input aria-label="Charge only for clients who first came on or after" type="date" value={acqLiveFrom} onChange={(e) => setAcqLiveFrom(e.target.value)} />
+        <p className="muted">Clients you already had, and clients you imported, are never charged. Bookings from partners are charged only for partners the platform introduced:</p>
+        {acqPartners.length === 0 && <p className="muted">No partners yet.</p>}
+        {acqPartners.map((pt) => (
+          <label key={pt.id} className="desk-check">
+            <input type="checkbox" checked={acqIntroduced.includes(pt.id)}
+              onChange={(e) => setAcqIntroduced(e.target.checked ? [...acqIntroduced, pt.id] : acqIntroduced.filter((x) => x !== pt.id))} /> {pt.name}
+          </label>
+        ))}
         <p />
         <SaveButton onSave={() => save({
           acquisition_config: {
             disabled: acqDisabled, fee_pct: acqFeePct / 100,
             channels: acqChannels.split(",").map((c) => c.trim()).filter(Boolean),
             goal_clients: acqGoal, goal_days: acqDays,
+            cohort_started_at: tenant?.acquisition_config?.cohort_started_at,
+            live_from: acqLiveFrom || undefined, introduced_partner_ids: acqIntroduced,
           },
         })} />
       </div>

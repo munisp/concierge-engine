@@ -8,6 +8,7 @@ import BookingMoney from "../components/BookingMoney";
 import TripTimes from "../components/TripTimes";
 import FollowFlight from "../components/FollowFlight";
 import ExportCSV from "../components/ExportCSV";
+import EmailFollowUps from "../components/EmailFollowUps";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
 // (assignment / trip_status / geostamp events).
@@ -558,6 +559,7 @@ export default function Dispatch() {
     <div>
       <h1>Dispatch board</h1>
       <p><ExportCSV list="bookings" label="Export bookings (CSV)" /></p>
+      <EmailFollowUps />
       {error && <p className="error">{error}</p>}
       <OpenRequests onPaid={() => void refresh()} onError={setError} />
       <AwaitingChauffeur crewName={crewName} />

@@ -151,6 +151,7 @@ func tenantScoped(path string) bool {
 		!strings.HasPrefix(path, "/v1/consent/") &&
 		!strings.HasPrefix(path, "/v1/statement/") &&
 		!strings.HasPrefix(path, "/v1/pay/") &&
+		!strings.HasPrefix(path, "/v1/hooks/meta/") && // signed with the Meta app secret; tenant in the path
 		path != "/v1/payments/stripe/webhook" &&
 		path != "/v1/payments/paystack/webhook"
 }

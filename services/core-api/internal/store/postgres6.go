@@ -223,3 +223,33 @@ func (s pgClients) FindByReferralCode(ctx context.Context, tenantID, code string
 		   AND upper(replace(id::text,'-','')) LIKE $2 || '%'`, tenantID, prefix)
 	return s.scanClient(row)
 }
+
+// FirstChannels (DDPortugal KPI-02): each client's first event that names a channel.
+func (s pgAttribution) FirstChannels(ctx context.Context, tenantID string, clientIDs []string) (map[string][2]string, error) {
+	out := map[string][2]string{}
+	if len(clientIDs) == 0 {
+		return out, nil
+	}
+	tx, err := s.p.tenantTx(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx,
+		`SELECT DISTINCT ON (client_id) client_id::text, coalesce(channel,''), coalesce(campaign,'')
+		 FROM attribution_events
+		 WHERE tenant_id = $1 AND client_id = ANY($2::uuid[]) AND coalesce(channel,'') <> ''
+		 ORDER BY client_id, id ASC`, tenantID, clientIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, ch, camp string
+		if err := rows.Scan(&id, &ch, &camp); err != nil {
+			return nil, err
+		}
+		out[id] = [2]string{ch, camp}
+	}
+	return out, rows.Err()
+}

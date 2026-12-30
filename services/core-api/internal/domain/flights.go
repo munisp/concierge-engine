@@ -185,3 +185,46 @@ func (svc *JourneyService) Attention(ctx context.Context, tenantID string) ([]mo
 	}
 	return out, nil
 }
+
+// Followed (DDPortugal FLTAPI-04): every flight followed by a job from yesterday to three days ahead, with its
+// data source and last update. Data is stale when it is timetable-only, or when a flight landing within the
+// next 12 hours was last updated over an hour ago.
+func (svc *JourneyService) Followed(ctx context.Context, tenantID string) ([]model.FollowedFlight, error) {
+	now := svc.s.Now()
+	flights, err := svc.s.Store.Itineraries().FlightLegsBetween(ctx, tenantID, now.Add(-24*time.Hour), now.Add(72*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	out := []model.FollowedFlight{}
+	byClient := map[string][]model.ItineraryLeg{}
+	for _, f := range flights {
+		ff := model.FollowedFlight{FlightNumber: f.FlightNumber, Status: f.Status, DelayMinutes: f.DelayMinutes, Arrival: f.SchedStart,
+			Source: f.Source, UpdatedAt: f.UpdatedAt}
+		if !f.ActualStart.IsZero() { // the flight's live ETA once known
+			ff.Arrival = f.ActualStart
+		}
+		switch {
+		case f.Source == "scheduled" || f.Source == "":
+			ff.Stale, ff.Note = true, "timetable only: no live flight data is connected"
+		case f.Source == "manual":
+			ff.Note = "entered by staff"
+		case !ff.Arrival.IsZero() && ff.Arrival.Sub(now) < 12*time.Hour && ff.Arrival.After(now.Add(-time.Hour)) && now.Sub(f.UpdatedAt) > time.Hour:
+			ff.Stale, ff.Note = true, "not updated in the last hour"
+		}
+		legs, ok := byClient[f.ClientID]
+		if !ok {
+			legs, _ = svc.s.Store.Itineraries().ListForClient(ctx, tenantID, f.ClientID, 200)
+			byClient[f.ClientID] = legs
+		}
+		for _, g := range legs {
+			if g.Kind == model.LegGround && g.LinkedLegID == f.ID && g.BookingID != "" {
+				ff.BookingID, ff.Pickup = g.BookingID, g.SchedStart
+				if !g.ActualStart.IsZero() {
+					ff.Pickup = g.ActualStart
+				}
+			}
+		}
+		out = append(out, ff)
+	}
+	return out, nil
+}

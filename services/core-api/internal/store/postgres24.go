@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"concierge-engine/services/core-api/internal/httpx"
 	"concierge-engine/services/core-api/internal/model"
@@ -121,4 +122,9 @@ func (s pgBookings) SetSource(ctx context.Context, tenantID, id, kind, partnerID
 		return httpx.ErrNotFound
 	}
 	return tx.Commit()
+}
+
+// Since (DDPortugal KPI-02): requests created at or after from, newest first.
+func (s pgRequests) Since(ctx context.Context, tenantID string, from time.Time, limit int) ([]model.ServiceRequest, error) {
+	return s.listWhere(ctx, tenantID, `created_at >= $1`, from, limit)
 }

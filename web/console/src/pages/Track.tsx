@@ -174,9 +174,12 @@ export default function Track() {
             {!cancelled && (
               <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
                 {STEPS.map((s, i) => (
-                  <span key={s} className="badge" style={{
-                    opacity: i <= stepIdx ? 1 : 0.35,
-                    background: i === stepIdx ? "var(--accent, #4c8dff)" : undefined,
+                  <span key={s} className="badge" aria-current={i === stepIdx ? "step" : undefined} style={{
+                    // Readable at every step (WCAG AA): the current step is white on the accent colour, steps to
+                    // come are grey text on a clear background with a dashed edge instead of faded-out text.
+                    background: i === stepIdx ? "var(--accent, #4c8dff)" : i > stepIdx ? "transparent" : undefined,
+                    color: i === stepIdx ? "#fff" : i > stepIdx ? "var(--ink-2)" : undefined,
+                    borderStyle: i > stepIdx ? "dashed" : undefined,
                   }}>
                     {STEP_LABELS[s]}
                   </span>

@@ -1611,5 +1611,13 @@
   "Features, separated by commas (e.g. child seat, wifi, wheelchair access):": "Equipamento, separado por vírgulas (ex.: cadeira de criança, wifi, acesso para cadeira de rodas):",
   "Seats must be a whole number.": "Os lugares têm de ser um número inteiro.",
   "Guest reviews": "Avaliações dos clientes",
-  "Guest reviews come from the review form on the guest's tracking page after the trip.": "As avaliações vêm do formulário na página de acompanhamento do cliente, depois da viagem."
+  "Guest reviews come from the review form on the guest's tracking page after the trip.": "As avaliações vêm do formulário na página de acompanhamento do cliente, depois da viagem.",
+  "Assigned to you": "Atribuído a si",
+  "Confirmed by you": "Confirmado por si",
+  "On the way to the pick-up": "A caminho da recolha",
+  "At the pick-up": "No local de recolha",
+  "Driving to the drop-off": "A caminho do destino",
+  "Trip finished": "Viagem terminada",
+  "Trip cancelled": "Viagem cancelada",
+  "Guest did not show": "O cliente não apareceu"
 }

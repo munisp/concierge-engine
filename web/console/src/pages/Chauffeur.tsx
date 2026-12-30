@@ -68,6 +68,13 @@ async function tokenCall<T>(method: string, path: string, body?: unknown): Promi
   return (await resp.json()) as T;
 }
 
+// Plain words for the trip's status (the chauffeur never sees the system's codes).
+const TRIP_STATUS: Record<string, string> = {
+  ASSIGNED: "Assigned to you", ACKNOWLEDGED: "Confirmed by you", EN_ROUTE_TO_PICKUP: "On the way to the pick-up",
+  ARRIVED: "At the pick-up", PASSENGER_ON_BOARD: "Guest on board", IN_TRIP: "Driving to the drop-off",
+  COMPLETED_TRIP: "Trip finished", CANCELLED_TRIP: "Trip cancelled", NO_SHOW: "Guest did not show",
+};
+
 export default function Chauffeur() {
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";
@@ -258,7 +265,7 @@ export default function Chauffeur() {
         )}
         <dt>Status</dt>
         <dd>
-          <strong>{trip.status}</strong>
+          <strong>{TRIP_STATUS[trip.status] ?? trip.status.toLowerCase().replace(/_/g, " ")}</strong>
         </dd>
       </dl>
       {trip.acknowledged === false && (

@@ -190,7 +190,7 @@ export default function Clients() {
       {msg && <p className="ok">{msg}</p>}
 
       <div className="card">
-        <h2>{q.trim() ? `Clients matching “${q.trim()}”` : results.length >= 2000 ? "All clients (newest 2,000; search to find older ones)" : `All clients (${results.length})`}</h2>
+        <h2>{q.trim() ? <>Clients matching “{q.trim()}”</> : results.length >= 2000 ? "All clients (newest 2,000; search to find older ones)" : `All clients (${results.length})`}</h2>
         <div className="row">
           <input placeholder="name, email or phone" value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void search()} />

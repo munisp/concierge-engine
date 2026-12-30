@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
 import PagedTable from "../components/PagedTable";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 
 // Phase 12 receipts / SLA board: channel delivery health — per-status
 // counts, recent failed deliveries correlated to cases, a message-id
@@ -27,6 +29,8 @@ type CaseTimeline = {
 };
 
 const STATUSES = ["sent", "delivered", "read", "failed"];
+// Newest receipt time in a message's history, so the most recently active message shows first.
+const latest = (rs: Receipt[]) => Math.max(0, ...rs.map((r) => Date.parse(r.at) || 0));
 
 export default function Receipts() {
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -87,7 +91,7 @@ export default function Receipts() {
         <PagedTable>
           <thead><tr><th>Channel message</th><th>Case</th><th>At</th></tr></thead>
           <tbody>
-            {failures.map((f) => (
+            {newestFirst(failures.map((f) => ({ ...f, at: f.receipt.at })), "at").map((f) => (
               <tr key={f.receipt.id}>
                 <td><code>{f.receipt.external_ref}</code></td>
                 <td>{f.case_id
@@ -101,11 +105,15 @@ export default function Receipts() {
       )}
 
       <h2>Message lifecycle lookup</h2>
-      <div className="form-row">
-        <input value={ref} onChange={(e) => setRef(e.target.value)}
-          placeholder="channel message id (wamid…)" />
-        <button onClick={lookup} disabled={!ref}>Lookup</button>
-      </div>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (ref) void lookup(); }}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="rc-ref">Channel message id <span className="req">*</span></label>
+            <input id="rc-ref" required value={ref} onChange={(e) => setRef(e.target.value)} placeholder="wamid…" />
+          </div>
+        </div>
+        <div className="form-actions"><button type="submit" disabled={!ref}>Lookup</button></div>
+      </form>
       {lifecycle && (lifecycle.length === 0 ? <p>No receipts for that message id.</p> : (
         <ol>
           {lifecycle.map((r) => (
@@ -115,13 +123,18 @@ export default function Receipts() {
       ))}
 
       <h2>Case delivery evidence</h2>
-      <div className="form-row">
-        <input value={caseId} onChange={(e) => setCaseId(e.target.value)} placeholder="case id" />
-        <button onClick={loadCase} disabled={!caseId}>Load</button>
-      </div>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (caseId) void loadCase(); }}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="rc-case">Case id <span className="req">*</span></label>
+            <input id="rc-case" required value={caseId} onChange={(e) => setCaseId(e.target.value)} />
+          </div>
+        </div>
+        <div className="form-actions"><button type="submit" disabled={!caseId}>Load</button></div>
+      </form>
       {timeline && (Object.keys(timeline.messages).length === 0
         ? <p>No channel messages linked to this case yet.</p>
-        : Object.entries(timeline.messages).map(([mref, rcs]) => (
+        : <PagedList items={Object.entries(timeline.messages).sort(([, a], [, b]) => latest(b) - latest(a))} render={([mref, rcs]) => (
           <div key={mref}>
             <code>{mref}</code>
             <ol>
@@ -130,7 +143,7 @@ export default function Receipts() {
               ))}
             </ol>
           </div>
-        )))}
+        )} />)}
     </section>
   );
 }

@@ -9,6 +9,8 @@ import { api, getTenantId, openApiFile } from "../api";
 import MediaThumb from "../components/MediaThumb";
 import type { Media, Tenant } from "../types";
 import Tabs from "../components/Tabs";
+import PagedList from "../components/PagedList";
+import { newestFirst } from "../lists";
 
 type Preset = {
   name: string; description: string;
@@ -66,6 +68,7 @@ const STOCK_SLOTS = [
   "gallery-1", "gallery-2", "gallery-3", "gallery-4",
 ];
 const FLEET_MAX = 8;
+const chunk = <T,>(xs: T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 const TRUSTED_MAX = 12;
 const FAQ_MAX = 8;
 
@@ -328,8 +331,14 @@ export default function Studio() {
                 Custom tokens (exact brand colors, font, corners) via the API:
                 PUT /v1/studio/theme with preset "custom" + hex overrides.
               </p>
-              <label>Active selection (reference)</label>
-              <input aria-label="Active selection (reference)" value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="custom overrides via API" />
+              <div className="form">
+                <div className="form-grid">
+                  <div className="field span-2">
+                    <label htmlFor="st-theme">Active selection (reference)</label>
+                    <input id="st-theme" value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="custom overrides via API" />
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="card">
@@ -369,33 +378,38 @@ export default function Studio() {
                 })}
               </div>
               <h3 style={{ margin: "16px 0 4px" }}>Hero &amp; motion</h3>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 18, alignItems: "flex-end" }}>
-                <label style={{ minWidth: 260 }}>Hero layout
-                  <select value={site?.hero_variant || "fullbleed"}
-                    onChange={(e) => patchSite({ hero_variant: e.target.value })}
-                    style={{ display: "block", width: "100%" }}>
-                    {HERO_VARIANTS.map(([v, d]) => <option key={v} value={v}>{d}</option>)}
-                  </select>
-                </label>
-                <label style={{ minWidth: 220 }}>Motion
-                  <select value={site?.theme?.motion || "full"} onChange={(e) => setMotion(e.target.value)}
-                    style={{ display: "block", width: "100%" }}>
-                    {MOTION_LEVELS.map(([v, d]) => <option key={v} value={v}>{d}</option>)}
-                  </select>
-                </label>
-                <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <input type="checkbox" checked={site?.stock_opt_out ?? false}
-                    onChange={(e) => patchSite({ stock_opt_out: e.target.checked })} />
-                  Use only my own images (disable curated stock)
-                </label>
+              <div className="form">
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="st-hero">Hero layout</label>
+                    <select id="st-hero" value={site?.hero_variant || "fullbleed"} onChange={(e) => patchSite({ hero_variant: e.target.value })}>
+                      {HERO_VARIANTS.map(([v, d]) => <option key={v} value={v}>{d}</option>)}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="st-motion">Motion</label>
+                    <select id="st-motion" value={site?.theme?.motion || "full"} onChange={(e) => setMotion(e.target.value)}>
+                      {MOTION_LEVELS.map(([v, d]) => <option key={v} value={v}>{d}</option>)}
+                    </select>
+                  </div>
+                  {site?.hero_variant === "video" && (
+                    <div className="field span-2">
+                      <label htmlFor="st-video">Hero video URL</label>
+                      <input id="st-video" type="url" placeholder="https://cdn.example/hero.mp4"
+                        defaultValue={site?.hero_video_url ?? ""}
+                        onBlur={(e) => patchSite({ hero_video_url: e.target.value.trim() })} />
+                      <small className="hint">https link to an mp4 or webm file. Saves when you leave the field.</small>
+                    </div>
+                  )}
+                  <div className="field span-2">
+                    <label htmlFor="st-stock" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <input id="st-stock" type="checkbox" checked={site?.stock_opt_out ?? false}
+                        onChange={(e) => patchSite({ stock_opt_out: e.target.checked })} />
+                      Use only my own images (disable curated stock)
+                    </label>
+                  </div>
+                </div>
               </div>
-              {(site?.hero_variant === "video") && (
-                <label style={{ display: "block", marginTop: 10 }}>Hero video URL (https, mp4/webm)
-                  <input style={{ width: "100%" }} placeholder="https://cdn.example/hero.mp4"
-                    defaultValue={site?.hero_video_url ?? ""}
-                    onBlur={(e) => patchSite({ hero_video_url: e.target.value.trim() })} />
-                </label>
-              )}
             </div>
 
             {tenantSlug && (
@@ -440,13 +454,22 @@ export default function Studio() {
                 catalog (it never invents services or prices). The draft shows its
                 engine; nothing publishes until you apply it.
               </p>
-              <label>Business case</label>
-              <textarea aria-label="Business case" rows={4} style={{ width: "100%" }} value={biz}
-                onChange={(e) => setBiz(e.target.value)}
-                placeholder="Luxury airport transfers and private day tours in Lisbon for international hotel guests…" />
-              <label>Locale</label>
-              <input aria-label="Locale" value={locale} onChange={(e) => setLocale(e.target.value)} placeholder="en" />
-              <p /><button onClick={generate} disabled={!biz.trim()}>Generate draft</button>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); if (biz.trim()) void generate(); }}>
+                <div className="form-grid">
+                  <div className="field span-2">
+                    <label htmlFor="st-biz">Business case <span className="req">*</span></label>
+                    <textarea id="st-biz" required rows={4} value={biz} onChange={(e) => setBiz(e.target.value)}
+                      placeholder="Luxury airport transfers and private day tours in Lisbon for international hotel guests…" />
+                    <small className="hint">One paragraph about who you serve and what you offer.</small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="st-locale">Language</label>
+                    <input id="st-locale" value={locale} onChange={(e) => setLocale(e.target.value)} placeholder="en" />
+                    <small className="hint">Language code, e.g. en or pt.</small>
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!biz.trim()}>Generate draft</button></div>
+              </form>
               {draft && (
                 <div style={{ marginTop: 12 }}>
                   <p><strong>Engine:</strong> <code>{draft.engine}</code> (labeled provenance — template = deterministic fallback, agent = concierge-agent)</p>
@@ -492,6 +515,7 @@ export default function Studio() {
                       <span className="badge">{loc}</span>
                       {cap > 280 ? (
                         <textarea
+                          aria-label={`${slot.replace(/_/g, " ")} (${loc})`}
                           style={{ flex: 1, minHeight: 90 }}
                           maxLength={cap}
                           placeholder="engine copy"
@@ -500,6 +524,7 @@ export default function Studio() {
                         />
                       ) : (
                         <input
+                          aria-label={`${slot.replace(/_/g, " ")} (${loc})`}
                           style={{ flex: 1 }}
                           maxLength={cap}
                           placeholder="engine copy"
@@ -521,22 +546,37 @@ export default function Studio() {
                 Client or partner names scrolling under How-it-works — list only
                 relationships you may publicly claim. Comma-separated, up to {TRUSTED_MAX}.
               </p>
-              <input style={{ width: "100%" }} placeholder="Hotel Avenida, Altis Group, …"
-                defaultValue={(site?.trusted_by ?? []).join(", ")}
-                onBlur={(e) => setTrusted(e.target.value)} />
+              <div className="form">
+                <div className="field span-2">
+                  <label htmlFor="st-trusted">Names shown</label>
+                  <input id="st-trusted" placeholder="Hotel Avenida, Altis Group, …"
+                    defaultValue={(site?.trusted_by ?? []).join(", ")}
+                    onBlur={(e) => setTrusted(e.target.value)} />
+                  <small className="hint">Separate names with commas. Saves when you leave the field.</small>
+                </div>
+              </div>
               <h3 style={{ margin: "16px 0 4px" }}>Landing FAQ</h3>
               <p className="muted">
                 Rendered as a section AND as structured data (FAQ rich results).
                 Studio drafts can fill these — review before applying.
               </p>
               {(site?.faqs ?? []).map((f, i) => (
-                <div key={i} style={{ marginBottom: 8, borderBottom: "1px solid #eee", paddingBottom: 8 }}>
-                  <input style={{ width: "100%", marginBottom: 4 }} placeholder="Question (max 160 chars)"
-                    defaultValue={f.q} maxLength={160} onBlur={(e) => updateFaq(i, { q: e.target.value })} />
-                  <textarea rows={2} style={{ width: "100%" }} placeholder="Answer (max 600 chars)"
-                    defaultValue={f.a} maxLength={600} onBlur={(e) => updateFaq(i, { a: e.target.value })} />
-                  <button onClick={() => removeFaq(i)}>Remove</button>
-                </div>
+                <fieldset key={i} className="form-section">
+                  <legend>Question {i + 1}</legend>
+                  <div className="form-grid">
+                    <div className="field span-2">
+                      <label htmlFor={`st-faq-q-${i}`}>Question</label>
+                      <input id={`st-faq-q-${i}`} defaultValue={f.q} maxLength={160} onBlur={(e) => updateFaq(i, { q: e.target.value })} />
+                      <small className="hint">Up to 160 characters.</small>
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={`st-faq-a-${i}`}>Answer</label>
+                      <textarea id={`st-faq-a-${i}`} rows={2} defaultValue={f.a} maxLength={600} onBlur={(e) => updateFaq(i, { a: e.target.value })} />
+                      <small className="hint">Up to 600 characters.</small>
+                    </div>
+                  </div>
+                  <div className="form-actions"><button type="button" className="secondary" onClick={() => removeFaq(i)}>Remove</button></div>
+                </fieldset>
               ))}
               <button onClick={addFaq}>Add FAQ</button>
             </div>
@@ -549,25 +589,44 @@ export default function Studio() {
                 save when you leave each field.
               </p>
               {(site?.fleet ?? []).map((f, i) => (
-                <div key={i} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8, borderBottom: "1px solid #eee", paddingBottom: 8 }}>
-                  <input style={{ width: 200 }} placeholder="Vehicle name (e.g. Mercedes S-Class)"
-                    defaultValue={f.name} onBlur={(e) => updateFleet(i, { name: e.target.value })} />
-                  <select value={f.class || "sedan"} onChange={(e) => updateFleet(i, { class: e.target.value })}>
-                    {FLEET_CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                  <select value={f.stock_slot || ""} onChange={(e) => updateFleet(i, { stock_slot: e.target.value })}>
-                    <option value="">stock: auto from class</option>
-                    {STOCK_SLOTS.map((s) => <option key={s} value={s}>stock: {s}</option>)}
-                  </select>
-                  <select value={f.image_id || ""} onChange={(e) => updateFleet(i, { image_id: e.target.value })}>
-                    <option value="">my image: none</option>
-                    {media.map((m) => <option key={m.id} value={m.id}>my image: {m.id.slice(0, 8)}</option>)}
-                  </select>
-                  <input style={{ flex: 1, minWidth: 220 }} placeholder="Blurb (optional, max 200 chars)"
-                    defaultValue={f.blurb ?? ""} maxLength={200}
-                    onBlur={(e) => updateFleet(i, { blurb: e.target.value })} />
-                  <button onClick={() => removeFleet(i)}>Remove</button>
-                </div>
+                <fieldset key={i} className="form-section">
+                  <legend>{f.name || `Vehicle ${i + 1}`}</legend>
+                  <div className="form-grid">
+                    <div className="field">
+                      <label htmlFor={`st-fl-name-${i}`}>Vehicle name</label>
+                      <input id={`st-fl-name-${i}`} placeholder="e.g. Mercedes S-Class"
+                        defaultValue={f.name} onBlur={(e) => updateFleet(i, { name: e.target.value })} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`st-fl-class-${i}`}>Class</label>
+                      <select id={`st-fl-class-${i}`} value={f.class || "sedan"} onChange={(e) => updateFleet(i, { class: e.target.value })}>
+                        {FLEET_CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`st-fl-stock-${i}`}>Stock photo</label>
+                      <select id={`st-fl-stock-${i}`} value={f.stock_slot || ""} onChange={(e) => updateFleet(i, { stock_slot: e.target.value })}>
+                        <option value="">auto from class</option>
+                        {STOCK_SLOTS.map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`st-fl-img-${i}`}>My image</label>
+                      <select id={`st-fl-img-${i}`} value={f.image_id || ""} onChange={(e) => updateFleet(i, { image_id: e.target.value })}>
+                        <option value="">none</option>
+                        {newestFirst(media, "created_at").map((m) => <option key={m.id} value={m.id}>{m.id.slice(0, 8)}</option>)}
+                      </select>
+                      <small className="hint">Your own image wins over the stock photo.</small>
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={`st-fl-blurb-${i}`}>Blurb (optional)</label>
+                      <input id={`st-fl-blurb-${i}`} defaultValue={f.blurb ?? ""} maxLength={200}
+                        onBlur={(e) => updateFleet(i, { blurb: e.target.value })} />
+                      <small className="hint">Up to 200 characters.</small>
+                    </div>
+                  </div>
+                  <div className="form-actions"><button type="button" className="secondary" onClick={() => removeFleet(i)}>Remove</button></div>
+                </fieldset>
               ))}
               <button onClick={addFleet}>Add vehicle</button>
             </div>
@@ -608,17 +667,21 @@ export default function Studio() {
                 Site imagery — hero, service cards, gallery. JPEG/PNG/WebP up to
                 8 MB. Images are served publicly on your site URL.
               </p>
-              <div className="row">
-                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
+              <div className="field">
+                <label htmlFor="st-upload">Upload an image</label>
+                <input id="st-upload" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) void upload(f, "misc");
                     e.target.value = "";
                   }} />
+                <small className="hint">JPEG, PNG or WebP, up to 8 MB.</small>
               </div>
               {media.length === 0 && <p className="muted">No images uploaded yet.</p>}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(180px,1fr))", gap: 12, marginTop: 10 }}>
-                {media.map((m) => {
+              {/* Newest uploads first, four to a row, three rows a page. */}
+              <PagedList items={chunk(newestFirst(media, "created_at"), 4)} pageSize={3} render={(group, gi) => (
+              <div key={gi} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(180px,1fr))", gap: 12, marginTop: 10 }}>
+                {group.map((m) => {
                   const isHero = site?.hero_image_id === m.id;
                   const inGallery = (site?.gallery_ids ?? []).includes(m.id);
                   return (
@@ -642,6 +705,7 @@ export default function Studio() {
                   );
                 })}
               </div>
+              )} />
               <p className="muted" style={{ marginTop: 8 }}>
                 Gallery: {(site?.gallery_ids ?? []).length}/{GALLERY_MAX} images. Service
                 card images are attached on the Catalog page.

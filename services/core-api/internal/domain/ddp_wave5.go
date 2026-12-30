@@ -311,11 +311,14 @@ func (s *Services) IntegrationHealth(ctx context.Context, tenantID string) ([]Se
 		}},
 		{"whatsapp", "WhatsApp", httpCheck(d.WhatsAppURL, "/healthz")},
 		{"payments", "Card payments", func() (string, string) {
-			base := os.Getenv("PAIR_BASE_URL")
-			if base == "" {
-				return "not_connected", "not set up"
+			base := d.StripeBase
+			if base == "" && d.StripeKey != "" {
+				base = "https://api.stripe.com"
 			}
-			code, _, err := probe(ctx, base, "/healthz")
+			if base == "" {
+				return "not_connected", "test payment links only"
+			}
+			code, _, err := probe(ctx, base, "")
 			if err != nil || code >= 500 {
 				return "down", "the payment service cannot be reached"
 			}

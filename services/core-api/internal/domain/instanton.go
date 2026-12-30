@@ -28,19 +28,27 @@ func (svc *InstantOnService) Provision(ctx context.Context, name, slug, region, 
 	if name == "" || slug == "" {
 		return nil, 0, httpx.ErrValidation
 	}
-	t, err := svc.s.Tenants.Create(ctx, &model.Tenant{
-		Name:      name,
-		Slug:      slug,
-		Archetype: "new_entrant",
-		Region:    region, // tenants.Create validates + defaults EU
-		Brand: map[string]any{
-			"instant_on":       true,
-			"sandbox_whatsapp": true, // sandbox BSP until production number approved
-		},
-		PricingRules: model.PricingRules{Currency: currency},
-	})
+	t, err := svc.ProvisionTenant(ctx, &model.Tenant{Name: name, Slug: slug, Region: region,
+		PricingRules: model.PricingRules{Currency: currency}})
 	if err != nil {
-		return nil, 0, err
+		return t, 0, err
+	}
+	return t, len(instantOnCatalog), nil
+}
+
+// ProvisionTenant creates the tenant as given (name, slug, region, time zone, currency) with the starter catalog.
+func (svc *InstantOnService) ProvisionTenant(ctx context.Context, in *model.Tenant) (*model.Tenant, error) {
+	if in.Name == "" || in.Slug == "" {
+		return nil, httpx.ErrValidation
+	}
+	in.Archetype = "new_entrant"
+	in.Brand = map[string]any{
+		"instant_on":       true,
+		"sandbox_whatsapp": true, // sandbox BSP until production number approved
+	}
+	t, err := svc.s.Tenants.Create(ctx, in)
+	if err != nil {
+		return nil, err
 	}
 	seeded := 0
 	for i := range instantOnCatalog {
@@ -48,11 +56,11 @@ func (svc *InstantOnService) Provision(ctx context.Context, name, slug, region, 
 		c.TenantID = t.ID
 		c.Currency = t.PricingRules.Currency
 		if _, err := svc.s.Catalog.Add(ctx, &c); err != nil {
-			return t, seeded, err
+			return t, err
 		}
 		seeded++
 	}
 	svc.s.Events.Emit(ctx, t.ID, "tenant", t.ID, "tenant.instant_on",
 		map[string]any{"slug": t.Slug, "catalog_seeded": seeded, "region": t.Region})
-	return t, seeded, nil
+	return t, nil
 }

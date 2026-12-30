@@ -5,6 +5,7 @@
 package main
 
 import (
+	"concierge-engine/services/core-api/internal/kcadmin"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -91,6 +93,7 @@ func main() {
 		GeocodeURL:           cfg.GeocodeURL,
 		GeocodeKey:           cfg.GeocodeKey,
 		ConsoleBase:          cfg.ConsoleBase,
+		Registrar:            registrar(cfg),
 		MusicProvider:        cfg.MusicProvider,
 		MusicURL:             cfg.MusicURL,
 		MusicKey:             cfg.MusicKey,
@@ -561,4 +564,15 @@ func farmRecordStores(st domain.FarmInRecordStore) []domain.FarmInRecordStore {
 		return nil
 	}
 	return []domain.FarmInRecordStore{st}
+}
+
+// registrar: the Keycloak service account that creates business-owner logins; nil when not set up.
+func registrar(cfg config.Config) *kcadmin.Client {
+	if cfg.KCAdminURL == "" || cfg.KCRegistrarSecret == "" || cfg.KeycloakIssuer == "" {
+		log.Println("business registration: CE_KC_ADMIN_URL / CE_KC_REGISTRAR_SECRET unset — owner logins cannot be created")
+		return nil
+	}
+	realm := cfg.KeycloakIssuer[strings.LastIndex(cfg.KeycloakIssuer, "/")+1:]
+	return &kcadmin.Client{BaseURL: cfg.KCAdminURL, Realm: realm, ClientID: cfg.KCRegistrarID, Secret: cfg.KCRegistrarSecret,
+		ConsoleClientID: "concierge-console", RedirectURI: strings.TrimSuffix(cfg.ConsoleBase, "/") + "/"}
 }

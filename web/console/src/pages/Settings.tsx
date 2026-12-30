@@ -199,6 +199,7 @@ type NoticeSettings = {
   chauffeur_hours_before?: number; copy_to?: string; reply_to?: string; contact_phone?: string; default_lang?: string;
   terms?: Record<string, string>; ground_rules?: Record<string, string>;
   logo_url?: string; messages?: Record<string, string>;
+  track_whatsapp?: boolean; track_sms?: boolean;
 };
 
 function GuestEmailSettings() {
@@ -224,6 +225,13 @@ function GuestEmailSettings() {
         <label><input type="checkbox" checked={!s.arrived_off} onChange={(e) => set({ arrived_off: !e.target.checked })} /> Chauffeur arrived</label>
         <label><input type="checkbox" checked={!s.changed_off} onChange={(e) => set({ changed_off: !e.target.checked })} /> Booking updated</label>
         <label><input type="checkbox" checked={!s.cancellation_off} onChange={(e) => set({ cancellation_off: !e.target.checked })} /> Cancellation</label>
+      </div>
+      <h3>Tracking link by text message</h3>
+      <p className="muted">With the confirmation, chauffeur details and chauffeur-on-the-way e-mails, also send the guest a short
+        message with the same tracking link, to the guest's phone number on the booking.</p>
+      <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
+        <label><input type="checkbox" checked={!!s.track_whatsapp} onChange={(e) => set({ track_whatsapp: e.target.checked })} /> By WhatsApp</label>
+        <label><input type="checkbox" checked={!!s.track_sms} onChange={(e) => set({ track_sms: e.target.checked })} /> By SMS</label>
       </div>
       <div className="row" style={{ flexWrap: "wrap" }}>
         <label>Chauffeur details sent (hours before pickup)<input type="number" min={1} max={168} aria-label="Chauffeur e-mail hours"

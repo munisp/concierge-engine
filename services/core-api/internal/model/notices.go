@@ -36,6 +36,10 @@ type NoticeSettings struct {
 	// DDPortugal 2026-12-30: the business's logo (https) at the top of every e-mail, and an optional message
 	// of its own per e-mail, keyed "<kind>.<lang>" (e.g. "confirmation.en").
 	LogoURL   string            `json:"logo_url,omitempty"`
+	// 2026-12-30: also send the guest the tracking link by WhatsApp and/or SMS with the confirmation,
+	// chauffeur-details and on-the-way e-mails.
+	TrackWhatsApp bool `json:"track_whatsapp,omitempty"`
+	TrackSMS      bool `json:"track_sms,omitempty"`
 	Messages  map[string]string `json:"messages,omitempty"`
 	UpdatedAt time.Time         `json:"updated_at"`
 }
@@ -57,4 +61,6 @@ type BookingNotice struct {
 	ExternalRef string `json:"external_ref,omitempty"`
 	Delivery    string `json:"delivery,omitempty"`
 	FollowUp    string `json:"follow_up,omitempty"`
+	// Channel is derived from the key on read: "email", or "whatsapp" / "sms" for the tracking-link messages.
+	Channel string `json:"channel,omitempty"`
 }

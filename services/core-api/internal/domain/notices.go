@@ -30,6 +30,8 @@ const DefaultChauffeurHoursBefore = 24
 type NoticeService struct {
 	s        *Services
 	emailURL string
+	waURL    string // tracking-link messages by WhatsApp; empty = not set up
+	smsURL   string // and by SMS
 	sync     bool // tests: send in the caller's goroutine
 }
 
@@ -95,6 +97,7 @@ func (svc *NoticeService) ForBooking(ctx context.Context, tenantID, bookingID st
 
 // withDelivery (DDPortugal TRK-06) adds the latest delivery report and whether the e-mail needs following up.
 func (svc *NoticeService) withDelivery(ctx context.Context, tenantID string, n *model.BookingNotice) {
+	n.Channel = channelOfKey(n.Key)
 	if n.ExternalRef != "" && svc.s.Receipts != nil {
 		if rs, err := svc.s.Receipts.For(ctx, tenantID, n.ExternalRef); err == nil {
 			for _, r := range rs {
@@ -132,8 +135,8 @@ func (svc *NoticeService) FollowUps(ctx context.Context, tenantID string, days i
 	out := []model.BookingNotice{}
 	for i := range list {
 		n := &list[i]
-		if n.Kind == model.NoticeJob {
-			continue // the chauffeur's job e-mail is not a guest to follow up
+		if n.Kind == model.NoticeJob || channelOfKey(n.Key) != "email" {
+			continue // the chauffeur's job e-mail and the tracking-link texts are not e-mails to follow up
 		}
 		svc.withDelivery(ctx, tenantID, n)
 		k := n.BookingID + "/" + n.Kind
@@ -237,6 +240,9 @@ func (svc *NoticeService) Send(ctx context.Context, tenantID, bookingID, kind, k
 	}
 	svc.s.Events.Emit(ctx, tenantID, "booking", bookingID, "notice.sent",
 		map[string]any{"kind": kind, "key": key, "status": n.Status, "recipients": len(n.Recipients), "manual": manual})
+	if !manual {
+		svc.sendLinkMessages(ctx, st, v, key)
+	}
 	return n, nil
 }
 
@@ -326,6 +332,8 @@ type noticeView struct {
 	HoursBefore                                      int
 	Charge                                           *model.CancellationCharge
 	Terms                                            string
+	TenantID, BookingID, ClientID                    string // for the tracking-link messages
+	PartnerSourced                                   bool   // the partner-booking WhatsApp already carried the link
 }
 
 func pickLang(locale, def string) string {
@@ -356,7 +364,9 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 		return nil, err
 	}
 	v := &noticeView{Kind: kind, Business: t.Name, ContactPhone: st.ContactPhone, ContactEmail: st.ReplyTo,
-		Ref: strings.ToUpper(b.ID[:8]), CreatedOn: b.CreatedAt, HoursBefore: st.ChauffeurHoursBefore}
+		Ref: strings.ToUpper(b.ID[:8]), CreatedOn: b.CreatedAt, HoursBefore: st.ChauffeurHoursBefore,
+		TenantID: tenantID, BookingID: bookingID, ClientID: r.ClientID,
+		PartnerSourced: b.SourcePartnerID != "" && b.SourceKind != "" && b.SourceKind != model.SourceDirect}
 	if v.HoursBefore == 0 {
 		v.HoursBefore = DefaultChauffeurHoursBefore
 	}

@@ -49,6 +49,7 @@ type memory struct {
 	tripAcks       map[string]*model.TripAck
 	noticeSettings map[string]*model.NoticeSettings
 	bookingNotices map[string]*model.BookingNotice
+	registrations  map[string]*model.BusinessRegistration
 	amendments     []model.BookingAmendment
 	supplierTerms  map[string]model.SupplierTerms
 	experiences    map[string]model.Experience
@@ -132,6 +133,7 @@ func NewMemory() Store {
 		tripAcks:       map[string]*model.TripAck{},
 		noticeSettings: map[string]*model.NoticeSettings{},
 		bookingNotices: map[string]*model.BookingNotice{},
+		registrations:  map[string]*model.BusinessRegistration{},
 		money:          map[string]*model.MoneyEntry{},
 		settings:       map[string][]byte{},
 		fleetRecords:   map[string]*model.FleetRecord{},

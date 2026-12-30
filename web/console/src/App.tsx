@@ -5,6 +5,8 @@ import { canWrite, getSession, signOut } from "./auth";
 import { getLang, setLang, type Lang } from "./i18n";
 import ReadOnlyGuard from "./ReadOnlyGuard";
 import { setBusinessZone } from "./time";
+import Businesses from "./pages/Businesses";
+import Register from "./pages/Register";
 import Admin from "./pages/Admin";
 import Aging from "./pages/Aging";
 import Capture from "./pages/Capture";
@@ -81,6 +83,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/onboarding", label: "Setup" },
     { to: "/settings", label: "Settings" },
     { to: "/admin", label: "Admin" },
+    { to: "/businesses", label: "Businesses", adminOnly: true },
   ] },
 ];
 const LABELS: Record<string, string> = Object.fromEntries(NAV.flatMap((g) => g.items.map((i) => [i.to, i.label])));
@@ -205,20 +208,21 @@ export default function App() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]);
-  const isPublic = /^\/(track|chauffeur|partner)(\/|$)/.test(location.pathname);
+  const isPublic = /^\/(track|chauffeur|partner|register)(\/|$)/.test(location.pathname);
   const signedIn = getSession();
   const zoneReady = useBusinessZone(!isPublic && !!signedIn && !signedIn.isPartner && !!getTenantId());
 
   if (location.pathname === "/track" || location.pathname.startsWith("/track/")) return <PublicPage><Track /></PublicPage>;
   if (location.pathname === "/chauffeur" || location.pathname.startsWith("/chauffeur/")) return <PublicPage><Chauffeur /></PublicPage>;
   if (location.pathname === "/partner" || location.pathname.startsWith("/partner/")) return <PublicPage><PartnerPortal /></PublicPage>;
+  if (location.pathname === "/register" || location.pathname.startsWith("/register/")) return <PublicPage><Register /></PublicPage>;
 
   const session = getSession();
   // A hotel or referral partner's staff get their own desk, never the console.
   if (session?.isPartner) return <PartnerDesk />;
   // A platform admin has no business of their own: until they pick one, the
   // business pages would only show "forbidden" errors.
-  const needsBusiness = !!session?.isPlatformAdmin && !getTenantId();
+  const needsBusiness = !!session?.isPlatformAdmin && !getTenantId() && location.pathname !== "/businesses";
   const label = LABELS[location.pathname] ?? "";
   const group = GROUP_OF[location.pathname] ?? "";
   return (
@@ -244,6 +248,7 @@ export default function App() {
             <div className="card empty-state">
               <h1>Choose a business</h1>
               <p className="muted">You are signed in as a platform admin. Pick the business to work in from the menu at the top right; every page then shows that business.</p>
+              <p><a className="btn" href="/businesses">Businesses and new requests</a></p>
             </div>
           ) : (
           <Routes>
@@ -276,6 +281,7 @@ export default function App() {
             <Route path="/corporate" element={<Corporate />} />
             <Route path="/integrations" element={<Integrations />} />
             <Route path="/admin" element={<Admin />} />
+            <Route path="/businesses" element={<Businesses />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/onboarding" element={<Onboarding />} />
             <Route path="*" element={<Navigate to="/capture" replace />} />

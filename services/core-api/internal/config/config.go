@@ -80,6 +80,9 @@ type Config struct {
 	KeycloakAudience   string // e.g. core-api
 	KeycloakJWKSTTLMin int    // CE_KEYCLOAK_JWKS_TTL_MIN, default 15
 	KeycloakJWKSURL    string // CE_KEYCLOAK_JWKS_URL: fetch signing keys here (e.g. in-cluster) instead of issuer+/certs
+	// Business-owner logins for New business / Register your business (2026-12-30): the realm's registrar
+	// service account. CE_KC_ADMIN_URL is Keycloak's base (in-cluster), the realm comes from the issuer.
+	KCAdminURL, KCRegistrarID, KCRegistrarSecret string
 	// CE_GATEWAY_HEADER: a header the public gateway always sets on what it
 	// forwards. Requests carrying it must authenticate (Keycloak token or API
 	// key) and cannot choose a business with X-Tenant-ID; in-cluster callers
@@ -153,6 +156,9 @@ func Load() Config {
 		KeycloakAudience:           getenv("CE_KEYCLOAK_AUDIENCE", "core-api"),
 		KeycloakJWKSTTLMin:         getenvInt("CE_KEYCLOAK_JWKS_TTL_MIN", 15),
 		KeycloakJWKSURL:            getenv("CE_KEYCLOAK_JWKS_URL", ""),
+		KCAdminURL:                 getenv("CE_KC_ADMIN_URL", ""),
+		KCRegistrarID:              getenv("CE_KC_REGISTRAR_ID", "concierge-registrar"),
+		KCRegistrarSecret:          getenv("CE_KC_REGISTRAR_SECRET", ""),
 		GatewayHeader:              getenv("CE_GATEWAY_HEADER", ""),
 		OpenSearchURL:              getenv("CE_OPENSEARCH_URL", ""),
 		OpenSearchIndex:            getenv("CE_OPENSEARCH_INDEX", "concierge"),

@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react";
+import { api, apiFetch, setTenantId } from "../api";
+import BusinessForm from "../components/BusinessForm";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
+import { fmtDateTime } from "../time";
+import { emptyForm, readAnswer, toBody, type RegForm } from "../registerShared";
+
+// Platform admin: businesses on the platform, requests from "Register your business" to approve or turn down,
+// and New business (create a business and its owner's login straight away).
+type Reg = {
+  id: string; business_name: string; country: string; currency: string; time_zone: string; owner_name: string; email: string;
+  phone?: string; website?: string; fleet_size?: number; note?: string; status: string; source: string; tenant_id?: string;
+  login_status?: string; reason?: string; created_at: string; confirmed_at?: string; decided_at?: string;
+};
+type Tenant = { id: string; name: string; slug: string; time_zone?: string; pricing_rules?: { currency?: string } };
+const STATUS: Record<string, string> = { email_pending: "E-mail not confirmed yet", awaiting_approval: "Waiting for approval",
+  approved: "Approved", rejected: "Turned down" };
+
+function open(id: string) { setTenantId(id, true); window.location.assign("/onboarding"); }
+
+export default function Businesses() {
+  const [regs, setRegs] = useState<Reg[]>([]);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [msg, setMsg] = useState("");
+  const load = () => {
+    void api.get<Reg[]>("/v1/platform/registrations").then(setRegs).catch((e) => setMsg(String(e)));
+    void api.get<Tenant[]>("/v1/platform/tenants").then(setTenants).catch(() => setTenants([]));
+  };
+  useEffect(load, []);
+  const waiting = regs.filter((r) => r.status === "awaiting_approval");
+  return (
+    <div>
+      <h1>Businesses</h1>
+      {msg && <p className="error" role="alert">{msg}</p>}
+      <Tabs tabs={[
+        { id: "requests", label: `Requests to approve (${waiting.length})`, content: <Requests regs={regs} reload={load} /> },
+        { id: "new", label: "New business", content: <NewBusiness done={load} /> },
+        { id: "all", label: `All businesses (${tenants.length})`, content: (
+          <div className="card">
+            <PagedTable>
+              <thead><tr><th>Business</th><th>Web address</th><th>Currency</th><th>Time zone</th><th /></tr></thead>
+              <tbody>{tenants.map((t) => (
+                <tr key={t.id}><td>{t.name}</td><td>{t.slug}</td><td>{t.pricing_rules?.currency ?? "—"}</td><td>{t.time_zone ?? "—"}</td>
+                  <td><button className="secondary small" onClick={() => open(t.id)}>Open</button></td></tr>
+              ))}</tbody>
+            </PagedTable>
+          </div>) },
+      ]} />
+    </div>
+  );
+}
+
+function Requests({ regs, reload }: { regs: Reg[]; reload: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [rejecting, setRejecting] = useState<string>("");
+  const [reason, setReason] = useState("");
+  async function act(id: string, what: "approve" | "reject" | "resend-login", body?: unknown) {
+    setBusy(id + what); setErr("");
+    const a = await readAnswer(await apiFetch(`/v1/platform/registrations/${id}/${what}`, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }));
+    setBusy("");
+    if (!a.ok) { setErr(a.message ?? "failed"); return; }
+    setRejecting(""); setReason(""); reload();
+  }
+  const waiting = regs.filter((r) => r.status === "awaiting_approval");
+  const rest = regs.filter((r) => r.status !== "awaiting_approval");
+  return (
+    <>
+      {err && <p className="error" role="alert">{err}</p>}
+      {waiting.length === 0 && <div className="card"><p className="muted">No requests are waiting. New ones appear here once the business has confirmed its e-mail.</p></div>}
+      {waiting.map((r) => (
+        <div className="card reg-request" key={r.id}>
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <h2 style={{ margin: 0 }}>{r.business_name}</h2>
+            <span className="muted">Asked {fmtDateTime(r.created_at)}</span>
+          </div>
+          <dl className="reg-facts">
+            <dt>Owner</dt><dd>{r.owner_name} · {r.email}{r.phone ? ` · ${r.phone}` : ""}</dd>
+            <dt>Works in</dt><dd>{r.country} · {r.currency} · {r.time_zone}</dd>
+            {!!r.fleet_size && <><dt>Fleet</dt><dd>{r.fleet_size} cars</dd></>}
+            {r.website && <><dt>Website</dt><dd><a href={r.website} target="_blank" rel="noreferrer noopener">{r.website}</a></dd></>}
+            {r.note && <><dt>About them</dt><dd>{r.note}</dd></>}
+          </dl>
+          {rejecting === r.id ? (
+            <div>
+              <label>Why (this is e-mailed to them)<textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="danger" disabled={!!busy} onClick={() => void act(r.id, "reject", { reason })}>Turn down</button>
+                <button className="secondary" onClick={() => setRejecting("")}>Back</button>
+              </div>
+            </div>
+          ) : (
+            <div className="row" style={{ gap: 8 }}>
+              <button disabled={!!busy} onClick={() => void act(r.id, "approve")}>{busy === r.id + "approve" ? "Creating…" : "Approve and create"}</button>
+              <button className="secondary" onClick={() => setRejecting(r.id)}>Turn down…</button>
+            </div>
+          )}
+        </div>
+      ))}
+      {rest.length > 0 && (
+        <div className="card">
+          <h2>Earlier requests</h2>
+          <PagedTable>
+            <thead><tr><th>Business</th><th>Owner</th><th>Status</th><th>Owner login</th><th /></tr></thead>
+            <tbody>{rest.map((r) => (
+              <tr key={r.id}>
+                <td>{r.business_name}<div className="muted">{r.source === "platform" ? "Created by the platform team" : "Registered online"} · {fmtDateTime(r.created_at)}</div></td>
+                <td>{r.owner_name}<div className="muted">{r.email}</div></td>
+                <td>{STATUS[r.status] ?? r.status}{r.reason && <div className="muted">{r.reason}</div>}</td>
+                <td>{r.login_status ?? "—"}</td>
+                <td>{r.status === "approved" && r.tenant_id && <div className="row" style={{ gap: 6 }}>
+                  <button className="secondary small" onClick={() => open(r.tenant_id!)}>Open</button>
+                  <button className="secondary small" disabled={!!busy} onClick={() => void act(r.id, "resend-login")}>Resend login e-mail</button></div>}</td>
+              </tr>
+            ))}</tbody>
+          </PagedTable>
+        </div>
+      )}
+    </>
+  );
+}
+
+function NewBusiness({ done }: { done: () => void }) {
+  const [f, setF] = useState<RegForm>(emptyForm());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ message?: string; field?: string }>({});
+  const [made, setMade] = useState<Reg | null>(null);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setErr({});
+    const a = await readAnswer(await apiFetch("/v1/platform/businesses", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(toBody(f)) }));
+    setBusy(false);
+    if (!a.ok) { setErr(a); return; }
+    setMade(a.data); setF(emptyForm()); done();
+  }
+  return (
+    <form className="card" onSubmit={(e) => void submit(e)}>
+      <h2>New business</h2>
+      <p className="muted">Creates the business with a starter list of services in its currency, and the owner's login. The owner gets an
+        e-mail to choose their password, then a short setup guide.</p>
+      {made && <div className="notice" role="status"><strong>{made.business_name}</strong> is created. Owner login: {made.login_status}.{" "}
+        {made.tenant_id && <button type="button" className="link" onClick={() => open(made.tenant_id!)}>Open it</button>}</div>}
+      <BusinessForm f={f} set={(p) => setF((x) => ({ ...x, ...p }))} field={err.field} full />
+      {err.message && <p className="error" role="alert">{err.message}</p>}
+      <button type="submit" disabled={busy}>{busy ? "Creating…" : "Create business"}</button>
+    </form>
+  );
+}

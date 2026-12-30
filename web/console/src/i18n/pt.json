@@ -1683,5 +1683,14 @@
   "Guest e-mails from the last 7 days that did not reach anyone are listed here.": "Aqui aparecem os e-mails aos clientes dos últimos 7 dias que não chegaram a ninguém.",
   "Your booking is confirmed": "A sua reserva está confirmada",
   "Your booking was cancelled": "A sua reserva foi cancelada",
-  "Your chauffeur's name, car and a live map appear here once your chauffeur is assigned.": "O nome do seu motorista, a viatura e um mapa em direto aparecem aqui assim que o motorista for atribuído."
+  "Your chauffeur's name, car and a live map appear here once your chauffeur is assigned.": "O nome do seu motorista, a viatura e um mapa em direto aparecem aqui assim que o motorista for atribuído.",
+  "Tracking link by text message": "Link de acompanhamento por mensagem",
+  "With the confirmation, chauffeur details and chauffeur-on-the-way e-mails, also send the guest a short message with the same tracking link, to the guest's phone number on the booking.": "Com os e-mails de confirmação, dados do motorista e motorista a caminho, envie também ao cliente uma mensagem curta com o mesmo link de acompanhamento, para o telefone do cliente na reserva.",
+  "By WhatsApp": "Por WhatsApp",
+  "By SMS": "Por SMS",
+  "By": "Por",
+  "Message": "Mensagem",
+  "E-mail": "E-mail",
+  "Not sent: no phone number": "Não enviada: sem número de telefone",
+  "Not sent: this channel is not set up": "Não enviada: este canal não está configurado"
 }

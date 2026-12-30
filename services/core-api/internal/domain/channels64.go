@@ -58,6 +58,9 @@ func (svc *ChannelService) NotifySourcedConfirmed(ctx context.Context, tenantID 
 	// email otherwise; neither → the send records its own skip reason.
 	guestBody := fmt.Sprintf("Your booking with us is confirmed — arranged for you by %s. "+
 		"Your chauffeur details and live tracking will follow here before pickup.", p.Name)
+	if base := svc.s.ConsoleBase(); base != "" && svc.s.Trips != nil {
+		guestBody += " Follow your booking: " + base + "/track?token=" + svc.s.Trips.BookingTrackTokenFor(tenantID, b.ID)
+	}
 	in := SendOutreachInput{
 		ClientID: r.ClientID, Purpose: model.OutreachService, Body: guestBody,
 		IdempotencyKey: "src-confirm:" + b.ID,

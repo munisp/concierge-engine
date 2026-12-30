@@ -415,6 +415,17 @@ type NoticeStore interface {
 	Recent(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.BookingNotice, error)
 }
 
+// RegistrationStore (2026-12-30): businesses asking to join, and ones the platform admin created. Platform-level.
+type RegistrationStore interface {
+	Create(ctx context.Context, r *model.BusinessRegistration) error
+	Get(ctx context.Context, id string) (*model.BusinessRegistration, error)
+	Update(ctx context.Context, r *model.BusinessRegistration) error
+	// List: newest first; status "" = all.
+	List(ctx context.Context, status string, limit int) ([]model.BusinessRegistration, error)
+	// ByEmail: every registration for this e-mail (any case), newest first.
+	ByEmail(ctx context.Context, email string) ([]model.BusinessRegistration, error)
+}
+
 // AmendmentStore (DDPortugal BKG-03): changes to confirmed bookings, oldest first.
 type AmendmentStore interface {
 	Add(ctx context.Context, a *model.BookingAmendment) error
@@ -766,6 +777,7 @@ type Store interface {
 	Experiences() ExperienceStore
 	Invoicing() InvoicingStore
 	Notices() NoticeStore
+	Registrations() RegistrationStore
 	Money() MoneyStore
 	Fleet() FleetStore
 	Incentives() IncentiveStore

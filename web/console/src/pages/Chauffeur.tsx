@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fmtDateTime, fmtTime, setBusinessZone } from "../time";
 import { PHOTO_TONES, shrinkPhoto } from "../photoSong";
+import RouteLine, { mapsLink } from "../components/RouteLine";
 
 // Chauffeur app v1 (PWA): magic-link trip view. The token IS the credential
 // (HMAC-signed, carries tenant+assignment) — no login, no tenant header.
@@ -190,115 +191,107 @@ export default function Chauffeur() {
   if (error) return <p className="error">Trip unavailable: {error}</p>;
   if (!trip) return <p className="muted">Loading trip…</p>;
 
+  const forward = trip.allowed_next.filter((s) => s !== "CANCELLED_TRIP" && s !== "NO_SHOW");
+  const stop = trip.allowed_next.filter((s) => s === "CANCELLED_TRIP" || s === "NO_SHOW");
+  const done = ["COMPLETED_TRIP", "CANCELLED_TRIP", "NO_SHOW"].includes(trip.status);
+  const prefs = Object.entries(trip.preferences ?? {});
+  const headingTo = ["PASSENGER_ON_BOARD", "IN_TRIP"].includes(trip.status) && trip.dropoff_address ? trip.dropoff_address : trip.pickup_address;
   return (
-    <section className="card" style={{ maxWidth: 480 }}>
-      <h2>Trip</h2>
-      <dl>
-        <dt>Guest</dt>
-        <dd>{trip.client_name}</dd>
-        <dt>Pickup</dt>
-        <dd>
-          {trip.pickup_address}
-          {trip.pickup_at > 0 && (
-            <> · {fmtDateTime(trip.pickup_at)}</>
-          )}
-        </dd>
-        {trip.dropoff_address && (
-          <>
-            <dt>Dropoff</dt>
-            <dd>{trip.dropoff_address}</dd>
-          </>
-        )}
-        <dt>Passengers</dt>
-        <dd>
-          {trip.passengers}
-          {trip.vehicle_class ? ` · ${trip.vehicle_class}` : ""}
-        </dd>
-        {trip.notes && (
-          <>
-            <dt>Notes</dt>
-            <dd>{trip.notes}</dd>
-          </>
-        )}
-        {trip.preferences && Object.keys(trip.preferences).length > 0 && (
-          <>
-            <dt>Rider preferences</dt>
-            <dd>
-              {Object.entries(trip.preferences).map(([k, v]) => (
-                <span key={k} className="chip" style={{ marginRight: 6 }}>
-                  {(PREF_LABELS[k] ?? k) + ": " + prefText(k, v)}
-                </span>
-              ))}
-            </dd>
-          </>
-        )}
-        {trip.journey && (
-          <>
-            <dt>Journey</dt>
-            <dd>
-              <strong>{trip.journey.flight_number}</strong>{" "}
-              {trip.journey.flight_status}
-              {trip.journey.delay_minutes ? ` (+${trip.journey.delay_minutes} min)` : ""}
-              {trip.journey.eta && (
-                <div className="muted">Lands {fmtTime(trip.journey.eta)}</div>
-              )}
-              {trip.journey.adjusted_pickup && (
-                <div className="muted">
-                  Pickup adjusted to {fmtTime(trip.journey.adjusted_pickup)}
-                  {" "}— delay cascaded automatically
-                </div>
-              )}
-            </dd>
-          </>
-        )}
-        {trip.prep_tasks && trip.prep_tasks.length > 0 && (
-          <>
-            <dt>Prep before pickup</dt>
-            <dd>
-              <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
-                {trip.prep_tasks.map((task) => (
-                  <li key={task}>{task}</li>
-                ))}
-              </ul>
-            </dd>
-          </>
-        )}
-        <dt>Status</dt>
-        <dd>
-          <strong>{TRIP_STATUS[trip.status] ?? trip.status.toLowerCase().replace(/_/g, " ")}</strong>
-        </dd>
-      </dl>
+    <div className="link-page">
+      <section className="link-hero">
+        <p className="eyebrow">Your job</p>
+        <h1>{trip.pickup_at > 0 ? fmtTime(trip.pickup_at) : "Pick-up time to be set"}</h1>
+        {trip.pickup_at > 0 && <p className="link-sub">{fmtDateTime(trip.pickup_at)}</p>}
+        <p className={"status-pill" + (done ? " done" : "")}>{TRIP_STATUS[trip.status] ?? trip.status.toLowerCase().replace(/_/g, " ")}</p>
+        <RouteLine pickup={trip.pickup_address} dropoff={trip.dropoff_address} />
+        <div className="fact-chips">
+          <span>Guest <strong>{trip.client_name}</strong></span>
+          <span><strong>{trip.passengers}</strong> {trip.passengers === 1 ? "passenger" : "passengers"}</span>
+          {trip.vehicle_class && <span>Car <strong>{trip.vehicle_class}</strong></span>}
+        </div>
+        {!done && headingTo && <a className="btn secondary block" href={mapsLink(headingTo)} target="_blank" rel="noreferrer noopener">
+          Directions to the {headingTo === trip.pickup_address ? "pick-up" : "drop-off"}</a>}
+      </section>
+
       {trip.acknowledged === false && (
-        <div className="card" style={{ marginBottom: 8 }}>
-          <p><strong>New job for you.</strong> Please confirm you have it, so the office knows it is covered.</p>
-          <button onClick={() => void acknowledge()} disabled={busy}>I have this job</button>
+        <section className="card link-callout">
+          <h2>New job for you</h2>
+          <p>Please confirm you have it, so the office knows it is covered.</p>
+          <button className="block" onClick={() => void acknowledge()} disabled={busy}>I have this job</button>
+        </section>
+      )}
+
+      {forward.length > 0 && (
+        <div className="next-step">
+          {forward.map((s) => (
+            <button key={s} className="block big" onClick={() => void advance(s)} disabled={busy}>{busy ? "Saving…" : STATUS_LABELS[s] ?? s}</button>
+          ))}
         </div>
       )}
-      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-        {trip.allowed_next.map((s) => (
-          <button key={s} onClick={() => void advance(s)} disabled={busy}>
-            {STATUS_LABELS[s] ?? s}
-          </button>
-        ))}
-      </div>
       {notice && <p className="muted" role="status">{notice}</p>}
-      <div className="row" style={{ marginTop: 12, gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        {live ? (
-          <button className="secondary" onClick={() => setLive(false)}>Stop sharing location</button>
-        ) : (
-          <button className="secondary" onClick={() => setLive(true)}>Share my location live</button>
-        )}
-        <button className="secondary" onClick={shareLocation}>Send once</button>
-        {live && <span className="badge badge-good">Live: the guest sees your car{lastSent ? ` · sent ${Math.round((Date.now() - lastSent) / 1000)}s ago` : ""}</span>}
-        {geoMsg && <span className="muted">{geoMsg}</span>}
-      </div>
-      <TripReportCard token={token} />
-      <PhotoSongCard token={token} />
-    </section>
+
+      {!done && (
+        <section className="card">
+          <h2>Your location</h2>
+          <p className="muted">While it is on, the guest sees your car on their map. It starts by itself when you set off.</p>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {live ? <button className="secondary" onClick={() => setLive(false)}>Stop sharing</button>
+              : <button onClick={() => setLive(true)}>Share my location live</button>}
+            <button className="secondary" onClick={shareLocation}>Send once</button>
+          </div>
+          {live && <p className="badge badge-good" style={{ marginTop: 10 }}>Live{lastSent ? ` · sent ${Math.round((Date.now() - lastSent) / 1000)} s ago` : ""}</p>}
+          {geoMsg && <p className="muted">{geoMsg}</p>}
+        </section>
+      )}
+
+      {(trip.notes || prefs.length > 0 || trip.journey || (trip.prep_tasks?.length ?? 0) > 0) && (
+        <section className="card">
+          <h2>For this guest</h2>
+          {trip.journey && (
+            <div className="link-row">
+              <small>Flight</small>
+              <div><strong>{trip.journey.flight_number}</strong> {trip.journey.flight_status}
+                {trip.journey.delay_minutes ? ` (+${trip.journey.delay_minutes} min)` : ""}
+                {trip.journey.eta && <div className="muted">Lands {fmtTime(trip.journey.eta)}</div>}
+                {trip.journey.adjusted_pickup && <div className="muted">Pick-up moved to {fmtTime(trip.journey.adjusted_pickup)} for the delay</div>}
+              </div>
+            </div>
+          )}
+          {trip.notes && <div className="link-row"><small>Notes</small><div>{trip.notes}</div></div>}
+          {prefs.length > 0 && (
+            <div className="link-row"><small>Preferences</small>
+              <div className="fact-chips">{prefs.map(([k, v]) => <span key={k}>{PREF_LABELS[k] ?? k} <strong>{prefText(k, v)}</strong></span>)}</div>
+            </div>
+          )}
+          {(trip.prep_tasks?.length ?? 0) > 0 && (
+            <div className="link-row"><small>Before pick-up</small>
+              <ul className="checklist">{trip.prep_tasks!.map((task) => <li key={task}>{task}</li>)}</ul></div>
+          )}
+        </section>
+      )}
+
+      <details className="card fold">
+        <summary>Tell the office</summary>
+        <TripReportCard token={token} />
+      </details>
+      <details className="card fold">
+        <summary>A song about the guest</summary>
+        <PhotoSongCard token={token} />
+      </details>
+      {stop.length > 0 && (
+        <div className="link-stop">
+          <p className="muted">Can't do this trip?</p>
+          {stop.map((s) => (
+            <button key={s} className="danger secondary" disabled={busy}
+              onClick={() => { if (window.confirm(s === "NO_SHOW" ? "Mark the guest as a no-show?" : "Cancel this trip?")) void advance(s); }}>
+              {STATUS_LABELS[s] ?? s}</button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
-// DDPortugal DSP-08: the chauffeur tells the office about a problem on the trip, and the distance driven.
 function TripReportCard({ token }: { token: string }) {
   const [kinds, setKinds] = useState<{ key: string; label: string }[]>([]);
   const [kind, setKind] = useState("");
@@ -312,8 +305,7 @@ function TripReportCard({ token }: { token: string }) {
   }
   if (kinds.length === 0) return null;
   return (
-    <div className="card" style={{ marginTop: 12 }}>
-      <strong>Tell the office</strong>
+    <div className="fold-body">
       <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
         <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Problem">
           <option value="">A problem on this trip…</option>
@@ -360,7 +352,6 @@ function PhotoSongCard({ token }: { token: string }) {
 
   return (
     <div style={{ marginTop: 16, borderTop: "1px solid var(--border, #ddd)", paddingTop: 12 }}>
-      <h3 style={{ marginTop: 0 }}>📸 A song about the guest</h3>
       <p className="muted" style={{ marginTop: 0 }}>
         Ask first. Take a photo only if the guest says yes, and let them pick the style.
       </p>

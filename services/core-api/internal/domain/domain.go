@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"concierge-engine/services/core-api/internal/kcadmin"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -66,6 +67,8 @@ type Deps struct {
 	Now   func() time.Time
 	// SyncNotices: guest e-mails go out in the caller's goroutine (tests).
 	SyncNotices bool
+	// Registrar creates business-owner logins (Keycloak service account); nil = not set up.
+	Registrar *kcadmin.Client
 }
 
 type Services struct {
@@ -110,6 +113,7 @@ type Services struct {
 	Fleet         *FleetService
 	Incentives    *IncentiveService
 	Notices       *NoticeService
+	Registrations *RegistrationService
 	Folios        *FolioService
 	// PayoutCallbackSecret authenticates adapter payout callbacks (Phase 48).
 	PayoutCallbackSecret string
@@ -219,7 +223,8 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Profit = &ProfitService{s: s}
 	s.Fleet = &FleetService{s: s}
 	s.Incentives = &IncentiveService{s: s}
-	s.Notices = &NoticeService{s: s, emailURL: deps.EmailURL, sync: deps.SyncNotices}
+	s.Registrations = &RegistrationService{s: s, kc: deps.Registrar, emailURL: deps.EmailURL}
+	s.Notices = &NoticeService{s: s, emailURL: deps.EmailURL, waURL: deps.WhatsAppURL, smsURL: deps.SMSURL, sync: deps.SyncNotices}
 	s.Folios = &FolioService{s: s}
 	// Gap 2: search — nil when unconfigured.
 	if deps.OpenSearchURL != "" {

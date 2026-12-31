@@ -235,6 +235,9 @@ func (svc *DispatchService) Assign(ctx context.Context, a *model.Assignment) (*m
 	if err := svc.vettedOnly(ctx, a); err != nil {
 		return nil, err
 	}
+	if err := svc.activeOnly(ctx, a); err != nil {
+		return nil, err
+	}
 	svc.resolveWindow(ctx, a)
 	if err := svc.gateConflicts(ctx, a); err != nil {
 		return nil, err

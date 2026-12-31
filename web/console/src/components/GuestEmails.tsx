@@ -10,6 +10,14 @@ const KINDS: [string, string][] = [["confirmation", "Booking confirmation"], ["c
   ["on_the_way", "Chauffeur on the way"], ["arrived", "Chauffeur arrived"], ["changed", "Booking updated"], ["cancellation", "Cancellation"]];
 const STATUS: Record<string, string> = { sent: "Sent", sandbox: "Test mode (not delivered)",
   "skipped:no-phone": "Not sent: no phone number", "skipped:no-adapter": "Not sent: this channel is not set up" };
+// The send result in plain words: never the mail provider's own error text (manual bug #12).
+function resultText(status: string): string {
+  if (STATUS[status]) return STATUS[status];
+  if (status.startsWith("held")) return "Held back: the mail service was busy. Use Send again later.";
+  if (status.startsWith("failed")) return "Not sent: the message service didn't accept it. Use Send again later.";
+  if (status.startsWith("skipped")) return "Not sent";
+  return status;
+}
 const CHANNEL: Record<string, string> = { email: "E-mail", whatsapp: "WhatsApp", sms: "SMS" };
 const DELIVERY: Record<string, string> = { delivered: "Delivered", read: "Opened", failed: "Not delivered", sent: "Sent" };
 
@@ -20,13 +28,13 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
   const load = () => void api.get<Notice[]>(`/v1/bookings/${bookingID}/notices`).then(setRows).catch((e) => onError(String(e)));
   async function show(kind: string, lang: string) {
     const r = await apiFetch(`/v1/bookings/${bookingID}/notices/${kind}/preview?lang=${lang}`);
-    if (!r.ok) { onError(`Preview failed (${r.status})`); return; }
+    if (!r.ok) { onError("Couldn't show the preview. Please try again."); return; }
     setPreview(await r.text());
   }
   const ref = bookingID.slice(0, 8).toUpperCase();
   async function download(kind: string, name: string) {
     const r = await apiFetch(`/v1/bookings/${bookingID}/notices/${kind}/files/${name}`);
-    if (!r.ok) { onError(r.status === 404 ? "This file needs a pick-up time on the booking." : `Download failed (${r.status})`); return; }
+    if (!r.ok) { onError(r.status === 404 ? "This file needs a pick-up time on the booking." : "Couldn't download the file. Please try again."); return; }
     const url = URL.createObjectURL(await r.blob());
     const a = document.createElement("a");
     a.href = url; a.download = name; a.click();
@@ -52,7 +60,7 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
               <td>{CHANNEL[n.channel ?? "email"] ?? n.channel}</td>
               <td>{n.subject}</td>
               <td>{n.recipients.join(", ") || "—"}</td>
-              <td>{STATUS[n.status] ?? n.status}</td>
+              <td>{resultText(n.status)}</td>
               <td>{n.delivery ? (DELIVERY[n.delivery] ?? n.delivery) : "—"}{n.follow_up && <div className="error">Follow up: {n.follow_up}</div>}</td>
             </tr>
           ))}</tbody>

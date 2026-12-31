@@ -145,67 +145,66 @@ func (svc *Services) Onboarding(ctx context.Context, tenantID string) (*Onboardi
 
 	catalogDetail := fmt.Sprintf("%d active services on your catalog.", activeSvc)
 	if brownfield && activeSvc == 0 {
-		catalogDetail = "Import your existing service menu (console wizard or POST /v1/import/catalog) — no re-typing."
+		catalogDetail = "Import your existing service menu on the Catalog page, so nothing has to be typed again."
 	}
 	areasDetail := fmt.Sprintf("%d service areas defined.", len(areas))
 	if brownfield && len(areas) == 0 {
-		areasDetail = "Draw the zones you already serve — geo serviceability gating applies from the first area."
+		areasDetail = "Draw the areas you already serve. Once there is one, only trips inside your areas can be booked."
 	}
 	// Payments (Phase 32 honesty fix): a rail counts only when the platform
 	// holds live PSP credentials AND the tenant hasn't disabled it — flag
 	// state alone used to mark this step done on sandbox-only instances.
-	payDetail := "Payments route by currency (Stripe EU/US/UK/CH rails, Paystack Africa)."
+	payDetail := "Guests pay by card in your currency."
 	switch {
 	case t.PricingRules.Currency == "":
-		payDetail = "Set your pricing currency so quotes and checkout can be issued."
+		payDetail = "Set your currency so prices and payment links can be sent."
 	case t.PaymentConfig.DisableStripe && t.PaymentConfig.DisablePaystack:
-		payDetail = "BOTH payment rails are disabled — no client can pay. Re-enable at least one."
+		payDetail = "Both kinds of card payment are turned off, so no client can pay. Turn at least one back on in Settings."
 	case len(liveRails) == 0:
-		payDetail = "No live payment rail on this platform instance (no PSP keys configured) — payment links run in SANDBOX mode. Platform operations sets CE_STRIPE_KEY / CE_PAYSTACK_KEY to go live."
+		payDetail = "Card payments are in test mode: payment links work, but no real money is taken. The platform team switches on real payments."
 	default:
-		payDetail = fmt.Sprintf("Live rails: %s — platform-managed payments; settlement posts to your ledger automatically.", strings.Join(liveRails, " + "))
+		payDetail = fmt.Sprintf("Card payments are live (%d payment provider(s)); payments are recorded in your accounts automatically.", len(liveRails))
 	}
-	waDetail := "WhatsApp sandbox channel active — map your production number (brand.whatsapp_number) when approved."
+	waDetail := "WhatsApp is in test mode. Add your business number in Settings once it is approved."
 	if waNumber != "" {
-		waDetail = "WhatsApp business number on file: " + waNumber + " — click-to-chat links are live."
+		waDetail = "WhatsApp business number on file: " + waNumber + ". Chat links on your site and messages work."
 	} else if !sandboxWA {
-		waDetail = "No WhatsApp channel yet — the platform sandbox can take messages until your number is approved."
+		waDetail = "No WhatsApp number yet. The test channel can take messages until your number is approved."
 	}
-	siteDetail := "Your SEO site is live at /site/" + t.Slug + "/ (landing + per-service + per-area pages, sitemap, JSON-LD)."
+	siteDetail := "Your website is live, with a page for each service and each area you serve, ready for search engines."
 	if brownfield {
-		siteDetail = "Keep your current website and embed the booking widget (/embed/" + t.Slug +
-			") — or use the full SEO site at /site/" + t.Slug + "/. Both feed the same funnel."
+		siteDetail = "Keep your current website and add the booking form to it, or use the website we make for you. Both send bookings to the same place."
 	}
 
-	pricingDetail := fmt.Sprintf("Deposit %.0f%%, quote TTL %ds, platform fee %.1f%%.",
-		t.PricingRules.DepositPct*100, t.PricingRules.QuoteTTLSeconds, t.PricingRules.PlatformFeePct*100)
+	pricingDetail := fmt.Sprintf("Deposit %.0f%%, prices valid for %d minutes, platform fee %.1f%%.",
+		t.PricingRules.DepositPct*100, t.PricingRules.QuoteTTLSeconds/60, t.PricingRules.PlatformFeePct*100)
 	if t.PricingRules.DepositPct <= 0 {
-		pricingDetail = "No deposit configured — bookings confirm with zero commitment and no-shows cost you fleet hours. Set deposit_pct (Settings → pricing rules)."
+		pricingDetail = "No deposit set: bookings confirm without any payment up front, and no-shows cost you car hours. Set a deposit in Settings."
 	}
-	taxDetail := "Tax engine explicitly set."
+	taxDetail := "Tax is set up."
 	if t.TaxConfig.Engine == "" {
-		taxDetail = "No tax posture chosen — pick none (not registered), flat (fixed VAT/GST rate) or stripe-tax (live calculation) in Settings. Quotes issue without a tax line until you do."
+		taxDetail = "Tax isn't set up yet: in Settings choose no tax, one VAT rate, or automatic tax. Until then prices go out without a tax line."
 	}
-	fleetDetail := fmt.Sprintf("%d active fleet resources.", activeFleet)
+	fleetDetail := fmt.Sprintf("%d cars in use.", activeFleet)
 	if brownfield && activeFleet == 0 {
-		fleetDetail = "Add the vehicles/vessels you already run (Dispatch page or POST /v1/dispatch/fleet) — dispatch can't assign what it can't see."
+		fleetDetail = "Add the cars you already run on the Dispatch page, so trips can be given to them."
 	}
-	crewDetail := fmt.Sprintf("%d active drivers/crew.", activeCrew)
+	crewDetail := fmt.Sprintf("%d chauffeurs working.", activeCrew)
 	if brownfield && activeCrew == 0 {
-		crewDetail = "Add your drivers (Dispatch page or POST /v1/dispatch/crew) — certificates tracked for compliance."
+		crewDetail = "Add your chauffeurs on the Dispatch page; their licences and papers are tracked for you."
 	}
-	dispatchDetail := fmt.Sprintf("Default trip duration %dm, turnaround buffer %dm.",
+	dispatchDetail := fmt.Sprintf("Usual trip length %d minutes, %d minutes between trips.",
 		t.DispatchConfig.DefaultDurationMinutes, t.DispatchConfig.TurnaroundMinutes)
 	if t.DispatchConfig.DefaultDurationMinutes == 0 {
-		dispatchDetail = "Scheduling falls back to a 120m default window. Set your real default duration + turnaround buffer (Settings → dispatch) so availability gating matches your operation."
+		dispatchDetail = "Trips are planned as 2 hours each. Set your usual trip length and the time between trips in Settings, so free cars are shown correctly."
 	}
-	designDetail := "A design preset is applied."
+	designDetail := "A website look is chosen."
 	if t.SiteConfig.Theme == nil || t.SiteConfig.Theme.Preset == "" {
-		designDetail = "Your site renders the default look — pick a preset and layout in the Studio (takes a minute, lands instantly)."
+		designDetail = "Your website has the standard look. Pick a look and layout in Site Studio; it takes a minute."
 	}
-	imageryDetail := fmt.Sprintf("%d media assets uploaded.", len(media))
+	imageryDetail := fmt.Sprintf("%d photos and files uploaded.", len(media))
 	if t.SiteConfig.HeroImageID == "" {
-		imageryDetail = "No hero image — the hero falls back to a flat gradient. Upload real photography (or generate it) in the Studio; it is the single biggest trust signal on the page."
+		imageryDetail = "No main photo yet, so the top of your website is a plain colour. Upload a real photo in Site Studio: it does more for trust than anything else on the page."
 	}
 	// Phase 33: per-service card imagery is its own step — the hero alone
 	// used to mark "imagery" done while every service card rendered a
@@ -214,13 +213,13 @@ func (svc *Services) Onboarding(ctx context.Context, tenantID string) (*Onboardi
 	if activeSvc == 0 {
 		svcImgDetail = "Add services first — card images are attached per service on the Catalog page."
 	}
-	socialDetail := fmt.Sprintf("%d social profiles linked (feeds link-in-bio + search-entity graph).", len(t.SiteConfig.SocialLinks))
+	socialDetail := fmt.Sprintf("%d social profiles linked.", len(t.SiteConfig.SocialLinks))
 	if len(t.SiteConfig.SocialLinks) == 0 {
-		socialDetail = "Link your Instagram/Facebook/TikTok profiles (Settings → public site) — they populate your link-in-bio page and the search knowledge graph."
+		socialDetail = "Link your Instagram, Facebook or TikTok profiles in Settings; they appear on your links page and help search engines find you."
 	}
 	domainDetail := "Custom domain connected."
 	if len(t.SiteConfig.CustomDomains) == 0 {
-		domainDetail = "Site serves on the platform URL. CNAME your own domain to the platform host and list it in Settings → public site to serve everything under your brand."
+		domainDetail = "Your website uses the platform's address. To use your own web address, point it at the platform and add it in Settings."
 	}
 	templatesDetail := fmt.Sprintf("%d message templates saved.", len(templates))
 	if len(templates) == 0 {
@@ -228,7 +227,7 @@ func (svc *Services) Onboarding(ctx context.Context, tenantID string) (*Onboardi
 	}
 	lifecycleDetail := "Follow-up cadences tuned."
 	if t.LifecycleConfig.PostTripHours == 0 && t.LifecycleConfig.WinBackDays == 0 && t.LifecycleConfig.LeadNudgeDays == 0 {
-		lifecycleDetail = "Running on defaults (post-trip 24h, win-back 90d, lead nudge 7d). Review and tune in Settings → lifecycle — this is your repeat-booking engine."
+		lifecycleDetail = "Using the standard timing (thank-you 24 hours after a trip, a come-back message after 90 days, a reminder to new enquiries after 7 days). Change it in Settings: it brings clients back."
 	}
 
 	steps := []OnboardingStep{

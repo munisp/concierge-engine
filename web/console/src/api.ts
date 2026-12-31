@@ -16,8 +16,58 @@ export function setTenantId(id: string, force = false): void {
   localStorage.setItem(TENANT_KEY, id);
 }
 
+/** A failed API call. `message` (and String(e)) is plain text for the screen; `status`, `code` and
+ *  `detail` (the server's own message) are for code that needs to tell cases apart. */
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  detail: string;
+  constructor(status: number, code: string, detail: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+  }
+  toString(): string { return this.message; }
+}
+
+/** The HTTP status of a failed call (0 if it isn't one). */
+export function errStatus(e: unknown): number {
+  return e instanceof ApiError ? e.status : 0;
+}
+
+const GENERIC = new Set(["forbidden", "not found", "conflict", "validation", "bad request", "internal error", "unauthorized", ""]);
+
+/** Turns a failed response into a message a person can read: never raw JSON or status codes. */
+export function apiError(status: number, text: string): ApiError {
+  let code = "", detail = "";
+  try {
+    const j = JSON.parse(text);
+    code = String(j?.error?.code ?? "");
+    detail = String(j?.error?.message ?? "");
+  } catch { /* not JSON (gateway page) */ }
+  const own = detail.replace(/^(validation|conflict|bad request|forbidden|not found): /i, "").trim();
+  const useOwn = own !== "" && !GENERIC.has(own.toLowerCase()) && status < 500;
+  let m: string;
+  if (status === 401) m = "Your sign-in has ended. Please sign in again.";
+  else if (status === 403) m = useOwn && code !== "forbidden" ? own : "Your role doesn't have access to this. Ask the business owner if you need it.";
+  else if (status === 404) m = useOwn ? own : "Not found. It may have been removed or belong to another business.";
+  else if (status === 409) m = useOwn ? own : "This has already changed. Reload the page and try again.";
+  else if (status === 429) m = "Too many requests at once. Wait a moment and try again.";
+  else if (status >= 500) m = "Something went wrong on our side. Please try again in a moment.";
+  else m = useOwn ? own : "Please check the details and try again.";
+  if (m.length > 300) m = m.slice(0, 300) + "…";
+  return new ApiError(status, code, detail, m);
+}
+
+// fetch, with a dropped connection as a plain message too (not "TypeError: Failed to fetch").
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try { return await fetch(path, init); }
+  catch { throw new ApiError(0, "network", "", "Can't reach the service. Check your connection and try again."); }
+}
+
 async function call<T>(method: string, path: string, body?: unknown, reason?: string): Promise<T> {
-  const resp = await fetch(path, {
+  const resp = await send(path, {
     method,
     headers: {
       ...(await authHeaders()),
@@ -31,10 +81,7 @@ async function call<T>(method: string, path: string, body?: unknown, reason?: st
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (resp.status === 401) signInAgain();
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`${resp.status}: ${text.slice(0, 300)}`);
-  }
+  if (!resp.ok) throw apiError(resp.status, await resp.text());
   if (resp.status === 204) return undefined as T;
   return (await resp.json()) as T;
 }
@@ -59,7 +106,7 @@ export function askChangeReason(what: string): string | null {
 /** Opens a binary API response (zip, PNG, PDF) as a download or in a new tab. */
 export async function openApiFile(path: string, downloadName?: string): Promise<void> {
   const resp = await apiFetch(path);
-  if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+  if (!resp.ok) throw apiError(resp.status, await resp.text());
   const url = URL.createObjectURL(await resp.blob());
   const a = document.createElement("a");
   a.href = url;

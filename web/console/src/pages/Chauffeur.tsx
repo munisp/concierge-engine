@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { carClass } from "../labels";
+import { apiError, errStatus } from "../api";
 import { useSearchParams } from "react-router-dom";
 import { fmtDateTime, fmtTime, setBusinessZone } from "../time";
 import { PHOTO_TONES, shrinkPhoto } from "../photoSong";
@@ -65,7 +67,7 @@ async function tokenCall<T>(method: string, path: string, body?: unknown): Promi
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+  if (!resp.ok) throw apiError(resp.status, await resp.text());
   return (await resp.json()) as T;
 }
 
@@ -132,7 +134,7 @@ export default function Chauffeur() {
       if (["COMPLETED_TRIP", "CANCELLED_TRIP", "NO_SHOW"].includes(status)) setLive(false);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setNotice(msg.startsWith("409") ? "The trip had already moved on; here is where it is now." : `Couldn't update the trip: ${msg}`);
+      setNotice(errStatus(e) === 409 ? "The trip had already moved on; here is where it is now." : `Couldn't update the trip: ${msg}`);
     } finally {
       await load();
       setBusy(false);
@@ -207,7 +209,7 @@ export default function Chauffeur() {
         <div className="fact-chips">
           <span>Guest <strong>{trip.client_name}</strong></span>
           <span><strong>{trip.passengers}</strong> {trip.passengers === 1 ? "passenger" : "passengers"}</span>
-          {trip.vehicle_class && <span>Car <strong>{trip.vehicle_class}</strong></span>}
+          {trip.vehicle_class && <span>Car <strong>{carClass(trip.vehicle_class)}</strong></span>}
         </div>
         {!done && headingTo && <a className="btn secondary block" href={mapsLink(headingTo)} target="_blank" rel="noreferrer noopener">
           Directions to the {headingTo === trip.pickup_address ? "pick-up" : "drop-off"}</a>}

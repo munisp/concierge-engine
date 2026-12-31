@@ -8,6 +8,8 @@ import { CaptureKPICard, ConnectedServicesCard, PrivacyNoticeCard } from "../com
 import PagedTable from "../components/PagedTable";
 import Tabs from "../components/Tabs";
 import { newestFirst } from "../lists";
+import { phoneExample, useBusinessCurrency } from "../currency";
+import { zoneLabel } from "../labels";
 
 // Tenant settings (Phase 24): every config object that was API-only now has
 // an editor. Each card PUTs ONLY its own object — the API applies patches
@@ -115,27 +117,26 @@ function StorageCard() {
   async function backfill() {
     try {
       const r = await api.post<{ migrated: number; skipped: number }>("/v1/media/backfill");
-      setMsg(`Backfill: ${r.migrated} media migrated to object storage, ${r.skipped} already there.`);
+      setMsg(`${r.migrated} photos and files moved to the file store, ${r.skipped} were already there.`);
     } catch (e) {
       setMsg(String(e));
     }
   }
   return (
     <div className="card">
-      <h2>Storage engine</h2>
+      <h2>Photo and file storage</h2>
       {eng ? (
         <p className="muted">
-          Media storage: <strong>{eng.detail}</strong>
           {eng.legacy
-            ? " — legacy inline store. Set CE_BLOB_ADAPTER_URL to move media to Apache OpenDAL object storage (fs/s3/gcs/azblob)."
+            ? "Photos and files are kept inside the database."
             : eng.reachable === false
-              ? " — adapter configured but unreachable."
-              : " — Apache OpenDAL object storage active."}
+              ? "The file store can't be reached right now. Photos and files will show again once it is back."
+              : "Photos and files are kept in the file store."}
         </p>
       ) : (
         <p className="muted">Loading…</p>
       )}
-      {eng && !eng.legacy && <button onClick={() => void backfill()}>Backfill legacy media to object storage</button>}
+      {eng && !eng.legacy && <button onClick={() => void backfill()}>Move older photos and files to the file store</button>}
       {msg && <p className="muted">{msg}</p>}
     </div>
   );
@@ -168,7 +169,7 @@ function BusinessBasics({ tenant }: { tenant: Tenant }) {
         <div className="field">
           <label htmlFor="bb-zone">Time zone</label>
           <select id="bb-zone" value={zone} onChange={(e) => setZone(e.target.value)}>
-            {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+            {zones.map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
           </select>
         </div>
       </div>
@@ -503,6 +504,7 @@ function CancellationCard({ tenant }: { tenant: Tenant }) {
 export default function Settings() {
   const { tenant, error } = useTenant();
   const [alertPhones, setAlertPhones] = useState("");
+  const bizCur = useBusinessCurrency();
   const [turnaround, setTurnaround] = useState(30);
   const [duration, setDuration] = useState(120);
   const [trackHours, setTrackHours] = useState(48);
@@ -615,26 +617,27 @@ export default function Settings() {
               <h2>Tax</h2>
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="set-1">Engine</label>
+                  <label htmlFor="set-1">How tax is worked out</label>
                   <select id="set-1" value={taxEngine} onChange={(e) => setTaxEngine(e.target.value)}>
-                  <option value="">none (B2B/exempt)</option>
-                  <option value="flat">flat rate (VAT/GST)</option>
-                  <option value="stripe-tax">Stripe Tax (live)</option>
+                  <option value="">No tax (business clients or exempt)</option>
+                  <option value="flat">One VAT rate</option>
+                  <option value="stripe-tax">Worked out automatically by the payment provider</option>
                 </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="set-2">Registration country (ISO alpha-2)</label>
-                  <input id="set-2" value={taxCountry} maxLength={2} placeholder="NL"
+                  <label htmlFor="set-2">Country the business is registered in (2 letters)</label>
+                  <input id="set-2" value={taxCountry} maxLength={2} placeholder="PT"
                   onChange={(e) => setTaxCountry(e.target.value.toUpperCase())} />
                 </div>
                 <div className="field">
-                  <label htmlFor="set-3">Rate (basis points — 2100 = 21%)</label>
-                  <input id="set-3" type="number" value={vatBP} onChange={(e) => setVatBP(Number(e.target.value))} />
+                  <label htmlFor="set-3">Tax rate (%)</label>
+                  <input id="set-3" type="number" min={0} max={100} step={0.01} value={vatBP / 100}
+                    onChange={(e) => setVatBP(Math.round(Number(e.target.value) * 100))} />
                 </div>
               </div>
               <label>
                 <input type="checkbox" checked={taxInclusive}
-                  onChange={(e) => setTaxInclusive(e.target.checked)} /> Prices include tax (EU B2C)
+                  onChange={(e) => setTaxInclusive(e.target.checked)} /> Prices shown to guests include tax
               </label>
               <SaveButton onSave={() => save({
                 tax_config: { engine: taxEngine, country: taxCountry, vat_rate_bp: vatBP,
@@ -643,14 +646,14 @@ export default function Settings() {
             </div>
 
             <div className="card">
-              <h2>Payment rails</h2>
+              <h2>Card payments</h2>
               <label>
                 <input type="checkbox" checked={disableStripe}
-                  onChange={(e) => setDisableStripe(e.target.checked)} /> Disable Stripe
+                  onChange={(e) => setDisableStripe(e.target.checked)} /> Turn off international card payments
               </label>
               <label>
                 <input type="checkbox" checked={disablePaystack}
-                  onChange={(e) => setDisablePaystack(e.target.checked)} /> Disable Paystack
+                  onChange={(e) => setDisablePaystack(e.target.checked)} /> Turn off Nigerian card payments
               </label>
               <SaveButton onSave={() => save({
                 payment_config: { disable_stripe: disableStripe, disable_paystack: disablePaystack },
@@ -692,7 +695,7 @@ export default function Settings() {
                 <label htmlFor="set-alert-phones">Alert numbers</label>
                 <input id="set-alert-phones" type="text" inputMode="tel" value={alertPhones}
                   onChange={(e) => setAlertPhones(e.target.value)}
-                  placeholder="+9715…, +234…" />
+                  placeholder={`${phoneExample(bizCur)}, ${phoneExample(bizCur)}`} />
                 <small className="hint">Separate numbers with commas.</small>
               </div>
               <SaveButton onSave={() => save({
@@ -852,7 +855,7 @@ export default function Settings() {
                   onChange={(e) => setRefereePct(Number(e.target.value))} />
                 </div>
                 <div className="field">
-                  <label htmlFor="set-21">Max reward per accrual (minor units, 0 = uncapped)</label>
+                  <label htmlFor="set-21">Most reward per booking (in cents, 0 = no limit)</label>
                   <input id="set-21" type="number" value={maxReward}
                   onChange={(e) => setMaxReward(Number(e.target.value))} />
                 </div>
@@ -940,33 +943,30 @@ export default function Settings() {
             <div className="card">
               <h2>Data retention &amp; minimization</h2>
               <p className="muted">
-                Storage limitation (GDPR Art. 5(1)(e)) runs hourly. Geo stamps are
-                permanently purged after their window — location breadcrumbs are the
-                most sensitive data we hold. Message bodies in CLOSED conversations
-                are scrubbed to a provenance marker (the row and timestamps survive,
-                so threads and counts stay honest). Attribution events are purged
-                after their window. Financial records, the consent evidence ledger
-                and the audit log are exempt — accounting retention outranks
-                minimization for those. Per category: 0 = platform default,
-                a negative number = never purge that category.
+                Personal data you no longer need is deleted automatically, every hour. Trip location points
+                are deleted for good after their time limit: they are the most sensitive data we hold. The text of
+                messages in closed conversations is removed, leaving a note that a message was there (so threads and
+                counts stay correct). Marketing tracking records are deleted after their time limit. Money records,
+                consent records and the activity log are kept, because accounting rules require it. For each kind:
+                0 = the standard period, a negative number = never delete.
               </p>
               <label>
                 <input type="checkbox" checked={retDisabled}
-                  onChange={(e) => setRetDisabled(e.target.checked)} /> Disable retention sweeps for this tenant
+                  onChange={(e) => setRetDisabled(e.target.checked)} /> Turn off automatic deletion for this business
               </label>
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="set-30">Keep geo stamps (days, default 90)</label>
+                  <label htmlFor="set-30">Keep trip location points (days, standard 90)</label>
                   <input id="set-30" type="number" value={retGeoDays}
                   onChange={(e) => setRetGeoDays(Number(e.target.value))} />
                 </div>
                 <div className="field">
-                  <label htmlFor="set-31">Keep message bodies in closed conversations (days, default 730)</label>
+                  <label htmlFor="set-31">Keep message text in closed conversations (days, standard 730)</label>
                   <input id="set-31" type="number" value={retMsgDays}
                   onChange={(e) => setRetMsgDays(Number(e.target.value))} />
                 </div>
                 <div className="field">
-                  <label htmlFor="set-32">Keep attribution events (days, default 730)</label>
+                  <label htmlFor="set-32">Keep marketing tracking records (days, standard 730)</label>
                   <input id="set-32" type="number" value={retAttrDays}
                   onChange={(e) => setRetAttrDays(Number(e.target.value))} />
                 </div>

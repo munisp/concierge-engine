@@ -264,6 +264,9 @@ func (svc *InsightsService) Overview(ctx context.Context, tenantID string, days 
 		}
 	}
 	for _, fk := range fleetKPI {
+		if !fk.Active && fk.Assignments == 0 { // a switched-off car with no trips in the period is not listed (manual bug #22)
+			continue
+		}
 		denom := float64(days) * serviceDayHours
 		if denom > 0 {
 			fk.UtilizationPct = fk.HoursBooked / denom * 100
@@ -300,13 +303,16 @@ func (svc *InsightsService) Overview(ctx context.Context, tenantID string, days 
 		o.Totals.ReviewAvg = fmt.Sprintf("%.1f", float64(ratingSum)/float64(ratingN))
 	}
 	for _, dk := range driverKPI {
+		if !dk.Active && dk.Assignments == 0 && dk.ReviewCount == 0 { // a former chauffeur with nothing in the period
+			continue
+		}
 		o.Drivers = append(o.Drivers, *dk)
 	}
 
 	o.Notes = []string{
 		fmt.Sprintf("Utilization assumes a %.0fh bookable service day per vehicle.", serviceDayHours),
-		"GMV counts confirmed bookings; collected counts settled TENANT_REVENUE postings.",
-		"Historical trends and ML metrics (LTV, churn, channel SLA) live in the analytics gold layer (nightly batch).",
+		"Booking value counts confirmed bookings; collected counts payments that have arrived.",
+		"Longer-term trends are worked out overnight.",
 	}
 	return o, nil
 }

@@ -20,6 +20,8 @@ const PLAIN: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/emoji-slop/i, () => "The reply had too many emoji for your brand's tone."],
   [/too long|over-long/i, () => "The reply was too long."],
   [/empty reply/i, () => "The AI had no reply to give."],
+  [/^value\b|value threshold|high[- ]value/i, () => "The booking is worth more than the AI may handle on its own."],
+  [/confidence/i, () => "The AI wasn't confident enough to reply on its own."],
   [/escalation decision mismatch/i, () => "The AI wasn't sure whether to hand this to a person."],
 ];
 
@@ -88,7 +90,8 @@ export default function Console() {
 
   const WHO: Record<string, string> = { CLIENT: "Guest", AI: "AI assistant", AI_AGENT: "AI assistant", HUMAN_STAFF: "You (staff)", SYSTEM: "System" };
   const TRIGGER: Record<string, string> = { POLICY: "Held reply", ESCALATION: "Asked for a person", LOW_CONFIDENCE: "AI unsure",
-    SENTIMENT: "Unhappy guest", SLA: "Waiting too long" };
+    CONFIDENCE: "AI unsure", VALUE: "High-value booking", SENTIMENT: "Unhappy guest", SLA: "Waiting too long",
+    COMPLAINT: "Complaint", HUMAN: "Asked for a person" };
   return (
     <div className="desk">
       <div className="desk-head">
@@ -105,7 +108,7 @@ export default function Console() {
           {queue.length === 0 && <div className="card empty-state"><h2>All clear</h2><p className="muted">No conversation needs a person right now. New ones appear here by themselves.</p></div>}
           <PagedList items={queue} render={(h) => (
             <button key={h.id} className={"desk-item" + (selected?.id === h.id ? " on" : "")} onClick={() => void open(h)}>
-              <span className="desk-item-top"><span className="badge">{TRIGGER[h.trigger] ?? h.trigger.toLowerCase()}</span>
+              <span className="desk-item-top"><span className="badge">{TRIGGER[h.trigger.toUpperCase()] ?? h.trigger.toLowerCase().replace(/_/g, " ")}</span>
                 <small>{fmtDateTime(h.created_at)}</small></span>
               <span className="desk-item-why">{plainReason(h.reason)}</span>
               {h.brief.recent_messages[0] && <span className="desk-item-last">“{h.brief.recent_messages[h.brief.recent_messages.length - 1].replace(/^[A-Z_]+:\s*/, "")}”</span>}

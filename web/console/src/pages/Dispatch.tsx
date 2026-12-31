@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, apiFetch, dispatchStream, getTenantId } from "../api";
+import { api, apiError, apiFetch, dispatchStream, getTenantId } from "../api";
 import type { Assignment, CrewMember, FleetResource } from "../types";
 import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
 import ChangeBooking from "../components/ChangeBooking";
+import CancelBooking from "../components/CancelBooking";
+import { TRIP_NEXT, tripStatus } from "../labels";
 import BookingAddons from "../components/BookingAddons";
 import GuestEmails from "../components/GuestEmails";
 import FleetCrew from "../components/FleetCrew";
@@ -222,7 +224,7 @@ function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: st
     try {
       const resp = await apiFetch(`/v1/requests/${r.request_id}/quote`, { method: "POST" });
       if (resp.status === 202) onError("No instant price for this trip: it is waiting for a person to quote it.");
-      else if (!resp.ok) throw new Error(`price: ${resp.status} ${await resp.text()}`);
+      else if (!resp.ok) throw apiError(resp.status, await resp.text());
       await load();
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
@@ -343,7 +345,7 @@ async function loadBookings(want: number): Promise<{ rows: DeskBooking[]; total:
   for (let offset = 0; offset < want; offset += BOOKINGS_MAX_PER_CALL) {
     const limit = Math.min(BOOKINGS_MAX_PER_CALL, want - offset);
     const resp = await apiFetch(`/v1/bookings?limit=${limit}&offset=${offset}`);
-    if (!resp.ok) throw new Error(`bookings: ${resp.status} ${await resp.text()}`);
+    if (!resp.ok) throw apiError(resp.status, await resp.text());
     const page = (await resp.json()) as DeskBooking[];
     total = Number(resp.headers.get("X-Total-Count") ?? rows.length + page.length);
     rows.push(...page);
@@ -491,7 +493,7 @@ export default function Dispatch() {
   const carName = (id?: string) => fleet.find((f) => f.id === id)?.label ?? (id ? id.slice(0, 8) : "—");
   const crewName = (id?: string) => crew.find((c) => c.id === id)?.full_name ?? (id ? id.slice(0, 8) : "—");
   const bookingOf = (id: string) => bookings.find((b) => b.id === id);
-  const waiting = newestFirst(bookings.filter((b) => !b.assignment_id && !b.liveryos), "created_at");
+  const waiting = newestFirst(bookings.filter((b) => !b.assignment_id && !b.liveryos && b.state !== "CANCELLED"), "created_at");
   const handedOff = newestFirst(bookings.filter((b) => b.liveryos), "created_at");
   const openHandOffs = handedOff.some((b) => b.liveryos?.status !== "settled");
 
@@ -535,7 +537,8 @@ export default function Dispatch() {
                         <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
                           <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} />{" "}
                           <ChangeBooking bookingID={b.id} onError={setError} onSaved={() => void refresh()} />{" "}
-                          <BookingAddons bookingID={b.id} onError={setError} /></td>
+                          <BookingAddons bookingID={b.id} onError={setError} />{" "}
+                          <CancelBooking bookingID={b.id} requestID={b.request_id} onError={setError} onDone={() => void refresh()} /></td>
                         <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
                         <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
                         <td>{money(b.total_minor, b.currency)}</td>
@@ -614,7 +617,7 @@ export default function Dispatch() {
               <div style={{ flex: 2 }}>
                 <PagedList items={newestFirst(assignments, "created_at")} empty={<p className="muted">No trips under way.</p>} render={(a) => (
                   <div key={a.id} className="card">
-                    <span className="badge">{a.status}</span>{" "}
+                    <span className="badge">{tripStatus(a.status)}</span>{" "}
                     <strong>{bookingOf(a.booking_id)?.client_name || `Booking ${a.booking_id.slice(0, 8)}`}</strong>
                     {bookingOf(a.booking_id)?.pickup_address && (
                       <span className="muted"> · {bookingOf(a.booking_id)?.pickup_address} → {bookingOf(a.booking_id)?.dropoff_address}</span>
@@ -637,7 +640,7 @@ export default function Dispatch() {
                     )}
                     {next[a.status] && (
                       <button onClick={() => advance(a, next[a.status])}>
-                        Advance → {next[a.status].replaceAll("_", " ").toLowerCase()}
+                        Mark: {TRIP_NEXT[next[a.status]] ?? tripStatus(next[a.status])}
                       </button>
                     )}{" "}
                     <button onClick={() => clientLink(a)}>Client link</button>{" "}
@@ -647,6 +650,9 @@ export default function Dispatch() {
                     <BookingMoney bookingID={a.booking_id} onError={setError} />
                     <ChangeBooking bookingID={a.booking_id} onError={setError} />
                     <BookingAddons bookingID={a.booking_id} onError={setError} />
+                    {["ASSIGNED", "PARTNER_ACCEPTED", "EN_ROUTE_TO_PICKUP", "ARRIVED"].includes(a.status) && (
+                      <CancelBooking bookingID={a.booking_id} requestID={bookingOf(a.booking_id)?.request_id} onError={setError} onDone={() => void refresh()} />
+                    )}
                     <TripTimes assignmentID={a.id} onError={setError} />
                     <FollowFlight bookingID={a.booking_id} onError={setError} />
                     {!a.crew_member_id && (

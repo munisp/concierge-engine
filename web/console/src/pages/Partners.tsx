@@ -1,4 +1,4 @@
-import { currencyChoices, useDefaultCurrency } from "../currency";
+import { currencyChoices, phoneExample, useBusinessCurrency, useDefaultCurrency } from "../currency";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api, askChangeReason } from "../api";
@@ -69,6 +69,12 @@ type Statement = {
 
 const minor = (n: number) => (n / 100).toFixed(2);
 
+const PARTNER_STATUS: Record<string, string> = { VETTED: "Approved", PROSPECT: "Not approved yet", PENDING: "Waiting for approval",
+  SUSPENDED: "Suspended", REJECTED: "Turned down", ONBOARDING: "Being set up" };
+const VERTICAL: Record<string, string> = { CHAUFFEUR_POINT_TO_POINT: "Transfers", CHAUFFEUR_HOURLY: "By the hour",
+  CHAUFFEUR_AIRPORT: "Airport transfers", EXPERIENCES: "Experiences", TOURS: "Tours", HOTEL: "Hotel" };
+const verticalLabel = (v: string) => VERTICAL[v] ?? v.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+
 export default function Partners() {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -80,6 +86,7 @@ export default function Partners() {
   const [email, setEmail] = useState(""); // Phase 71: billing contact — statements/dunning email lane
   const [kind, setKind] = useState("tour_operator");
   const [error, setError] = useState("");
+  const bizCur = useBusinessCurrency();
 
   const load = useCallback(async () => {
     try {
@@ -169,9 +176,9 @@ export default function Partners() {
                 <div className="form-grid">
                   <div className="field">
                     <label htmlFor="pt-phone">WhatsApp</label>
-                    <input id="pt-phone" type="tel" autoComplete="tel" placeholder="+234…" value={phone}
+                    <input id="pt-phone" type="tel" autoComplete="tel" placeholder={phoneExample(bizCur)} value={phone}
                       onChange={(e) => setPhone(e.target.value)} />
-                    <small className="hint">International format, e.g. +234…</small>
+                    <small className="hint">International format, e.g. {phoneExample(bizCur)}</small>
                   </div>
                   <div className="field">
                     <label htmlFor="pt-email">Billing e-mail</label>
@@ -183,13 +190,13 @@ export default function Partners() {
                     <label htmlFor="pt-rail">Payout</label>
                     <select id="pt-rail" value={rail} onChange={(e) => setRail(e.target.value)}>
                       <option value="MANUAL">Manual payout</option>
-                      <option value="MOJALOOP">Mojaloop payout</option>
+                      <option value="MOJALOOP">Instant bank payout</option>
                     </select>
                   </div>
                   <div className="field">
                     <label htmlFor="pt-ref">Payout reference</label>
                     <input id="pt-ref" value={payoutRef} onChange={(e) => setPayoutRef(e.target.value)} />
-                    <small className="hint">FSPIOP id or bank details.</small>
+                    <small className="hint">The partner's payout account or bank details.</small>
                   </div>
                 </div>
               </fieldset>
@@ -210,14 +217,14 @@ export default function Partners() {
                         {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
                       </select>
                     </td>
-                    <td>{(p.verticals ?? []).join(", ")}</td>
-                    <td><strong>{p.status}</strong></td>
+                    <td>{(p.verticals ?? []).map(verticalLabel).join(", ")}</td>
+                    <td><strong>{PARTNER_STATUS[p.status] ?? p.status}</strong></td>
                     <td>{p.quality_score.toFixed(2)}</td>
-                    <td>{p.payout_rail}</td>
+                    <td>{p.payout_rail === "MOJALOOP" ? "Instant bank payout" : "Manual payout"}</td>
                     <td>{p.commission_pct ? `${p.commission_pct}%` : "—"}</td>
                     <td className="row" style={{ gap: 6 }}>
                       {p.status !== "VETTED" && (
-                        <button onClick={() => void setStatus(p.id, "VETTED")}>Vet</button>
+                        <button onClick={() => void setStatus(p.id, "VETTED")}>Approve</button>
                       )}
                       {p.status === "VETTED" && (
                         <button className="secondary" onClick={() => void setStatus(p.id, "SUSPENDED")}>
@@ -596,7 +603,7 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
                 <label htmlFor="int-pct">Commission (%)</label>
                 <input id="int-pct" type="number" inputMode="decimal" min="0" max="50" step="0.5"
                   value={pct} onChange={(e) => setPct(e.target.value)} />
-                <small className="hint">0–50%; accrues as a payout on every partner-routed confirmed booking.</small>
+                <small className="hint">0–50%; added to the partner's payout for every confirmed booking they send.</small>
               </div>
             </div>
             <div className="form-actions"><button type="submit" disabled={pct === ""}>Save rate</button></div>
@@ -743,7 +750,7 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
 
   return (
     <div className="card">
-      <h3>Settlements (Mojaloop batching)</h3>
+      <h3>Partner payouts in batches</h3>
       <div className="form-grid">
         <div className="field">
           <label htmlFor="st-partner">Partner</label>
@@ -753,12 +760,12 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>
-          <small className="hint">Vetted partners paid by Mojaloop.</small>
+          <small className="hint">Approved partners paid by instant bank payout.</small>
         </div>
         <div className="field">
           <label htmlFor="st-ccy">Currency</label>
           <select id="st-ccy" value={currency} onChange={(e) => setCurrency(e.target.value)}>
-            {[...new Set([...currencyChoices(biz), "KES", "AED"])].map((c) => <option key={c}>{c}</option>)}
+            {currencyChoices(biz).map((c) => <option key={c}>{c}</option>)}
           </select>
         </div>
       </div>
@@ -1032,11 +1039,11 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
 
   return (
     <div className="card">
-      <h3>Bill-to-desk folios (monthly settlement)</h3>
+      <h3>Monthly partner statements</h3>
       <p className="muted">
-        Sourced bookings accrue their adjusted gross onto a monthly folio instead of per-guest
-        payment. Issue at period end, settle when the partner pays. Once a period is issued,
-        further bookings are blocked with an event — bill them manually.
+        Bookings a partner sends are added to their monthly statement (at the partner's agreed price) instead of
+        each guest paying. Issue the statement at the end of the month and mark it paid when the partner pays.
+        Bookings made after a month's statement is issued are billed by hand.
       </p>
       <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
         <div className="field">
@@ -1169,7 +1176,7 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
         </tbody></PagedTable>
       )}
       {partnerID && folios.length === 0 && (
-        <p className="muted">No folios yet — they appear once a sourced booking confirms.</p>
+        <p className="muted">No statements yet. They appear once a booking from this partner is confirmed.</p>
       )}
     </div>
   );

@@ -68,7 +68,7 @@ func WriteError(w http.ResponseWriter, err error) {
 		status, code = http.StatusForbidden, "forbidden"
 	case errors.Is(err, ErrBadRequest):
 		status, code = http.StatusBadRequest, "bad_request"
-	case errors.Is(err, ErrUnavailable):
+	case errors.Is(err, ErrUnavailable) || dbDown(err):
 		status, code = http.StatusServiceUnavailable, "unavailable"
 		w.Header().Set("Retry-After", "2")
 	}
@@ -84,6 +84,14 @@ func WriteError(w http.ResponseWriter, err error) {
 		env.Error.Message = "temporarily unavailable, try again shortly"
 	}
 	WriteJSON(w, status, env)
+}
+
+// dbDown: the database is restarting or unreachable (it went down when the host disk filled, 2026-12-31).
+// That is a short outage to retry, not a fault in the request, so it answers 503 rather than 500.
+func dbDown(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "failed to connect to") || strings.Contains(m, "SQLSTATE 57P03") ||
+		strings.Contains(m, "the database system is starting up") || strings.Contains(m, "the database system is shutting down")
 }
 
 func Decode(r *http.Request, v any) error {

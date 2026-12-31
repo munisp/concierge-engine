@@ -24,3 +24,12 @@ func TestInternalErrorsHideTheirDetail(t *testing.T) {
 		t.Fatalf("got %d %+v", rec.Code, env)
 	}
 }
+
+// A database that is restarting answers 503 (retry), not 500.
+func TestWriteErrorDatabaseDown(t *testing.T) {
+	rec := httptest.NewRecorder()
+	WriteError(rec, errors.New("failed to connect to `user=concierge database=concierge`: server error: FATAL: the database system is in recovery mode (SQLSTATE 57P03)"))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("got %d", rec.Code)
+	}
+}

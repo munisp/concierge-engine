@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, askChangeReason } from "../api";
+import { api, askChangeReason, errStatus } from "../api";
 import { money } from "../types";
 import ExportCSV from "../components/ExportCSV";
 import PagedTable from "../components/PagedTable";
@@ -31,7 +31,7 @@ export default function Profit() {
     setErr("");
     api.get<Report>(`/v1/profit/report?group=${group}&from=${from}&to=${to}`).then(setRep).catch((e) => {
       setRep(null);
-      setErr(String(e).startsWith("403") ? "Only the business owner can see profit figures." : String(e));
+      setErr(errStatus(e) === 403 ? "Only the business owner can see profit figures." : String(e));
     });
   }, [group, from, to]);
 

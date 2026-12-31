@@ -29,6 +29,10 @@ type CaseTimeline = {
 };
 
 const STATUSES = ["sent", "delivered", "read", "failed"];
+const STATUS_LABEL: Record<string, string> = { sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" };
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", email: "E-mail", sms: "SMS", telegram: "Telegram", web: "Website chat" };
+const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
+const channelLabel = (c: string) => CHANNEL_LABEL[c?.toLowerCase()] ?? c;
 // Newest receipt time in a message's history, so the most recently active message shows first.
 const latest = (rs: Receipt[]) => Math.max(0, ...rs.map((r) => Date.parse(r.at) || 0));
 
@@ -63,10 +67,11 @@ export default function Receipts() {
     } catch (e) { setErr(String(e)); }
   };
 
-  const total = STATUSES.reduce((n, s) => n + (counts[s] ?? 0), 0);
-  const deliveredPct = total > 0
-    ? Math.round((100 * ((counts.delivered ?? 0) + (counts.read ?? 0))) / total)
-    : null;
+  // Each message gets a "sent" receipt, then "delivered", then maybe "read", so the counts overlap: the rate
+  // is messages delivered (a read one was delivered too) out of messages sent (manual bug #14).
+  const sent = Math.max(counts.sent ?? 0, (counts.delivered ?? 0) + (counts.failed ?? 0));
+  const reached = Math.max(counts.delivered ?? 0, counts.read ?? 0);
+  const deliveredPct = sent > 0 ? Math.min(100, Math.round((100 * reached) / sent)) : null;
 
   return (
     <section>
@@ -77,26 +82,26 @@ export default function Receipts() {
         {STATUSES.map((s) => (
           <div key={s} className={`card ${s === "failed" && (counts.failed ?? 0) > 0 ? "card-alert" : ""}`}>
             <div className="card-value">{counts[s] ?? 0}</div>
-            <div className="card-label">{s}</div>
+            <div className="card-label">{statusLabel(s)}</div>
           </div>
         ))}
         <div className="card">
           <div className="card-value">{deliveredPct === null ? "—" : `${deliveredPct}%`}</div>
-          <div className="card-label">delivery rate</div>
+          <div className="card-label">delivered of sent</div>
         </div>
       </div>
 
       <h2>Failed deliveries</h2>
       {failures.length === 0 ? <p>No failed deliveries — every approved reply reached its channel.</p> : (
         <PagedTable>
-          <thead><tr><th>Channel message</th><th>Case</th><th>At</th></tr></thead>
+          <thead><tr><th>Channel</th><th>Case</th><th>At</th></tr></thead>
           <tbody>
             {newestFirst(failures.map((f) => ({ ...f, at: f.receipt.at })), "at").map((f) => (
               <tr key={f.receipt.id}>
-                <td><code>{f.receipt.external_ref}</code></td>
+                <td>{channelLabel(f.receipt.channel)}</td>
                 <td>{f.case_id
-                  ? <Link to={`/cases?id=${f.case_id}`}>{f.case_id.slice(0, 8)}…</Link>
-                  : "(unlinked — template send)"}</td>
+                  ? <Link to={`/cases?id=${f.case_id}`}>Open the case</Link>
+                  : "Not linked to a case (automatic message)"}</td>
                 <td>{fmtDateTime(f.receipt.at)}</td>
               </tr>
             ))}
@@ -108,16 +113,16 @@ export default function Receipts() {
       <form className="form" onSubmit={(e) => { e.preventDefault(); if (ref) void lookup(); }}>
         <div className="form-grid">
           <div className="field">
-            <label htmlFor="rc-ref">Channel message id <span className="req">*</span></label>
-            <input id="rc-ref" required value={ref} onChange={(e) => setRef(e.target.value)} placeholder="wamid…" />
+            <label htmlFor="rc-ref">Message reference <span className="req">*</span></label>
+            <input id="rc-ref" required value={ref} onChange={(e) => setRef(e.target.value)} placeholder="as shown by the message service" />
           </div>
         </div>
         <div className="form-actions"><button type="submit" disabled={!ref}>Lookup</button></div>
       </form>
-      {lifecycle && (lifecycle.length === 0 ? <p>No receipts for that message id.</p> : (
+      {lifecycle && (lifecycle.length === 0 ? <p>No receipts for that message.</p> : (
         <ol>
           {lifecycle.map((r) => (
-            <li key={r.id}><strong>{r.status}</strong> — {fmtDateTime(r.at)} ({r.channel})</li>
+            <li key={r.id}><strong>{statusLabel(r.status)}</strong> — {fmtDateTime(r.at)} ({channelLabel(r.channel)})</li>
           ))}
         </ol>
       ))}
@@ -134,12 +139,12 @@ export default function Receipts() {
       </form>
       {timeline && (Object.keys(timeline.messages).length === 0
         ? <p>No channel messages linked to this case yet.</p>
-        : <PagedList items={Object.entries(timeline.messages).sort(([, a], [, b]) => latest(b) - latest(a))} render={([mref, rcs]) => (
+        : <PagedList items={Object.entries(timeline.messages).sort(([, a], [, b]) => latest(b) - latest(a))} render={([mref, rcs], i) => (
           <div key={mref}>
-            <code>{mref}</code>
+            <strong>Message {i + 1}</strong>
             <ol>
               {rcs.map((r) => (
-                <li key={r.id}><strong>{r.status}</strong> — {fmtDateTime(r.at)}</li>
+                <li key={r.id}><strong>{statusLabel(r.status)}</strong> — {fmtDateTime(r.at)}</li>
               ))}
             </ol>
           </div>

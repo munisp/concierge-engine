@@ -821,6 +821,16 @@ func (h *handlers) siteLanding(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	h.decorateLanding75(r, t, &p, areas, rawBase)
+	if len(p.FAQs) > 0 { // generated answers from today's areas and services (manual bug #19)
+		saved := make([]model.SiteFAQ, 0, len(p.FAQs))
+		for _, f := range p.FAQs {
+			saved = append(saved, model.SiteFAQ{Q: f.Q, A: f.A})
+		}
+		p.FAQs = p.FAQs[:0]
+		for _, f := range domain.LiveFAQs(t, saved, services, areas, h.svc.Payments.LiveRails(t.PaymentConfig)) {
+			p.FAQs = append(p.FAQs, siteFAQ{Q: f.Q, A: f.A})
+		}
+	}
 	ld := h.landingLD(r, t, p, services, areas)
 	if len(p.FAQs) > 0 {
 		ld = append(ld, faqLD(p.FAQs))

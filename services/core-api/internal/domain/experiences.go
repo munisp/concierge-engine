@@ -364,7 +364,7 @@ func (svc *ExperienceService) AddToBooking(ctx context.Context, tenantID, bookin
 	extra, err := svc.s.Profit.addDirect(ctx, tenantID, b, model.MoneyEntry{ID: NewID(), TenantID: tenantID, BookingID: b.ID, Side: model.EntryExtra,
 		Category: "experience", Quantity: float64(in.Guests), UnitMinor: e.PriceMinor, AmountMinor: eb.PriceMinor, Currency: q.Currency, Note: label, CreatedBy: actor, CreatedAt: now})
 	if err != nil {
-		eb.Status = model.ExperienceCancelled
+		eb.Status = model.ExperienceFailed // never added: frees the places, not counted as removed
 		_ = svc.s.Store.Experiences().UpdateBooking(ctx, eb)
 		return nil, err
 	}
@@ -447,7 +447,9 @@ func (svc *ExperienceService) Report(ctx context.Context, tenantID string, from,
 			m[k] = r
 		}
 		if b.Status != model.ExperienceBooked {
-			r.Cancelled++
+			if b.Status == model.ExperienceCancelled { // removed by staff; a failed add is not counted
+				r.Cancelled++
+			}
 			return
 		}
 		r.Bookings++

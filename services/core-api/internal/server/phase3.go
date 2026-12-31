@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/tenantctx"
 )
 
 func (h *handlers) registerPhase3(mux *http.ServeMux) {
@@ -50,6 +51,17 @@ func (h *handlers) createApiKey(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	// A key may carry only scopes its creator holds: a dispatcher (read + write) cannot mint an owner-level
+	// key ("webhooks:manage" reaches profit and the full export). Internal callers (no scopes) are unlimited.
+	if caller := tenantctx.ScopesFromContext(r.Context()); caller != nil {
+		for _, s := range body.Scopes {
+			if !callerHolds(caller, s) {
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{
+					"code": "forbidden", "message": "only the business owner can create a key with this access"}})
+				return
+			}
+		}
+	}
 	key, secret, err := h.svc.ApiKeys.Create(r.Context(), tenantOf(r), body.Name, body.Scopes)
 	if err != nil {
 		httpx.WriteError(w, err)
@@ -57,6 +69,20 @@ func (h *handlers) createApiKey(w http.ResponseWriter, r *http.Request) {
 	}
 	// The secret is returned exactly once; only its hash persists.
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"key": key, "secret": secret})
+}
+
+// callerHolds: whether the caller's own scopes cover s ("write" covers "read"; "partner" keys need write).
+func callerHolds(caller []string, s string) bool {
+	need := s
+	if s == "partner" {
+		need = "write"
+	}
+	for _, c := range caller {
+		if c == need || (need == "read" && c == "write") {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *handlers) listApiKeys(w http.ResponseWriter, r *http.Request) {

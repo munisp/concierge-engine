@@ -60,7 +60,7 @@ export default function Aging() {
       setReceipt(await api.post<DunningReceipt>("/v1/dunning/run", {}));
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "dunning run failed");
+      setError(e instanceof Error ? e.message : "Couldn't send the reminders.");
     } finally {
       setBusy(false);
     }
@@ -96,17 +96,17 @@ export default function Aging() {
         <span className="row" style={{ gap: 8, alignItems: "center" }}>
           {receipt && (
             <span className="muted">
-              dunning: {receipt.sent} sent · {receipt.skipped} skipped/failed
+              Reminders: {receipt.sent} sent · {receipt.skipped} not sent
             </span>
           )}
           <button disabled={busy} onClick={() => void runDunning()}>
-            {busy ? "Running…" : "Run dunning sweep"}
+            {busy ? "Sending…" : "Send payment reminders now"}
           </button>
         </span>
       </div>
       <p className="muted">
-        Issued partner statements vs {report.terms_days}-day payment terms — derived from live
-        folios on every load. Disputed statements get no reminders until resolved. Manage a partner's statements under <Link to="/partners">Partners</Link>.
+        Issued partner statements against {report.terms_days}-day payment terms, worked out afresh each time
+        you open this page. Disputed statements get no reminders until resolved. Manage a partner's statements under <Link to="/partners">Partners</Link>.
       </p>
 
       {byCurrency.size > 0 && (
@@ -125,7 +125,7 @@ export default function Aging() {
       <PagedTable>
         <thead>
           <tr>
-            <th>Partner</th><th>CCY</th><th>Open</th><th>Current</th>
+            <th>Partner</th><th>Currency</th><th>Open statements</th><th>Current</th>
             <th>1–7d</th><th>8–30d</th><th>30+d</th><th>Total</th><th>Disputed</th><th>Oldest</th>
           </tr>
         </thead>

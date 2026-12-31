@@ -1,6 +1,6 @@
 import { useDefaultCurrency } from "../currency";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { api, errStatus } from "../api";
 import { money } from "../types";
 import PagedTable from "../components/PagedTable";
 
@@ -44,7 +44,7 @@ export default function Incentives() {
 
   useEffect(() => {
     api.get<Settings>("/v1/incentive-settings").then((s) => { setSt(s); setPeriod(periodNow(s.period_kind)); })
-      .catch((e) => setErr(String(e).startsWith("403") ? "Only the business owner can see partner incentives." : msg(e)));
+      .catch((e) => setErr(errStatus(e) === 403 ? "Only the business owner can see partner incentives." : msg(e)));
     api.get<Partner[]>("/v1/partners").then(setPartners).catch(() => undefined);
   }, []);
   const load = () => { if (period) api.get<Row[]>(`/v1/incentives/report?period=${period}`).then(setRows).catch((e) => setErr(msg(e))); };

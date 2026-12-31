@@ -101,7 +101,7 @@ export default function ChangeBooking({ bookingID, onError, onSaved }: { booking
             <div className="field span-2">
               <label htmlFor={`cb-${bookingID}-reason`}>Reason for the change (kept in the history) <span className="req">*</span></label>
               <input id={`cb-${bookingID}-reason`} required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. the guest's flight moved" />
-              <small className="hint">To change the price, use the price change on the booking; it keeps its own record.</small>
+              <small className="hint">This doesn't change the price. To charge the client for something extra, use Costs & extras on the booking.</small>
             </div>
             <div className="form-actions">
               <button type="submit" disabled={busy || !reason.trim() || emailBad}>{busy ? "Saving…" : "Save changes"}</button>

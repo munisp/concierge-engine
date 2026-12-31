@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { apiError } from "../api";
 import { useSearchParams } from "react-router-dom";
 import { fmtDate, fmtDateTime, setBusinessZone } from "../time";
 import PagedTable from "../components/PagedTable";
@@ -173,7 +174,7 @@ async function tokenCall<T>(method: string, path: string, body?: unknown): Promi
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+  if (!resp.ok) throw apiError(resp.status, await resp.text());
   return (await resp.json()) as T;
 }
 

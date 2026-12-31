@@ -328,8 +328,7 @@ export default function Studio() {
                 ))}
               </div>
               <p className="muted" style={{ marginTop: 8 }}>
-                Custom tokens (exact brand colors, font, corners) via the API:
-                PUT /v1/studio/theme with preset "custom" + hex overrides.
+                Need your exact brand colours, font or corners? Ask the platform team to set a custom look for you.
               </p>
               <div className="form">
                 <div className="form-grid">
@@ -472,7 +471,7 @@ export default function Studio() {
               </form>
               {draft && (
                 <div style={{ marginTop: 12 }}>
-                  <p><strong>Engine:</strong> <code>{draft.engine}</code> (labeled provenance — template = deterministic fallback, agent = concierge-agent)</p>
+                  <p><strong>Written by:</strong> {draft.engine === "agent" ? "the AI assistant" : "a standard template (the AI assistant was not available)"}</p>
                   <p><strong>Tagline:</strong> {draft.tagline}</p>
                   <p><strong>Description:</strong> {draft.description}</p>
                   <p><strong>Service copy:</strong> {Object.keys(draft.service_descs).length} services drafted</p>
@@ -715,21 +714,21 @@ export default function Studio() {
         </>) },
         { id: "publish", label: "Publish", content: (<>
             <div className="card">
-              <h2>Deploy &amp; integrate</h2>
+              <h2>Put your site elsewhere</h2>
               <p>
-                <a className="btn" href="/v1/studio/export"
+                <a className="btn" href="#download"
                   onClick={(e) => {
                     // sign-in token + business header needed — fetch as a blob
                     e.preventDefault();
                     openApiFile("/v1/studio/export", "site-export.zip").catch((err) => setErr(String(err)));
-                  }}>Download static export (zip)</a>
+                  }}>Download your website as files (zip)</a>
               </p>
               {integrations && Object.entries(integrations.shapes).map(([k, v]) => (
                 <div key={k} style={{ marginBottom: 14 }}>
                   <h3 style={{ margin: "8px 0 4px" }}>{k.replace(/_/g, " ")}</h3>
                   <p className="muted" style={{ margin: 0 }}>{v.description}</p>
                   {v.iframe && <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, background: "#f5f5f5", padding: 8 }}>{v.iframe}</pre>}
-                  {v.plugin_php && <p className="muted" style={{ fontSize: 12 }}>WordPress: save the plugin as {v.plugin_file}, activate, use <code>{v.shortcode}</code>. Plugin source via GET /v1/studio/integrations.</p>}
+                  {v.plugin_php && <p className="muted" style={{ fontSize: 12 }}>WordPress: save the plugin as {v.plugin_file}, activate, use <code>{v.shortcode}</code>.</p>}
                 </div>
               ))}
             </div>

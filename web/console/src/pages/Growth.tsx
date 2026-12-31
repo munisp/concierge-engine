@@ -113,6 +113,24 @@ type FeeInvoice = {
   currency: string;
 };
 
+// Message results in plain words: never the message service's own error text (manual bug #12).
+const SEND_STATUS: Record<string, string> = { sent: "Sent", failed: "Not sent", held: "Held back", scheduled: "Scheduled",
+  queued: "Waiting to send", sandbox: "Test mode (not delivered)", cancelled: "Cancelled", delivered: "Delivered", read: "Opened" };
+const sendStatus = (st: string) => SEND_STATUS[st] ?? st;
+function sendDetail(st: string, detail?: string): string {
+  const d = (detail ?? "").toLowerCase();
+  if (!d) return "";
+  if (st === "failed") {
+    if (d.includes("not configured")) return "This channel is not set up yet.";
+    if (d.includes("no device")) return "The client has no app installed to receive it.";
+    if (d.includes("422") || d.includes("400")) return "The message service turned it down. Check the client's phone number or e-mail address.";
+    return "The message service didn't accept it. Please try again later.";
+  }
+  if (st === "held") return d.includes("quiet") ? "Held until the client's quiet hours end." : "Held back by the sending rules or a busy service; it can be sent again later.";
+  if (st === "sent") return d === "sandbox" ? "Test mode (not delivered)" : "";
+  return "";
+}
+
 type Send = {
   id: string;
   client_id: string;
@@ -192,6 +210,11 @@ type MarketingLinks = {
 };
 
 const KIND_ORDER = ["page_view", "ad_click", "conversation_started", "request_created", "booking", "outreach_sent", "referral_converted"];
+const KIND_LABEL: Record<string, string> = { page_view: "Website visits", ad_click: "Ad clicks", conversation_started: "Chats started",
+  request_created: "Trip requests", booking: "Bookings", outreach_sent: "Messages sent", referral_converted: "Referrals that booked" };
+const kindLabel = (k: string) => KIND_LABEL[k] ?? k.replace(/[_.]/g, " ");
+const LINK_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok",
+  google: "Google", email: "E-mail", qr: "Printed QR code", web: "Website", sms: "SMS", telegram: "Telegram" };
 
 export default function Growth() {
   const [funnel, setFunnel] = useState<FunnelRow[]>([]);
@@ -430,7 +453,7 @@ export default function Growth() {
         subject: oChannel === "email" ? oSubject || undefined : undefined,
         idempotency_key: `console-${Date.now()}`,
       });
-      setSentMsg(`${o.status}${o.detail ? ` — ${o.detail}` : ""}${o.external_ref ? ` (ref ${o.external_ref})` : ""}`);
+      setSentMsg(`${sendStatus(o.status)}${sendDetail(o.status, o.detail) ? ` — ${sendDetail(o.status, o.detail)}` : ""}`);
       load();
     } catch (e) { setErr(String(e)); }
   };
@@ -441,7 +464,10 @@ export default function Growth() {
   const kindValue = (k: string) => byKind(k).reduce((n, r) => n + r.value_minor, 0);
   const conv = (from: string, to: string) => {
     const f = kindTotal(from), t = kindTotal(to);
-    return f > 0 ? `${((t / f) * 100).toFixed(1)}%` : "—";
+    // Not every request starts in a chat (website form, staff), so the later step can outnumber the earlier one:
+    // show the counts then, never a share over 100% (manual bug #17).
+    if (f === 0) return "—";
+    return t > f ? `${t} from ${f}` : `${((t / f) * 100).toFixed(1)}%`;
   };
 
   const isAmt = (v: string) => /^\d+(\.\d{1,2})?$/.test(v.trim());
@@ -510,28 +536,28 @@ export default function Growth() {
             )}
 
             <div className="card">
-              <h2>Acquisition funnel (first-touch attributed)</h2>
-              {funnel.length === 0 ? <p>No attribution events yet.</p> : (
+              <h2>Where clients come from</h2>
+              {funnel.length === 0 ? <p>Nothing recorded yet.</p> : (
                 <>
                   <p>
                     {kinds.map((k, i) => (
                       <span key={k}>
                         {i > 0 && " → "}
-                        <strong>{k}</strong> {kindTotal(k)}
+                        <strong>{kindLabel(k)}</strong> {kindTotal(k)}
                         {kindValue(k) > 0 && ` (${(kindValue(k) / 100).toFixed(2)})`}
                       </span>
                     ))}
                   </p>
                   <p>
-                    conversation→request <strong>{conv("conversation_started", "request_created")}</strong>
-                    {" · "}request→booking <strong>{conv("request_created", "booking")}</strong>
+                    Chats that became trip requests: <strong>{conv("conversation_started", "request_created")}</strong>
+                    {" · "}Trip requests that became bookings: <strong>{conv("request_created", "booking")}</strong>
                   </p>
                   <PagedTable>
-                    <thead><tr><th>Kind</th><th>Channel</th><th>Campaign</th><th>Count</th><th>Value</th></tr></thead>
+                    <thead><tr><th>Step</th><th>Channel</th><th>Campaign</th><th>Count</th><th>Value</th></tr></thead>
                     <tbody>
                       {funnel.map((r, i) => (
                         <tr key={i}>
-                          <td>{r.kind}</td><td>{r.channel || "—"}</td><td>{r.campaign || "—"}</td>
+                          <td>{kindLabel(r.kind)}</td><td>{r.channel ? (LINK_CHANNEL[r.channel.toLowerCase()] ?? r.channel) : "—"}</td><td>{r.campaign || "—"}</td>
                           <td>{r.count}</td><td>{r.value_minor > 0 ? (r.value_minor / 100).toFixed(2) : "—"}</td>
                         </tr>
                       ))}
@@ -546,21 +572,22 @@ export default function Growth() {
               {links ? (
                 <>
                   {links.active_campaign && (
-                    <p className="ok">Campaign window active: <strong>{links.active_campaign}</strong> — all CTAs stamp it as utm_campaign.</p>
+                    <p className="ok">Campaign running: <strong>{links.active_campaign}</strong>. Every booking button and link is marked with it.</p>
                   )}
                   <PagedTable>
-                    <thead><tr><th>Channel</th><th>Capture link</th></tr></thead>
+                    <thead><tr><th>Channel</th><th>Booking link</th></tr></thead>
                     <tbody>
                       {Object.entries(links.capture_links).map(([ch, url]) => (
                         <tr key={ch}>
-                          <td>{ch}</td>
-                          <td><code style={{ fontSize: 11 }}>{url}</code></td>
+                          <td>{LINK_CHANNEL[ch.toLowerCase()] ?? ch}</td>
+                          <td><button className="secondary small" onClick={() => void navigator.clipboard?.writeText(url)}>Copy link</button>{" "}
+                            <a href={url} target="_blank" rel="noreferrer">Open</a></td>
                         </tr>
                       ))}
                     </tbody>
                   </PagedTable>
                 </>
-              ) : <p className="muted">Link builder unavailable.</p>}
+              ) : <p className="muted">The links can't be shown right now.</p>}
             </div>
 
         </>) },
@@ -1031,29 +1058,27 @@ export default function Growth() {
                       {s.body && <div className="bubble-body">{s.body}</div>}
                       <div className="bubble-foot">
                         <span className={`chip chip-${s.status}`}>
-                          {s.status}{s.status === "scheduled" && s.scheduled_for
+                          {sendStatus(s.status)}{s.status === "scheduled" && s.scheduled_for
                             ? ` · ${fmtDateTime(s.scheduled_for)}` : ""}
                         </span>
-                        {s.detail ? ` ${s.detail}` : ""} · {fmtDateTime(s.created_at)}
-                        {s.external_ref ? ` · ${s.external_ref.slice(0, 14)}` : ""}
+                        {sendDetail(s.status, s.detail) ? ` ${sendDetail(s.status, s.detail)}` : ""} · {fmtDateTime(s.created_at)}
                       </div>
                     </div>
                   )} />
                 </div>
               ) : (
                 <PagedTable>
-                  <thead><tr><th>When</th><th>Client</th><th>Channel</th><th>Purpose</th><th>Status</th><th>Detail</th><th>Ref</th></tr></thead>
+                  <thead><tr><th>When</th><th>Client</th><th>Channel</th><th>Purpose</th><th>Status</th><th>Detail</th></tr></thead>
                   <tbody>
                     {newestFirst(sends, "created_at").map((s) => (
                       <tr key={s.id}>
                         <td>{fmtDateTime(s.created_at)}</td>
                         <td>{s.client_id.slice(0, 8)}</td>
-                        <td>{s.channel || "whatsapp"}</td>
+                        <td>{({ whatsapp: "WhatsApp", email: "E-mail", sms: "SMS", push: "App" } as Record<string, string>)[s.channel || "whatsapp"] ?? s.channel}</td>
                         <td>{s.purpose}</td>
-                        <td>{s.status}{s.status === "scheduled" && s.scheduled_for
+                        <td>{sendStatus(s.status)}{s.status === "scheduled" && s.scheduled_for
                           ? ` (${fmtDateTime(s.scheduled_for)})` : ""}</td>
-                        <td>{s.detail || "—"}</td>
-                        <td>{s.external_ref ? s.external_ref.slice(0, 14) : "—"}</td>
+                        <td>{sendDetail(s.status, s.detail) || "—"}</td>
                       </tr>
                     ))}
                   </tbody>

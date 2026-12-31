@@ -22,8 +22,8 @@ export default function EmailFollowUps() {
         <tbody>
           {newestFirst(list, "sent_at").map((n) => (
             <tr key={n.booking_id + n.kind + n.sent_at}>
-              <td>{fmtDateTime(n.sent_at)}</td><td>{KIND[n.kind] ?? n.kind}</td><td><code>{n.booking_id.slice(0, 8)}</code></td>
-              <td>{n.recipients?.join(", ") || "—"}</td><td>{n.follow_up}</td>
+              <td>{fmtDateTime(n.sent_at)}</td><td>{KIND[n.kind] ?? n.kind}</td><td>{n.booking_id.slice(0, 8).toUpperCase()}</td>
+              <td>{n.recipients?.join(", ") || "—"}</td><td>{n.follow_up ? n.follow_up[0].toUpperCase() + n.follow_up.slice(1) : "—"}</td>
             </tr>
           ))}
         </tbody>

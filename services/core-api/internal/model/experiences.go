@@ -22,22 +22,22 @@ type SupplierTerms struct {
 
 // Experience: something a supplier runs that we sell (a wine tour, a boat trip), with when it runs.
 type Experience struct {
-	ID              string   `json:"id"`
-	TenantID        string   `json:"tenant_id"`
-	SupplierID      string   `json:"supplier_id"` // a partner
-	SupplierName    string   `json:"supplier_name,omitempty"`
-	Name            string   `json:"name"`
-	Description     string   `json:"description,omitempty"`
-	PriceMinor      int64    `json:"price_minor"` // per guest
-	CostMinor       int64    `json:"cost_minor"`  // per guest, paid to the supplier
-	Currency        string   `json:"currency"`
-	Weekdays        []int    `json:"weekdays"`    // 0 = Sunday … 6 = Saturday; empty = every day
-	StartTimes      []string `json:"start_times"` // "09:30", in the business's time zone
-	DurationMinutes int      `json:"duration_minutes"`
-	Capacity        int      `json:"capacity"`   // guests per start time
-	LeadHours       int      `json:"lead_hours"` // book at least this long before
-	AddonFor        []string `json:"addon_for,omitempty"` // offer it with bookings of these services (verticals); empty = with any
-	Active          bool     `json:"active"`
+	ID              string    `json:"id"`
+	TenantID        string    `json:"tenant_id"`
+	SupplierID      string    `json:"supplier_id"` // a partner
+	SupplierName    string    `json:"supplier_name,omitempty"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description,omitempty"`
+	PriceMinor      int64     `json:"price_minor"` // per guest
+	CostMinor       int64     `json:"cost_minor"`  // per guest, paid to the supplier
+	Currency        string    `json:"currency"`
+	Weekdays        []int     `json:"weekdays"`    // 0 = Sunday … 6 = Saturday; empty = every day
+	StartTimes      []string  `json:"start_times"` // "09:30", in the business's time zone
+	DurationMinutes int       `json:"duration_minutes"`
+	Capacity        int       `json:"capacity"`            // guests per start time
+	LeadHours       int       `json:"lead_hours"`          // book at least this long before
+	AddonFor        []string  `json:"addon_for,omitempty"` // offer it with bookings of these services (verticals); empty = with any
+	Active          bool      `json:"active"`
 	CreatedAt       time.Time `json:"created_at"`
 }
 
@@ -64,4 +64,5 @@ type ExperienceBooking struct {
 const (
 	ExperienceBooked    = "BOOKED"
 	ExperienceCancelled = "CANCELLED"
+	ExperienceFailed    = "FAILED" // the add did not complete (its price could not be put on the booking)
 )

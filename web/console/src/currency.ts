@@ -47,5 +47,15 @@ export function useDefaultCurrency(value: string, set: (c: string) => void) {
 
 /** The currency choices for a form: the business's own first, then the usual ones. */
 export function currencyChoices(biz: string): string[] {
-  return [...new Set([biz, "EUR", "USD", "GBP", "NGN"].filter(Boolean))];
+  // A euro business is not offered naira (manual bug #15); a naira business keeps the usual choices.
+  const usual = biz === "NGN" ? ["USD", "GBP", "EUR"] : ["EUR", "GBP", "USD"];
+  return [...new Set([biz, ...usual].filter(Boolean))];
+}
+
+/** An example phone number start for the business's country (from its currency), for form hints. */
+export function phoneExample(biz: string): string {
+  if (biz === "NGN") return "+234…";
+  if (biz === "GBP") return "+44…";
+  if (biz === "USD") return "+1…";
+  return "+351…";
 }

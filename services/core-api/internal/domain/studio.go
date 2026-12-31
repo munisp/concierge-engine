@@ -540,6 +540,35 @@ func generateFAQs(t *model.Tenant, services []model.CatalogService, areas []mode
 	return faqs
 }
 
+// LiveFAQs keeps the generated answers of saved FAQs current: an answer the platform wrote from facts (the
+// areas served, how many services) is written again from today's facts when the page is shown, so it never
+// lists areas since removed or an old service count (manual bug #19). FAQs the business wrote stay as written.
+func LiveFAQs(t *model.Tenant, saved []model.SiteFAQ, services []model.CatalogService, areas []model.ServiceArea, liveRails []string) []model.SiteFAQ {
+	fresh := map[string]string{}
+	for _, f := range generateFAQs(t, services, areas, liveRails) {
+		fresh[f.Q] = f.A
+	}
+	out := make([]model.SiteFAQ, 0, len(saved))
+	for _, f := range saved {
+		switch {
+		case f.Q == "Where does "+t.Name+" operate?" && strings.HasPrefix(f.A, "We currently serve "):
+			a, ok := fresh[f.Q]
+			if !ok {
+				continue // no areas any more: the question is dropped, not answered with old ones
+			}
+			f.A = a
+		case f.Q == "What services are available?" && strings.HasPrefix(f.A, "The catalog lists "):
+			a, ok := fresh[f.Q]
+			if !ok {
+				continue
+			}
+			f.A = a
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 // defaultStudioLocale mirrors the locale defaulting in GenerateContent:
 // first configured locale, else "en".
 func defaultStudioLocale(t *model.Tenant) string {

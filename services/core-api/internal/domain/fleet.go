@@ -540,8 +540,15 @@ func (svc *FleetService) assignment(ctx context.Context, tenantID, id string) (*
 	return nil, httpx.ErrNotFound
 }
 
-func actualsFrom(a *model.Assignment, log []model.TripLogEntry, grace int) *model.TripActuals {
-	act := &model.TripActuals{AssignmentID: a.ID, BookingID: a.BookingID, ScheduledPickup: a.StartAt,
+// actualsFrom: pickup is the booking's pick-up time. The assignment's StartAt is when the chauffeur's block
+// starts, which may be before the pick-up (time to drive there); lateness was measured from it, so a chauffeur
+// who arrived 9 minutes early counted 26 minutes late (manual bug #21). StartAt is used only when the pick-up
+// time is unknown.
+func actualsFrom(a *model.Assignment, log []model.TripLogEntry, grace int, pickup time.Time) *model.TripActuals {
+	if pickup.IsZero() {
+		pickup = a.StartAt
+	}
+	act := &model.TripActuals{AssignmentID: a.ID, BookingID: a.BookingID, ScheduledPickup: pickup,
 		Exceptions: []model.TripLogEntry{}, Log: []model.TripLogEntry{}}
 	for _, e := range log {
 		if e.AssignmentID != a.ID {
@@ -566,8 +573,8 @@ func actualsFrom(a *model.Assignment, log []model.TripLogEntry, grace int) *mode
 			}
 		}
 	}
-	if !act.ArrivedAt.IsZero() && !a.StartAt.IsZero() {
-		if late := act.ArrivedAt.Sub(a.StartAt); late > 0 {
+	if !act.ArrivedAt.IsZero() && !pickup.IsZero() {
+		if late := act.ArrivedAt.Sub(pickup); late > 0 {
 			act.LateMinutes = int(math.Round(late.Minutes()))
 		}
 		on := act.LateMinutes <= grace
@@ -575,8 +582,8 @@ func actualsFrom(a *model.Assignment, log []model.TripLogEntry, grace int) *mode
 	}
 	if !act.OnBoardAt.IsZero() {
 		from := act.ArrivedAt
-		if a.StartAt.After(from) {
-			from = a.StartAt
+		if pickup.After(from) {
+			from = pickup
 		}
 		if !from.IsZero() && act.OnBoardAt.After(from) {
 			act.WaitingMinutes = int(math.Floor(act.OnBoardAt.Sub(from).Minutes()))
@@ -586,6 +593,47 @@ func actualsFrom(a *model.Assignment, log []model.TripLogEntry, grace int) *mode
 		}
 	}
 	return act
+}
+
+// pickupTimes: each assignment's booking pick-up time (first item), by booking id. Missing ones are left out.
+func (svc *FleetService) pickupTimes(ctx context.Context, tenantID string, as []model.Assignment) map[string]time.Time {
+	out := map[string]time.Time{}
+	st := svc.s.Store
+	reqOf := map[string]string{} // request id -> booking id
+	ids := []string{}
+	want := map[string]bool{}
+	for _, a := range as {
+		want[a.BookingID] = true
+	}
+	var bookings []model.Booking
+	if len(as) == 1 { // one trip's actuals: one read, not the whole list
+		if b, err := st.Bookings().Get(ctx, tenantID, as[0].BookingID); err == nil {
+			bookings = []model.Booking{*b}
+		}
+	} else if all, err := st.Bookings().List(ctx, tenantID); err == nil {
+		bookings = all
+	}
+	for _, b := range bookings {
+		if !want[b.ID] || b.RequestID == "" {
+			continue
+		}
+		if _, seen := reqOf[b.RequestID]; !seen {
+			reqOf[b.RequestID] = b.ID
+			ids = append(ids, b.RequestID)
+		}
+	}
+	for start := 0; start < len(ids); start += 1000 {
+		got, err := st.Requests().ByIDs(ctx, tenantID, ids[start:min(start+1000, len(ids))])
+		if err != nil {
+			break
+		}
+		for _, r := range got {
+			if len(r.Items) > 0 && r.Items[0].PickupAt > 0 {
+				out[reqOf[r.ID]] = time.Unix(r.Items[0].PickupAt, 0).UTC()
+			}
+		}
+	}
+	return out
 }
 
 func (svc *FleetService) Actuals(ctx context.Context, tenantID, assignmentID string) (*model.TripActuals, error) {
@@ -601,7 +649,7 @@ func (svc *FleetService) Actuals(ctx context.Context, tenantID, assignmentID str
 	if err != nil {
 		return nil, err
 	}
-	return actualsFrom(a, log, st.PunctualityGraceMinutes), nil
+	return actualsFrom(a, log, st.PunctualityGraceMinutes, svc.pickupTimes(ctx, tenantID, []model.Assignment{*a})[a.BookingID]), nil
 }
 
 // ---- reports ----
@@ -776,6 +824,13 @@ func (svc *FleetService) Punctuality(ctx context.Context, tenantID string, from,
 	if err != nil {
 		return nil, err
 	}
+	inPeriod := []model.Assignment{}
+	for i := range all {
+		if all[i].CrewMemberID != "" && !all[i].StartAt.Before(from) && all[i].StartAt.Before(to) {
+			inPeriod = append(inPeriod, all[i])
+		}
+	}
+	pickups := svc.pickupTimes(ctx, tenantID, inPeriod)
 	rows := map[string]*model.PunctualityRow{}
 	late := map[string]int{}
 	for i := range all {
@@ -783,7 +838,7 @@ func (svc *FleetService) Punctuality(ctx context.Context, tenantID string, from,
 		if a.CrewMemberID == "" || a.StartAt.Before(from) || !a.StartAt.Before(to) {
 			continue
 		}
-		act := actualsFrom(a, log, st.PunctualityGraceMinutes)
+		act := actualsFrom(a, log, st.PunctualityGraceMinutes, pickups[a.BookingID])
 		r := rows[a.CrewMemberID]
 		if r == nil {
 			r = &model.PunctualityRow{CrewID: a.CrewMemberID, Name: n.crew[a.CrewMemberID]}

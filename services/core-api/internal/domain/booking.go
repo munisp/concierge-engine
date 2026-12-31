@@ -144,8 +144,37 @@ func (svc *BookingService) Transition(ctx context.Context, tenantID, id string, 
 		if c := svc.s.Cancellations.Record(ctx, tenantID, r.ID, false); c != nil { // DDPortugal BKG-08
 			svc.s.Notices.Dispatch(tenantID, c.BookingID, model.NoticeCancellation, model.NoticeCancellation)
 		}
+		svc.closeCancelledBooking(ctx, tenantID, r.ID)
 	}
 	return r, nil
+}
+
+// closeCancelledBooking: a cancelled booking leaves the dispatch desk. The booking is marked CANCELLED and a
+// trip not yet under way with the guest on board is called off (manual bug #6, 2026-12-31). Advisory: the
+// request's own cancellation already stands.
+func (svc *BookingService) closeCancelledBooking(ctx context.Context, tenantID, requestID string) {
+	b, err := svc.s.Store.Bookings().ForRequest(ctx, tenantID, requestID)
+	if err != nil {
+		return
+	}
+	if err := svc.s.Store.Bookings().UpdateState(ctx, tenantID, b.ID, "CANCELLED"); err != nil {
+		svc.s.Audit.Log(ctx, tenantID, "system", "booking.cancel_state_failed", "booking", b.ID, map[string]any{"error": err.Error()})
+	}
+	list, err := svc.s.Store.Dispatch().ListAssignments(ctx, tenantID)
+	if err != nil || svc.s.Dispatch == nil {
+		return
+	}
+	for _, a := range list {
+		if a.BookingID != b.ID {
+			continue
+		}
+		for _, next := range tripStatusFlow[a.Status] {
+			if next == "CANCELLED_TRIP" {
+				_ = svc.s.Dispatch.UpdateStatus(ctx, tenantID, a.ID, "CANCELLED_TRIP")
+				break
+			}
+		}
+	}
 }
 
 // QuoteRequest runs the instant-quote engine (FR-B2). Shapes that are not

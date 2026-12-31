@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { apiFetch } from "../api";
+import { apiError, apiFetch } from "../api";
 
 // DDPortugal CRM-05: download a console list as a CSV file (owner sign-in only; the server checks).
 export default function ExportCSV({ list, label = "Export CSV" }: { list: string; label?: string }) {
@@ -12,7 +12,7 @@ export default function ExportCSV({ list, label = "Export CSV" }: { list: string
       return;
     }
     if (!resp.ok) {
-      setMsg(`Export failed (${resp.status}).`);
+      setMsg(apiError(resp.status, await resp.text()).message);
       return;
     }
     const name = /filename="([^"]+)"/.exec(resp.headers.get("Content-Disposition") ?? "")?.[1] ?? `${list}.csv`;

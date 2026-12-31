@@ -44,6 +44,10 @@ func TestCancellationFees(t *testing.T) {
 	if err != nil || c0.Kind != model.CancelKindFree || c0.FeeMinor != 0 || c0.BilledTo != "partner_statement" {
 		t.Fatalf("no policy: %+v %v", c0, err)
 	}
+	// Manual bug #6: the cancelled booking leaves the desk.
+	if bk, err := s.Store.Bookings().Get(ctx, tenantID, b0.ID); err != nil || bk.State != "CANCELLED" {
+		t.Fatalf("booking state after cancel: %+v %v", bk, err)
+	}
 
 	// Late: free window larger than the time to pickup → 50% of 9000.
 	setCancelPolicy(t, s, tenantID, &model.CancellationPolicy{FreeHours: 24 * 30, LateFeePct: 50, NoShowFeePct: 100})

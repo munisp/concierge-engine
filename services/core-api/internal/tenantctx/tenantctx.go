@@ -171,7 +171,10 @@ func scopeOK(r *http.Request, scopes []string) bool {
 		if has(scopes, "webhooks:manage") {
 			return true
 		}
-		return has(scopes, "finance") && financeOwnerRead(r) // DDPortugal ROLE-08
+		// DDPortugal ROLE-08: finance reads these and records incentive awards (in its write list), but the
+		// owner-only check runs first, so the award write is allowed here too.
+		return has(scopes, "finance") && (financeOwnerRead(r) ||
+			(r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/incentives/awards")))
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return has(scopes, "read")

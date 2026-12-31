@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LOCALES, ZONE_LABEL, zoneLabel } from "../labels";
 import { api } from "../api";
 import { isOwner } from "../auth";
 import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
@@ -162,12 +163,12 @@ export default function Clients() {
   const erase = async () => {
     if (!view) return;
     if (!window.confirm(
-      "Erase this client? Identity is scrubbed permanently (GDPR Art. 17 / CCPA). " +
-      "Booking and payment history is kept anonymized for accounting. This cannot be undone.")) return;
+      "Erase this client? Their name and contact details are deleted for good (their right to be forgotten). " +
+      "Booking and payment history is kept without their name, for the accounts. This cannot be undone.")) return;
     setErr(""); setMsg("");
     try {
       await api.post(`/v1/clients/${view.client.id}/erase`, {});
-      setMsg("client erased — identity scrubbed, financial history retained anonymized");
+      setMsg("Client erased. Their personal details are gone; the booking and payment history is kept without their name.");
       open360(view.client.id);
     } catch (e) { setErr(String(e)); }
   };
@@ -235,18 +236,18 @@ export default function Clients() {
 
             {view.client.erased_at && (
               <p className="error">
-                Erased {fmtDate(view.client.erased_at)} — GDPR/CCPA
-                tombstone. No further processing or contact permitted.
+                Erased {fmtDate(view.client.erased_at)} at the client's request. They may not be contacted
+                and their details may not be used again.
               </p>
             )}
 
-            <h3>Identity checks (KYC)</h3>
+            <h3>Identity checks</h3>
             <div className="row">
-              <button className="secondary" onClick={startKyc} disabled={!!view.client.erased_at}>Start a KYC check</button>
-              <span className="muted">Client ID <code>{view.client.id}</code></span>
+              <button className="secondary" onClick={startKyc} disabled={!!view.client.erased_at}>Start an identity check</button>
+
             </div>
 
-            <h3>Data rights (GDPR / CCPA)</h3>
+            <h3>The client's data rights</h3>
             <div className="row">
               {isOwner() ? <button onClick={exportData}>Export all data (JSON)</button>
                 : <span className="muted">The business owner can export this client's data.</span>}
@@ -268,14 +269,22 @@ export default function Clients() {
                     <input id="cl-email" type="email" placeholder="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label htmlFor="cl-locale">Locale</label>
-                    <input id="cl-locale" placeholder="locale (en-NG)" value={fLocale} onChange={(e) => setFLocale(e.target.value)} />
-                    <small className="hint">Language and region, e.g. en-NG or pt-PT.</small>
+                    <label htmlFor="cl-locale">Language</label>
+                    <select id="cl-locale" value={fLocale} onChange={(e) => setFLocale(e.target.value)}>
+                      <option value="">Not set</option>
+                      {fLocale && !LOCALES.some(([k]) => k === fLocale) && <option value={fLocale}>{fLocale}</option>}
+                      {LOCALES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    </select>
+                    <small className="hint">The language their messages are written in.</small>
                   </div>
                   <div className="field">
                     <label htmlFor="cl-tz">Time zone</label>
-                    <input id="cl-tz" placeholder="timezone (Africa/Lagos)" value={fTz} onChange={(e) => setFTz(e.target.value)} />
-                    <small className="hint">e.g. Africa/Lagos or Europe/Lisbon.</small>
+                    <select id="cl-tz" value={fTz} onChange={(e) => setFTz(e.target.value)}>
+                      <option value="">Not set</option>
+                      {fTz && !ZONE_LABEL[fTz] && <option value={fTz}>{zoneLabel(fTz)}</option>}
+                      {Object.keys(ZONE_LABEL).map((z) => <option key={z} value={z}>{zoneLabel(z)}</option>)}
+                    </select>
+                    <small className="hint">Where the client lives, for the times in their messages.</small>
                   </div>
                 </div>
               </fieldset>

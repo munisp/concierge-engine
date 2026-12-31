@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { carClass } from "../labels";
+import { apiError } from "../api";
 import { useSearchParams } from "react-router-dom";
 import LiveMap, { type LatLng } from "../components/LiveMap";
 import { fmtDateTime, fmtTime, setBusinessZone } from "../time";
@@ -66,7 +68,7 @@ async function tokenCall<T>(method: string, path: string, body?: unknown): Promi
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+  if (!resp.ok) throw apiError(resp.status, await resp.text());
   return (await resp.json()) as T;
 }
 
@@ -174,7 +176,7 @@ export default function Track() {
           <h1>{cancelled ? "Your booking was cancelled" : "Your booking is confirmed"}</h1>
           {view.pickup_at > 0 && <p className="link-sub">{fmtDateTime(view.pickup_at)}</p>}
           <RouteLine pickup={view.pickup_address} dropoff={view.dropoff_address} />
-          {view.vehicle_class && <div className="fact-chips"><span>Car <strong>{view.vehicle_class}</strong></span></div>}
+          {view.vehicle_class && <div className="fact-chips"><span>Car <strong>{carClass(view.vehicle_class)}</strong></span></div>}
           {!cancelled && <p className="link-note">Your chauffeur's name, car and a live map appear here once your chauffeur is assigned.</p>}
         </section>
       )}

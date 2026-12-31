@@ -16,6 +16,10 @@ import PagedList from "./PagedList";
 const KINDS: [string, string][] = [["sedan", "Saloon (sedan)"], ["suv", "SUV"], ["van", "Van / MPV"], ["minibus", "Minibus"], ["coach", "Coach"]];
 const kindName = (k: string) => KINDS.find(([v]) => v === k)?.[1] ?? k;
 const STYLES: [string, string][] = [["quiet", "Quiet"], ["light", "Light chat"], ["chatty", "Chatty"]];
+// Older records hold other words (some typed in Portuguese): shown as the same plain labels (manual bug #18).
+const STYLE_LABEL: Record<string, string> = { ...Object.fromEntries(STYLES), discreet: "Discreet", discreto: "Discreet",
+  familiar: "Friendly", friendly: "Friendly", formal: "Formal", silencioso: "Quiet", conversador: "Chatty" };
+const styleLabel = (v: string) => STYLE_LABEL[v.toLowerCase()] ?? v;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const cleanPhone = (v: string) => v.replace(/[\s().-]/g, "");
 
@@ -270,7 +274,15 @@ function EditCar({ car, onClose, onSaved }: { car: FleetResource; onClose: () =>
 // ───────── Chauffeurs ─────────
 
 function VehiclePicker({ fleet, value, onChange }: { fleet: FleetResource[]; value: string[]; onChange: (v: string[]) => void }) {
-  const own = fleet.filter((f) => !f.partner_id);
+  // Only cars in use are offered, each plate once (manual bug #22). A switched-off car already ticked stays
+  // listed, marked, so it can be unticked.
+  const seen = new Set<string>();
+  const own = fleet.filter((f) => !f.partner_id && (f.active || value.includes(f.id))).filter((f) => {
+    const k = (f.plate || f.label || f.id).replace(/\s+/g, "").toUpperCase();
+    if (seen.has(k) && !value.includes(f.id)) return false;
+    seen.add(k);
+    return true;
+  });
   if (own.length === 0) return <p className="muted" style={{ margin: 0 }}>Add cars first to limit which ones this chauffeur drives.</p>;
   return (
     <div className="check-list" role="group" aria-label="Cars this chauffeur may drive">
@@ -278,7 +290,7 @@ function VehiclePicker({ fleet, value, onChange }: { fleet: FleetResource[]; val
         <label key={f.id}>
           <input type="checkbox" checked={value.includes(f.id)}
             onChange={(e) => onChange(e.target.checked ? [...value, f.id] : value.filter((x) => x !== f.id))} />
-          {f.label}{f.plate ? ` · ${f.plate}` : ""}
+          {f.label}{f.plate ? ` · ${f.plate}` : ""}{!f.active && <span className="muted"> (switched off)</span>}
         </label>
       ))}
     </div>
@@ -433,7 +445,7 @@ function Chauffeurs({ crew, fleet, onChanged, onError }: {
               <span>{c.email || <span className="missing">No e-mail</span>}</span>
               <span>{c.vehicle_ids?.length ? `Drives ${carNames(c.vehicle_ids)}` : "Drives any car"}</span>
               {c.languages?.length ? <span>Speaks {c.languages.join(", ")}</span> : null}
-              {c.styles?.length ? <span>{c.styles.join(" / ")} style</span> : null}
+              {c.styles?.length ? <span><span>Style:</span> {c.styles.map((v, i) => <span key={v}>{i > 0 && " / "}<span>{styleLabel(v)}</span></span>)}</span> : null}
               {c.certificates?.length ? <span>{c.certificates.join(", ")}</span> : null}
             </p>
             {editing === c.id && <EditChauffeur c={c} fleet={fleet} onClose={() => { setEditing(""); refs.current[c.id]?.focus(); }}

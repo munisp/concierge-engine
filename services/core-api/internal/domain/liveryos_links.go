@@ -117,7 +117,7 @@ func (l *LiveryOSLinker) Connect(ctx context.Context, tenantID string) (*model.L
 	}
 	market := MarketForCurrency(t.PricingRules.Currency)
 	if market == "" {
-		return nil, &FieldError{"liveryos", fmt.Sprintf("LiveryOS has fleets in euros and naira only; this business works in %s.", t.PricingRules.Currency)}
+		return nil, &FieldError{"liveryos", fmt.Sprintf("LiveryOS does not take businesses that work in %s.", t.PricingRules.Currency)}
 	}
 	fleetID := FleetIDFor(t.Slug)
 	if prev, err := l.s.Store.LiveryOSLinks().Get(ctx, tenantID); err == nil {

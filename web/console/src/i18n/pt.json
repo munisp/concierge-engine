@@ -2018,5 +2018,8 @@
   "Card payments are in test mode: payment links work, but no real money is taken. The platform team switches on real payments.": "Os pagamentos com cartão estão em modo de teste: os links de pagamento funcionam, mas não é cobrado dinheiro real. A equipa da plataforma ativa os pagamentos reais.",
   "Tax is set up.": "O imposto está configurado.",
   "A website look is chosen.": "Foi escolhido um visual para o site.",
-  "Can't reach the service. Check your connection and try again.": "Não é possível contactar o serviço. Verifique a ligação e tente novamente."
+  "Can't reach the service. Check your connection and try again.": "Não é possível contactar o serviço. Verifique a ligação e tente novamente.",
+  "Show revoked keys": "Mostrar chaves revogadas",
+  "Revoked": "Revogada",
+  "Comma-separated: read, write, webhooks:manage. Only the business owner can give webhooks:manage.": "Separadas por vírgulas: read, write, webhooks:manage. Só o proprietário da empresa pode dar webhooks:manage."
 }

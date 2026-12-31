@@ -67,6 +67,7 @@ function EventCatalog() {
 
 export default function Integrations() {
   const [keys, setKeys] = useState<ApiKey[]>([]);
+  const [showRevoked, setShowRevoked] = useState(false); // revoked keys are kept for the record, hidden by default
   const [subs, setSubs] = useState<WebhookSub[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [keyName, setKeyName] = useState("");
@@ -195,7 +196,7 @@ export default function Integrations() {
                   <div className="field">
                     <label htmlFor="key-scopes">Scopes</label>
                     <input id="key-scopes" spellCheck={false} value={keyScopes} onChange={(e) => setKeyScopes(e.target.value)} />
-                    <small className="hint">Comma-separated: read, write, webhooks:manage.</small>
+                    <small className="hint">Comma-separated: read, write, webhooks:manage. Only the business owner can give webhooks:manage.</small>
                   </div>
                 </div>
                 <div className="form-actions"><button type="submit" disabled={!keyName}>Create key</button></div>
@@ -205,12 +206,12 @@ export default function Integrations() {
                   <tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Status</th><th /></tr>
                 </thead>
                 <tbody>
-                  {newestFirst(keys, "created_at").map((k) => (
+                  {newestFirst(keys.filter((k) => showRevoked || !k.revoked), "created_at").map((k) => (
                     <tr key={k.id}>
                       <td>{k.name}</td>
                       <td><code>{k.prefix}…</code></td>
                       <td>{k.scopes.join(", ")}</td>
-                      <td>{k.revoked ? "revoked" : "active"}</td>
+                      <td>{k.revoked ? "Revoked" : "Active"}</td>
                       <td>
                         {!k.revoked && (
                           <button onClick={() => void revokeKey(k.id)}>Revoke</button>
@@ -220,6 +221,10 @@ export default function Integrations() {
                   ))}
                 </tbody>
               </PagedTable>
+              {keys.some((k) => k.revoked) && (
+                <label style={{ marginTop: 6 }}><input type="checkbox" checked={showRevoked} onChange={(e) => setShowRevoked(e.target.checked)} />{" "}
+                  Show revoked keys ({keys.filter((k) => k.revoked).length})</label>
+              )}
             </section>
 
         </>) },

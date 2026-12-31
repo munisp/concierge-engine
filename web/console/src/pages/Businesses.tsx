@@ -65,7 +65,7 @@ export default function Businesses() {
                 <tr key={t.id}><td>{t.name}</td><td>{t.slug}</td><td>{cur || "—"}</td><td>{t.time_zone ?? "—"}</td>
                   <td>{link ? <>Connected<div className="muted">Fleet {link.fleet_id} ({link.market})</div></>
                     : !links.configured ? <span className="muted">Not set up on this server</span>
-                    : !LIVERY_CURRENCIES.includes(cur) ? <span className="muted">Euros and naira only</span>
+                    : !LIVERY_CURRENCIES.includes(cur) ? <span className="muted" title={`LiveryOS does not take businesses that work in ${cur}`}>Not offered in this currency</span>
                     : <button className="secondary small" disabled={!!linking} onClick={() => void connect(t)}>
                         {linking === t.id ? "Connecting…" : "Connect to LiveryOS"}</button>}</td>
                   <td><button className="secondary small" onClick={() => open(t.id)}>Open</button></td></tr>);

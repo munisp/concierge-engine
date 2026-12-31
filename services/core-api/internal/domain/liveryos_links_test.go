@@ -96,7 +96,7 @@ func TestApprovedBusinessGetsItsOwnLiveryOSFleet(t *testing.T) {
 	// A business in a currency LiveryOS does not serve is created but not connected.
 	us, err := s.Registrations.CreateDirect(ctx, RegistrationInput{BusinessName: "Hudson Cars", Country: "US",
 		OwnerName: "Amy Lee", Email: "amy@hudson.example"})
-	if err != nil || !strings.HasPrefix(us.LiveryOSStatus, "not connected: LiveryOS has fleets in euros and naira only") {
+	if err != nil || !strings.HasPrefix(us.LiveryOSStatus, "not connected: LiveryOS does not take businesses that work in USD") {
 		t.Fatalf("US business: %v %q", err, us.LiveryOSStatus)
 	}
 	// LiveryOS down: the business still exists, the reason is kept.

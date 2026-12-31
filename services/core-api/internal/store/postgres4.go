@@ -69,6 +69,9 @@ func (s pgCases) Create(ctx context.Context, c *model.Case) error {
 		nilIfEmpty(c.ConversationID), tags,
 		nilIfZero(c.SLADueAt), c.Escalated, nilIfEmpty(c.IdempotencyKey))
 	if err != nil {
+		if isUniqueViolation(err) {
+			return httpx.ErrConflict // the same case sent again (same idempotency key): 409, not 500
+		}
 		return err
 	}
 	return tx.Commit()

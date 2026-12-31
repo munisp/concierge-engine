@@ -117,6 +117,13 @@ type DispatchStore interface {
 	SetFleetDetails(ctx context.Context, tenantID, id string, capacity int, features []string) error
 	SetCrewDetails(ctx context.Context, tenantID, id, email string, vehicleIDs []string) error
 	SetCrewPhoto(ctx context.Context, tenantID, id, photoURL string) error
+	// SetFleetActive / SetCrewActive: switch a car or chauffeur off (not offered or assigned) or back on.
+	SetFleetActive(ctx context.Context, tenantID, id string, active bool) error
+	SetCrewActive(ctx context.Context, tenantID, id string, active bool) error
+	// DeleteFleetResource / DeleteCrewMember: remove one that never had a trip (ErrHasTrips otherwise),
+	// with its documents and shifts; ErrNotFound for another business's record.
+	DeleteFleetResource(ctx context.Context, tenantID, id string) error
+	DeleteCrewMember(ctx context.Context, tenantID, id string) error
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)

@@ -1,6 +1,7 @@
 // Cars and chauffeurs (Dispatch → Fleet and crew), 2026-12-31 redesign: an "Add car" / "Add chauffeur" button opens a
 // sectioned form with checks before anything is sent; each card edits in place with the calls that already exist
-// (POST /v1/dispatch/fleet|crew, PUT …/{id}/plate|details|phone|photo|vetting).
+// (POST /v1/dispatch/fleet|crew, PUT …/{id}/plate|details|phone|photo|vetting|active, DELETE …/{id}).
+// Switch off keeps a car or chauffeur with its history but stops trips going to it; Remove is for one added by mistake.
 // The API keeps no "added on" date for cars or chauffeurs (it lists them by name), so the ones added on this screen
 // are shown first and highlighted; the rest keep the API's order.
 import { useEffect, useRef, useState } from "react";
@@ -41,6 +42,32 @@ function checkEmail(v: string) { return v.trim() && !EMAIL.test(v.trim()) ? "Tha
 const firstError = (e: Errs) => Object.values(e).find(Boolean);
 
 /** The ones added here first (newest first), then the rest in the API's order. */
+// useLifecycle: switch on/off and remove for one list (cars or chauffeurs).
+function useLifecycle(kind: "fleet" | "crew", onChanged: () => Promise<void>, onError: (m: string) => void, setDone: (m: string) => void) {
+  const [busy, setBusy] = useState("");
+  async function toggle(id: string, name: string, active: boolean) {
+    setBusy(id);
+    try {
+      await api.put(`/v1/dispatch/${kind}/${id}/active`, { active });
+      setDone(active ? `${name} is switched on again.` : `${name} is switched off: kept with its history, no new trips.`);
+      await onChanged();
+    } catch (err) { onError(apiMessage(err)); } finally { setBusy(""); }
+  }
+  async function remove(id: string, name: string) {
+    if (!window.confirm(`Remove ${name}? This cannot be undone. If it has had trips, switch it off instead.`)) return;
+    setBusy(id);
+    try {
+      await api.del(`/v1/dispatch/${kind}/${id}`);
+      setDone(`${name} was removed.`);
+      await onChanged();
+    } catch (err) {
+      const m = apiMessage(err);
+      onError(/trips on record/.test(m) ? `${name} has trips on record, so it stays for the history. Switch it off instead.` : m);
+    } finally { setBusy(""); }
+  }
+  return { busy, toggle, remove };
+}
+
 function addedFirst<T extends { id: string }>(rows: T[], added: string[]): T[] {
   const pos = (id: string) => added.indexOf(id);
   const fresh = rows.filter((r) => pos(r.id) >= 0).sort((a, b) => pos(a.id) - pos(b.id));
@@ -81,6 +108,7 @@ function Cars({ fleet, onChanged, onError }: { fleet: FleetResource[]; onChanged
   const [editing, setEditing] = useState("");
   const { refs, focus, isNew } = useFocusNew(added);
   const listRef = useRef<HTMLHeadingElement>(null);
+  const life = useLifecycle("fleet", onChanged, onError, setDone);
 
   function validate(v = f): Errs {
     return { label: v.label.trim() ? (v.label.trim().length > 80 ? "Up to 80 characters." : "") : "Give the car a name staff will recognise.",
@@ -161,17 +189,23 @@ function Cars({ fleet, onChanged, onError }: { fleet: FleetResource[]; onChanged
       )}
       <div className="res-list">
         <PagedList items={rows} empty={<p className="muted">No cars yet. Add your first car to start assigning trips.</p>} render={(c) => (
-          <div key={c.id} className={isNew(c.id) ? "res-item new" : "res-item"} tabIndex={-1} ref={(el) => { refs.current[c.id] = el; }}>
+          <div key={c.id} className={`res-item${isNew(c.id) ? " new" : ""}${c.active ? "" : " off"}`} tabIndex={-1} ref={(el) => { refs.current[c.id] = el; }}>
             <div className="res-top">
               <div>
                 <span className="res-name">{c.label}</span>{" "}
                 <span className="badge">{kindName(c.kind)}</span>{" "}
-                {!c.active && <span className="badge warn">Not in use</span>}{" "}
+                {!c.active && <span className="badge warn">Switched off</span>}{" "}
                 {c.partner_id && <span className="badge">Partner's car</span>}{" "}
                 {isNew(c.id) && <span className="badge good">Just added</span>}
               </div>
               {editing !== c.id && (
-                <div className="res-actions"><button type="button" className="secondary small" onClick={() => setEditing(c.id)}>Edit</button></div>
+                <div className="res-actions">
+                  <button type="button" className="secondary small" onClick={() => setEditing(c.id)}>Edit</button>
+                  <button type="button" className="secondary small" disabled={life.busy === c.id} aria-label={`${c.active ? "Switch off" : "Switch on"} ${c.label}`}
+                    onClick={() => void life.toggle(c.id, c.label, !c.active)}>{c.active ? "Switch off" : "Switch on"}</button>
+                  <button type="button" className="danger secondary small" disabled={life.busy === c.id} aria-label={`Remove ${c.label}`}
+                    onClick={() => void life.remove(c.id, c.label)}>Remove</button>
+                </div>
               )}
             </div>
             <p className="res-meta">
@@ -266,6 +300,7 @@ function Chauffeurs({ crew, fleet, onChanged, onError }: {
   const [vetBusy, setVetBusy] = useState("");
   const { refs, focus, isNew } = useFocusNew(added);
   const listRef = useRef<HTMLHeadingElement>(null);
+  const life = useLifecycle("crew", onChanged, onError, setDone);
 
   function validate(v = f): Errs {
     return { name: v.name.trim() ? (v.name.trim().length > 120 ? "Up to 120 characters." : "") : "Enter the chauffeur's full name.",
@@ -374,12 +409,12 @@ function Chauffeurs({ crew, fleet, onChanged, onError }: {
       )}
       <div className="res-list">
         <PagedList items={rows} empty={<p className="muted">No chauffeurs yet.</p>} render={(c) => (
-          <div key={c.id} className={isNew(c.id) ? "res-item new" : "res-item"} tabIndex={-1} ref={(el) => { refs.current[c.id] = el; }}>
+          <div key={c.id} className={`res-item${isNew(c.id) ? " new" : ""}${c.active ? "" : " off"}`} tabIndex={-1} ref={(el) => { refs.current[c.id] = el; }}>
             <div className="res-top">
               <div>
                 <span className="res-name">{c.full_name}</span>{" "}
                 {c.vetted ? <span className="badge good">Vetted</span> : <span className="badge warn">Not vetted</span>}{" "}
-                {!c.active && <span className="badge warn">Not working</span>}{" "}
+                {!c.active && <span className="badge warn">Switched off</span>}{" "}
                 {isNew(c.id) && <span className="badge good">Just added</span>}
               </div>
               <div className="res-actions">
@@ -387,6 +422,10 @@ function Chauffeurs({ crew, fleet, onChanged, onError }: {
                   ? <button type="button" className="secondary small" disabled={vetBusy === c.id} onClick={() => void setVetted(c, false)}>Remove vetting</button>
                   : <button type="button" className="small" disabled={vetBusy === c.id} onClick={() => void setVetted(c, true)}>Mark vetted</button>}
                 {editing !== c.id && <button type="button" className="secondary small" onClick={() => setEditing(c.id)}>Edit</button>}
+                <button type="button" className="secondary small" disabled={life.busy === c.id} aria-label={`${c.active ? "Switch off" : "Switch on"} ${c.full_name}`}
+                  onClick={() => void life.toggle(c.id, c.full_name, !c.active)}>{c.active ? "Switch off" : "Switch on"}</button>
+                <button type="button" className="danger secondary small" disabled={life.busy === c.id} aria-label={`Remove ${c.full_name}`}
+                  onClick={() => void life.remove(c.id, c.full_name)}>Remove</button>
               </div>
             </div>
             <p className="res-meta">

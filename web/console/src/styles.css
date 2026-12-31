@@ -482,6 +482,8 @@ label > input:not([type="checkbox"]):not([type="radio"]), label > select, label 
 .res-head h2, .res-head h3 { margin: 0; }
 .res-list { display: grid; gap: 10px; margin-bottom: 12px; }
 .res-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--panel); min-width: 0; }
+.res-item.off { background: var(--sunk); border-style: dashed; }
+.res-item.off .res-name { color: #5b5f66; }
 .res-item.new { border-color: var(--brass); box-shadow: 0 0 0 3px var(--accent-soft); }
 .res-item:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .res-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

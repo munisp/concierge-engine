@@ -87,7 +87,7 @@ func (svc *TripService) ParseToken(token string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if strings.HasPrefix(payload, clientTokenPrefix) || strings.HasPrefix(payload, quoteTokenPrefix) ||
+	if strings.HasPrefix(payload, clientTokenPrefix) || strings.HasPrefix(payload, bookingTrackPrefix) || strings.HasPrefix(payload, quoteTokenPrefix) ||
 		strings.HasPrefix(payload, partnerTokenPrefix) {
 		return "", "", httpx.ErrForbidden
 	}
@@ -251,6 +251,102 @@ func maskName(full string) string {
 
 const clientTokenPrefix = "track/"
 
+// bookingTrackPrefix (2026-12-30): a tracking link for the whole booking, sent in the confirmation and
+// chauffeur e-mails. Before dispatch it shows the confirmed booking; once a trip is assigned it shows that trip,
+// and it follows the booking to a new chauffeur. Like the client link it can never drive a trip.
+const bookingTrackPrefix = "trackb/"
+
+// BookingTrackTokenFor mints the booking-level tracking token.
+func (svc *TripService) BookingTrackTokenFor(tenantID, bookingID string) string {
+	payload := bookingTrackPrefix + tenantID + "/" + bookingID
+	mac := hmac.New(sha256.New, svc.secret)
+	mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+// resolveClientToken: (tenant, assignment, booking) for a trip or booking tracking link. A booking link gives the
+// booking's current trip (the newest one not cancelled), or no assignment before dispatch.
+func (svc *TripService) resolveClientToken(ctx context.Context, token string) (string, string, string, error) {
+	_, _, payload, err := svc.parseAny(token)
+	if err != nil {
+		return "", "", "", err
+	}
+	if rest, ok := strings.CutPrefix(payload, clientTokenPrefix); ok {
+		t, a, err := splitPayload(rest)
+		return t, a, "", err
+	}
+	rest, ok := strings.CutPrefix(payload, bookingTrackPrefix)
+	if !ok {
+		return "", "", "", httpx.ErrForbidden
+	}
+	t, b, err := splitPayload(rest)
+	if err != nil {
+		return "", "", "", err
+	}
+	list, err := svc.s.Store.Dispatch().AssignmentsForBookings(ctx, t, []string{b})
+	if err != nil {
+		return "", "", "", err
+	}
+	var best *model.Assignment
+	for i := range list {
+		if list[i].Status == "CANCELLED_TRIP" {
+			continue
+		}
+		if best == nil || list[i].CreatedAt.After(best.CreatedAt) {
+			best = &list[i]
+		}
+	}
+	if best == nil {
+		return t, "", b, nil
+	}
+	return t, best.ID, b, nil
+}
+
+// ClientAssignment: the trip behind a tracking link (trip or booking link), for the tracking page's actions
+// (review, preferences, music). Not found before a trip is assigned.
+func (svc *TripService) ClientAssignment(ctx context.Context, token string) (string, string, error) {
+	t, a, _, err := svc.resolveClientToken(ctx, token)
+	if err != nil {
+		return "", "", err
+	}
+	if a == "" {
+		return "", "", httpx.ErrNotFound
+	}
+	return t, a, nil
+}
+
+// bookingOnlyView: what a booking link shows before any trip is assigned — the booking itself.
+func (svc *TripService) bookingOnlyView(ctx context.Context, tenantID, bookingID string) (*TrackView, error) {
+	b, err := svc.s.Store.Bookings().Get(ctx, tenantID, bookingID)
+	if err != nil {
+		return nil, httpx.ErrNotFound
+	}
+	view := &TrackView{Status: "CONFIRMED", TimeZone: svc.s.ZoneName(ctx, tenantID)}
+	if sr, err := svc.s.Store.Requests().Get(ctx, tenantID, b.RequestID); err == nil {
+		if sr.State == model.StateCancelled {
+			view.Status = "CANCELLED_TRIP"
+		}
+		if len(sr.Items) > 0 {
+			it := sr.Items[0]
+			view.Pickup, view.Dropoff, view.PickupAt, view.VehicleClass = it.PickupAddress, it.DropoffAddress, it.PickupAt, it.VehicleClass
+		}
+	}
+	if b.State == "CANCELLED" {
+		view.Status = "CANCELLED_TRIP"
+	}
+	if view.PickupAt > 0 {
+		hours := DefaultTrackingLinkHours
+		if t, err := svc.s.Store.Tenants().Get(ctx, tenantID); err == nil && t.DispatchConfig.TrackingLinkHours > 0 {
+			hours = t.DispatchConfig.TrackingLinkHours
+		}
+		view.ExpiresAt = time.Unix(view.PickupAt, 0).Add(time.Duration(hours) * time.Hour)
+		if svc.s.Now().After(view.ExpiresAt) {
+			return &TrackView{Status: view.Status, TimeZone: view.TimeZone, Expired: true, ExpiresAt: view.ExpiresAt}, nil
+		}
+	}
+	return view, nil
+}
+
 // ------------------------------------------------------------- partner portal (Phase 57)
 //
 // The partner side of the network: the same HMAC token discipline as the
@@ -385,9 +481,12 @@ type TrackPosition struct {
 
 // Track renders the client view for a verified tracking token.
 func (svc *TripService) Track(ctx context.Context, token string) (*TrackView, error) {
-	tenantID, assignmentID, err := svc.ParseClientToken(token)
+	tenantID, assignmentID, bookingID, err := svc.resolveClientToken(ctx, token)
 	if err != nil {
 		return nil, err
+	}
+	if assignmentID == "" {
+		return svc.bookingOnlyView(ctx, tenantID, bookingID)
 	}
 	assignments, err := svc.s.Store.Dispatch().ListAssignments(ctx, tenantID)
 	if err != nil {

@@ -147,6 +147,23 @@ func (h *handlers) scrubMediaRefs(ctx context.Context, tenantID, id string) erro
 			}
 		}
 	}
+	// Guest e-mails (DDPortugal, 2026-12-30): the business logo and chauffeur photos uploaded here.
+	suffix := "/media/" + id
+	if st, err := h.svc.Store.Notices().GetSettings(ctx, tenantID); err == nil && strings.HasSuffix(st.LogoURL, suffix) {
+		st.LogoURL = ""
+		if err := h.svc.Store.Notices().PutSettings(ctx, st); err != nil {
+			return err
+		}
+	}
+	if crew, err := h.svc.Store.Dispatch().ListCrew(ctx, tenantID); err == nil {
+		for _, c := range crew {
+			if strings.HasSuffix(c.PhotoURL, suffix) {
+				if err := h.svc.Store.Dispatch().SetCrewPhoto(ctx, tenantID, c.ID, ""); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	t, err := h.svc.Store.Tenants().Get(ctx, tenantID)
 	if err != nil {
 		return err
@@ -246,6 +263,9 @@ func (h *handlers) updateCatalogService(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.Currency != nil {
 		v, err := domain.CleanCatalogCurrency(*body.Currency)
+		if err == nil {
+			v, err = h.svc.MatchBusinessCurrency(r.Context(), svc.TenantID, v)
+		}
 		if err != nil {
 			httpx.WriteError(w, err)
 			return

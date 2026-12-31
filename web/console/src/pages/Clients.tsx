@@ -3,6 +3,9 @@ import { api } from "../api";
 import { isOwner } from "../auth";
 import { fmtDate, fmtDateTime, zonedInputToMs } from "../time";
 import ExportCSV from "../components/ExportCSV";
+import Tabs from "../components/Tabs";
+import PagedTable from "../components/PagedTable";
+import { newestFirst } from "../lists";
 
 // Phase 15 CRM console: client search, profile enrichment, consent
 // management, the 360 view, and duplicate merge.
@@ -70,10 +73,12 @@ export default function Clients() {
   // Phase 44: consent evidence timeline
   const [consentHistory, setConsentHistory] = useState<ConsentEvent[]>([]);
 
-  const search = async () => {
-    setErr(""); setResults([]); setView(null);
+  // The whole client book shows when the page opens; typing narrows it.
+  useEffect(() => { void search(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const search = async (words = q) => {
+    setErr(""); setView(null);
     try {
-      setResults(await api.get<Client[]>(`/v1/clients?q=${encodeURIComponent(q)}`));
+      setResults(await api.get<Client[]>(`/v1/clients?q=${encodeURIComponent(words.trim())}`));
     } catch (e) { setErr(String(e)); }
   };
 
@@ -186,17 +191,18 @@ export default function Clients() {
       {msg && <p className="ok">{msg}</p>}
 
       <div className="card">
-        <h2>Search</h2>
-        <div className="row">
-          <input placeholder="name, email or phone" value={q} onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && search()} />
-          <button onClick={search}>Search</button>
-        </div>
+        <h2>{q.trim() ? <>Clients matching “{q.trim()}”</> : results.length >= 2000 ? "All clients (newest 2,000; search to find older ones)" : `All clients (${results.length})`}</h2>
+        <form className="form-inline row" role="search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+          <input type="search" aria-label="Search clients" placeholder="name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+          <button type="submit">Search</button>
+          {q && <button type="button" className="secondary" onClick={() => { setQ(""); void search(""); }}>Show all</button>}
+        </form>
+        {results.length === 0 && <p className="muted">{q.trim() ? "No client matches that." : "No clients yet. Every booking adds its guest here."}</p>}
         {results.length > 0 && (
-          <table>
+          <PagedTable>
             <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Tier</th><th></th></tr></thead>
             <tbody>
-              {results.map((c) => (
+              {newestFirst(results).map((c) => (
                 <tr key={c.id}>
                   <td>{c.full_name || "—"}</td><td>{c.phone || "—"}</td><td>{c.email || "—"}</td>
                   <td>{c.loyalty_tier || "—"}</td>
@@ -204,12 +210,13 @@ export default function Clients() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
         )}
       </div>
 
       {view && (
-        <>
+        <Tabs param="client-tab" tabs={[
+          { id: "profile", label: "Profile and checks", content: (<>
           <div className="card">
             <h2>{view.client.full_name || view.client.id.slice(0, 8)} — 360°</h2>
             <p className="muted">
@@ -248,16 +255,32 @@ export default function Clients() {
               )}
             </div>
 
-            <h3>Profile</h3>
-            <div className="row">
-              <input placeholder="full name" value={fName} onChange={(e) => setFName(e.target.value)} />
-              <input placeholder="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
-            </div>
-            <div className="row">
-              <input placeholder="locale (en-NG)" value={fLocale} onChange={(e) => setFLocale(e.target.value)} />
-              <input placeholder="timezone (Africa/Lagos)" value={fTz} onChange={(e) => setFTz(e.target.value)} />
-              <button onClick={saveProfile}>Save profile</button>
-            </div>
+            <form className="form" onSubmit={(e) => { e.preventDefault(); void saveProfile(); }}>
+              <fieldset className="form-section">
+                <legend>Profile</legend>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="cl-name">Full name</label>
+                    <input id="cl-name" autoComplete="off" placeholder="full name" value={fName} onChange={(e) => setFName(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cl-email">E-mail</label>
+                    <input id="cl-email" type="email" placeholder="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cl-locale">Locale</label>
+                    <input id="cl-locale" placeholder="locale (en-NG)" value={fLocale} onChange={(e) => setFLocale(e.target.value)} />
+                    <small className="hint">Language and region, e.g. en-NG or pt-PT.</small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="cl-tz">Time zone</label>
+                    <input id="cl-tz" placeholder="timezone (Africa/Lagos)" value={fTz} onChange={(e) => setFTz(e.target.value)} />
+                    <small className="hint">e.g. Africa/Lagos or Europe/Lisbon.</small>
+                  </div>
+                </div>
+              </fieldset>
+              <div className="form-actions"><button type="submit">Save profile</button></div>
+            </form>
 
             <h3>Consent</h3>
             <div className="row">
@@ -273,8 +296,8 @@ export default function Clients() {
               <button className="muted" onClick={copyConsentLink}>Copy client self-service link</button>
             </div>
             {consentHistory.length > 0 && (
-              <table><tbody>
-                {consentHistory.map((e) => (
+              <PagedTable><tbody>
+                {newestFirst(consentHistory).map((e) => (
                   <tr key={e.id}>
                     <td>{fmtDateTime(e.created_at)}</td>
                     <td>{e.scope}</td>
@@ -282,23 +305,31 @@ export default function Clients() {
                     <td className="muted">{e.source}{e.detail ? ` — ${e.detail}` : ""}</td>
                   </tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
 
-            <h3>Merge duplicate</h3>
-            <div className="row">
-              <input placeholder="duplicate client id (loser)" value={mergeLoser}
-                onChange={(e) => setMergeLoser(e.target.value)} />
-              <button onClick={merge}>Merge into this client</button>
-            </div>
+            <form className="form" onSubmit={(e) => { e.preventDefault(); void merge(); }}>
+              <fieldset className="form-section">
+                <legend>Merge duplicate</legend>
+                <div className="field span-2">
+                  <label htmlFor="cl-merge">Duplicate client ID <span className="req">*</span></label>
+                  <input id="cl-merge" required placeholder="duplicate client id (loser)" value={mergeLoser}
+                    onChange={(e) => setMergeLoser(e.target.value)} />
+                  <small className="hint">Its bookings, cases and messages move to this client; the duplicate is closed.</small>
+                </div>
+              </fieldset>
+              <div className="form-actions"><button type="submit" disabled={!mergeLoser}>Merge into this client</button></div>
+            </form>
           </div>
 
+          </>) },
+          { id: "history", label: "Bookings and requests", content: (<>
           <div className="card">
             <h2>Commercial history</h2>
             <h3>Requests ({view.requests.length})</h3>
             {view.requests.length > 0 && (
-              <table><tbody>
-                {view.requests.map((r) => (
+              <PagedTable><tbody>
+                {newestFirst(view.requests).map((r) => (
                   <tr key={r.id}><td>{r.id.slice(0, 8)}</td><td>{r.state}</td>
                     <td>{fmtDate(r.created_at)}</td>
                     <td>
@@ -307,60 +338,63 @@ export default function Clients() {
                       <SourceBadge request={r} onChanged={() => open360(view.client.id)} />
                     </td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <h3>Bookings ({view.bookings.length})</h3>
             {view.bookings.length > 0 && (
-              <table><tbody>
-                {view.bookings.map((b) => (
+              <PagedTable><tbody>
+                {newestFirst(view.bookings).map((b) => (
                   <tr key={b.id}><td>{b.id.slice(0, 8)}</td><td>{b.state}</td>
                     <td>{fmtDate(b.created_at)}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
           </div>
 
+          </>) },
+          { id: "service", label: "Cases and messages", content: (<>
           <div className="card">
             <h2>Service &amp; channel history</h2>
             <h3>Cases ({view.cases.length})</h3>
             {view.cases.length > 0 && (
-              <table><tbody>
-                {view.cases.map((c) => (
+              <PagedTable><tbody>
+                {newestFirst(view.cases).map((c) => (
                   <tr key={c.id}><td>{c.priority}</td><td>{c.title}</td><td>{c.state}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <h3>Conversations ({view.conversations.length})</h3>
             {view.conversations.length > 0 && (
-              <table><tbody>
-                {view.conversations.map((c) => (
+              <PagedTable><tbody>
+                {newestFirst(view.conversations).map((c) => (
                   <tr key={c.id}><td>{c.channel}</td><td>{c.state}</td>
                     <td>{fmtDate(c.created_at)}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <RideProfileCard clientID={view.client.id} onSaved={() => open360(view.client.id)} />
             <ChauffeurLinksCard clientID={view.client.id} />
             <JourneyCard clientID={view.client.id} />
             <h3>Preferences ({view.preferences.length})</h3>
             {view.preferences.length > 0 && (
-              <table><tbody>
+              <PagedTable><tbody>
                 {view.preferences.map((p, i) => (
                   <tr key={i}><td>{p.key}</td><td>{p.value}</td><td>{p.consent_scope}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
             <h3>Recent outreach ({view.recent_outreach?.length ?? 0})</h3>
             {(view.recent_outreach ?? []).length > 0 && (
-              <table><tbody>
-                {view.recent_outreach!.map((o) => (
+              <PagedTable><tbody>
+                {newestFirst(view.recent_outreach).map((o) => (
                   <tr key={o.id}><td>{o.purpose}</td><td>{o.status}</td>
                     <td>{fmtDate(o.created_at)}</td></tr>
                 ))}
-              </tbody></table>
+              </tbody></PagedTable>
             )}
           </div>
-        </>
+          </>) },
+        ]} />
       )}
     </div>
   );
@@ -575,7 +609,7 @@ function JourneyCard({ clientID }: { clientID: string }) {
     <>
       <h3>Journey ({legs.length})</h3>
       {legs.length > 0 && (
-        <table><tbody>
+        <PagedTable><tbody>
           {legs.map((l) => (
             <tr key={l.id}>
               <td><span className="badge">{l.kind}</span></td>
@@ -585,28 +619,52 @@ function JourneyCard({ clientID }: { clientID: string }) {
               <td className="muted">{l.source || ""}</td>
             </tr>
           ))}
-        </tbody></table>
+        </tbody></PagedTable>
       )}
-      <div className="row">
-        <select value={kind} onChange={(e) => setKind(e.target.value)}>
-          {JOURNEY_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-        </select>
-        {kind === "flight" ? (
-          <input placeholder="flight no (BA75)" value={flightNo} onChange={(e) => setFlightNo(e.target.value)} />
-        ) : (
-          <input placeholder="title (Eko Hotel)" value={title} onChange={(e) => setTitle(e.target.value)} />
-        )}
-        <input placeholder="origin" value={origin} onChange={(e) => setOrigin(e.target.value)} />
-        <input placeholder="destination" value={destination} onChange={(e) => setDestination(e.target.value)} />
-      </div>
-      <div className="row">
-        <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
-        <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
-        <button onClick={addLeg} disabled={!start || (kind === "flight" ? !flightNo : !title)}>
-          Add leg
-        </button>
-      </div>
-      {err && <p className="error">{err}</p>}
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (start && (kind === "flight" ? flightNo : title)) void addLeg(); }}>
+        <fieldset className="form-section">
+          <legend>Add a journey leg</legend>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor={`jl-kind-${clientID}`}>Kind</label>
+              <select id={`jl-kind-${clientID}`} value={kind} onChange={(e) => setKind(e.target.value)}>
+                {JOURNEY_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+            </div>
+            {kind === "flight" ? (
+              <div className="field">
+                <label htmlFor={`jl-flight-${clientID}`}>Flight number <span className="req">*</span></label>
+                <input id={`jl-flight-${clientID}`} required placeholder="flight no (BA75)" value={flightNo} onChange={(e) => setFlightNo(e.target.value)} />
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor={`jl-title-${clientID}`}>Title <span className="req">*</span></label>
+                <input id={`jl-title-${clientID}`} required placeholder="title (Eko Hotel)" value={title} onChange={(e) => setTitle(e.target.value)} />
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor={`jl-origin-${clientID}`}>Origin</label>
+              <input id={`jl-origin-${clientID}`} placeholder="origin" value={origin} onChange={(e) => setOrigin(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor={`jl-dest-${clientID}`}>Destination</label>
+              <input id={`jl-dest-${clientID}`} placeholder="destination" value={destination} onChange={(e) => setDestination(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor={`jl-start-${clientID}`}>Starts <span className="req">*</span></label>
+              <input id={`jl-start-${clientID}`} type="datetime-local" required value={start} onChange={(e) => setStart(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor={`jl-end-${clientID}`}>Ends</label>
+              <input id={`jl-end-${clientID}`} type="datetime-local" min={start || undefined} value={end} onChange={(e) => setEnd(e.target.value)} />
+            </div>
+          </div>
+        </fieldset>
+        <div className="form-actions">
+          <button type="submit" disabled={!start || (kind === "flight" ? !flightNo : !title)}>Add leg</button>
+        </div>
+        {err && <p className="error" role="alert">{err}</p>}
+      </form>
     </>
   );
 }
@@ -644,8 +702,8 @@ function ChauffeurLinksCard({ clientID }: { clientID: string }) {
   return (
     <>
       <h3>Chauffeur preferences ({links.length})</h3>
-      <table><tbody>
-        {links.map((l) => (
+      <PagedTable><tbody>
+        {newestFirst(links).map((l) => (
           <tr key={l.crew_member_id}>
             <td>{names[l.crew_member_id] ?? l.crew_member_id.slice(0, 8)}</td>
             <td><span className="badge">{l.kind}</span></td>
@@ -653,7 +711,7 @@ function ChauffeurLinksCard({ clientID }: { clientID: string }) {
             <td><button className="secondary" onClick={() => clear(l.crew_member_id)}>Clear</button></td>
           </tr>
         ))}
-      </tbody></table>
+      </tbody></PagedTable>
     </>
   );
 }

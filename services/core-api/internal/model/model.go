@@ -219,6 +219,9 @@ type PricingRules struct {
 	QuoteTTLSeconds    int64   `json:"quote_ttl_seconds"` // default 3600
 	PlatformFeePct     float64 `json:"platform_fee_pct"`  // take rate 0.02–0.05
 	PerKMAdjustmentPct float64 `json:"per_km_adjustment_pct"`
+	// CommissionBase (DDPortugal §6): partner commission is a share of the booking total with VAT ("" or
+	// "gross", the default) or without it ("net").
+	CommissionBase string `json:"commission_base,omitempty"`
 	// ReferralRewardPct is the referrer's reward as a fraction of the
 	// referee's first booking value (Phase 18). Default 0.05 when unset.
 	ReferralRewardPct float64 `json:"referral_reward_pct,omitempty"`
@@ -694,6 +697,11 @@ type FleetResource struct {
 	PartnerID    string  `json:"partner_id,omitempty"`
 	QualityScore float64 `json:"quality_score"`
 	Active       bool    `json:"active"`
+	// DDPortugal FLT-01: seats for passengers (0 = not set) and features such as "child seat" or "wifi".
+	Capacity int      `json:"capacity,omitempty"`
+	Features []string `json:"features,omitempty"`
+	// CreatedAt: when the car was added (newest first on the Fleet page).
+	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
 type CrewMember struct {
@@ -701,6 +709,11 @@ type CrewMember struct {
 	TenantID     string   `json:"tenant_id"`
 	FullName     string   `json:"full_name"`
 	Phone        string   `json:"phone,omitempty"` // shown to the guest with the chauffeur's details
+	// DDPortugal DSP-02 / FLT-02: where the job e-mail goes, and the vehicles this chauffeur may drive (empty = any).
+	Email      string   `json:"email,omitempty"`
+	VehicleIDs []string `json:"vehicle_ids,omitempty"`
+	// PhotoURL: the chauffeur's photo (https) in the "chauffeur assigned" e-mail; empty = none.
+	PhotoURL string `json:"photo_url,omitempty"`
 	Certificates []string `json:"certificates"`
 	// Phase 62 chauffeur matching: declared capabilities the matcher
 	// scores against the rider's validated preference vocabulary.
@@ -713,6 +726,8 @@ type CrewMember struct {
 	// Vetted: a staff member has checked this chauffeur (2026-12-15). Unvetted crew cannot be assigned or
 	// matched. Set only through PUT /v1/dispatch/crew/{id}/vetting, never on create.
 	Vetted bool `json:"vetted"`
+	// CreatedAt: when the chauffeur was added (newest first on the Fleet page).
+	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
 type Assignment struct {

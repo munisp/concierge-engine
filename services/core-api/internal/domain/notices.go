@@ -12,6 +12,7 @@ package domain
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -29,6 +30,8 @@ const DefaultChauffeurHoursBefore = 24
 type NoticeService struct {
 	s        *Services
 	emailURL string
+	waURL    string // tracking-link messages by WhatsApp; empty = not set up
+	smsURL   string // and by SMS
 	sync     bool // tests: send in the caller's goroutine
 }
 
@@ -56,6 +59,15 @@ func (svc *NoticeService) PutSettings(ctx context.Context, n *model.NoticeSettin
 	}
 	if n.DefaultLang != "" && n.DefaultLang != "en" && n.DefaultLang != "pt" {
 		return nil, httpx.ErrValidation
+	}
+	if n.LogoURL != "" && (!strings.HasPrefix(n.LogoURL, "https://") || len(n.LogoURL) > 500 || strings.ContainsAny(n.LogoURL, " \"<>")) {
+		return nil, httpx.ErrValidation
+	}
+	for k, v := range n.Messages {
+		kind, lang, ok := strings.Cut(k, ".")
+		if !ok || !validNoticeKind(kind) || (lang != "en" && lang != "pt") || len(v) > 2000 {
+			return nil, httpx.ErrValidation
+		}
 	}
 	for _, m := range []map[string]string{n.Terms, n.GroundRules} {
 		for k, v := range m {
@@ -85,6 +97,7 @@ func (svc *NoticeService) ForBooking(ctx context.Context, tenantID, bookingID st
 
 // withDelivery (DDPortugal TRK-06) adds the latest delivery report and whether the e-mail needs following up.
 func (svc *NoticeService) withDelivery(ctx context.Context, tenantID string, n *model.BookingNotice) {
+	n.Channel = channelOfKey(n.Key)
 	if n.ExternalRef != "" && svc.s.Receipts != nil {
 		if rs, err := svc.s.Receipts.For(ctx, tenantID, n.ExternalRef); err == nil {
 			for _, r := range rs {
@@ -122,6 +135,9 @@ func (svc *NoticeService) FollowUps(ctx context.Context, tenantID string, days i
 	out := []model.BookingNotice{}
 	for i := range list {
 		n := &list[i]
+		if n.Kind == model.NoticeJob || channelOfKey(n.Key) != "email" {
+			continue // the chauffeur's job e-mail and the tracking-link texts are not e-mails to follow up
+		}
 		svc.withDelivery(ctx, tenantID, n)
 		k := n.BookingID + "/" + n.Kind
 		if n.FollowUp == "" {
@@ -137,7 +153,7 @@ func (svc *NoticeService) FollowUps(ctx context.Context, tenantID string, days i
 
 func validNoticeKind(k string) bool {
 	switch k {
-	case model.NoticeConfirmation, model.NoticeChauffeur, model.NoticeCancellation, model.NoticeOnTheWay, model.NoticeArrived, model.NoticeChanged:
+	case model.NoticeConfirmation, model.NoticeChauffeur, model.NoticeCancellation, model.NoticeOnTheWay, model.NoticeArrived, model.NoticeChanged, model.NoticeJob:
 		return true
 	}
 	return false
@@ -157,6 +173,8 @@ func kindOff(st *model.NoticeSettings, kind string) bool {
 		return st.ArrivedOff
 	case model.NoticeChanged:
 		return st.ChangedOff
+	case model.NoticeJob:
+		return false // the chauffeur always gets the job while guest e-mails are on
 	}
 	return true
 }
@@ -191,7 +209,14 @@ func (svc *NoticeService) Send(ctx context.Context, tenantID, bookingID, kind, k
 	if err != nil {
 		return nil, err
 	}
+	if kind == model.NoticeJob && len(v.To) == 0 {
+		return nil, nil // chauffeur without an e-mail: they see the job on their job page and in the driver app
+	}
 	subject, text, htm := v.render()
+	atts := []map[string]string{}
+	for _, f := range v.files() {
+		atts = append(atts, map[string]string{"filename": f.Name, "content_type": f.ContentType, "content_b64": base64.StdEncoding.EncodeToString(f.Data)})
+	}
 	n := &model.BookingNotice{TenantID: tenantID, BookingID: bookingID, Key: key, Kind: kind, Lang: v.Lang,
 		Recipients: v.To, Subject: subject, SentAt: svc.s.Now()}
 	switch {
@@ -201,7 +226,7 @@ func (svc *NoticeService) Send(ctx context.Context, tenantID, bookingID, kind, k
 		n.Status = "skipped:no-adapter"
 	default:
 		payload, _ := json.Marshal(map[string]any{"tenant_id": tenantID, "to": v.To[0], "cc": append(v.To[1:], ccOf(st, v.To)...),
-			"subject": subject, "body": text, "html": htm, "reply_to": st.ReplyTo, "from_name": v.Business})
+			"subject": subject, "body": text, "html": htm, "reply_to": st.ReplyTo, "from_name": v.Business, "attachments": atts})
 		status, detail, ref := postToAdapter(ctx, svc.emailURL, payload)
 		n.Status, n.ExternalRef = status, ref
 		if status == "sent" && detail == "sandbox" {
@@ -215,6 +240,9 @@ func (svc *NoticeService) Send(ctx context.Context, tenantID, bookingID, kind, k
 	}
 	svc.s.Events.Emit(ctx, tenantID, "booking", bookingID, "notice.sent",
 		map[string]any{"kind": kind, "key": key, "status": n.Status, "recipients": len(n.Recipients), "manual": manual})
+	if !manual {
+		svc.sendLinkMessages(ctx, st, v, key)
+	}
 	return n, nil
 }
 
@@ -240,6 +268,15 @@ func (svc *NoticeService) Preview(ctx context.Context, tenantID, bookingID, kind
 	return s, t, h, v.To, nil
 }
 
+// Files: the attachments that go with an e-mail, as they would go out (lang "" = the guest's language).
+func (svc *NoticeService) Files(ctx context.Context, tenantID, bookingID, kind, lang string) ([]NoticeFile, error) {
+	v, err := svc.gather(ctx, tenantID, bookingID, kind, lang)
+	if err != nil {
+		return nil, err
+	}
+	return v.files(), nil
+}
+
 // SweepChauffeur sends the chauffeur e-mail for trips whose pickup is within the business's window and that
 // have a chauffeur. Every minute per business; a new chauffeur on a trip gets a new e-mail.
 func (svc *NoticeService) SweepChauffeur(ctx context.Context, tenantID string) (int, error) {
@@ -257,7 +294,8 @@ func (svc *NoticeService) SweepChauffeur(ctx context.Context, tenantID string) (
 	}
 	now, sent := svc.s.Now(), 0
 	for _, a := range list {
-		if a.CrewMemberID == "" || (a.Status != "ASSIGNED" && a.Status != "PARTNER_ACCEPTED") {
+		// ACKNOWLEDGED too: a chauffeur who confirms the job within the minute between sweeps must not stop the e-mail.
+		if a.CrewMemberID == "" || (a.Status != "ASSIGNED" && a.Status != "PARTNER_ACCEPTED" && a.Status != "ACKNOWLEDGED") {
 			continue
 		}
 		pickup := a.StartAt
@@ -283,6 +321,8 @@ func (svc *NoticeService) SweepChauffeur(ctx context.Context, tenantID string) (
 type noticeView struct {
 	Kind, Lang, Business, ContactPhone, ContactEmail string
 	TrackURL                                         string // DDPortugal TRK-05: on-the-way and arrived e-mails
+	JobURL                                           string // DDPortugal DSP-02: the chauffeur's job page
+	LogoURL, Account, ChauffeurPhoto, Custom         string // DDPortugal 2026-12-30: as in the business's current e-mails
 	To                                               []string
 	Ref                                              string
 	CreatedOn, Pickup                                time.Time
@@ -292,6 +332,8 @@ type noticeView struct {
 	HoursBefore                                      int
 	Charge                                           *model.CancellationCharge
 	Terms                                            string
+	TenantID, BookingID, ClientID                    string // for the tracking-link messages
+	PartnerSourced                                   bool   // the partner-booking WhatsApp already carried the link
 }
 
 func pickLang(locale, def string) string {
@@ -322,7 +364,9 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 		return nil, err
 	}
 	v := &noticeView{Kind: kind, Business: t.Name, ContactPhone: st.ContactPhone, ContactEmail: st.ReplyTo,
-		Ref: strings.ToUpper(b.ID[:8]), CreatedOn: b.CreatedAt, HoursBefore: st.ChauffeurHoursBefore}
+		Ref: strings.ToUpper(b.ID[:8]), CreatedOn: b.CreatedAt, HoursBefore: st.ChauffeurHoursBefore,
+		TenantID: tenantID, BookingID: bookingID, ClientID: r.ClientID,
+		PartnerSourced: b.SourcePartnerID != "" && b.SourceKind != "" && b.SourceKind != model.SourceDirect}
 	if v.HoursBefore == 0 {
 		v.HoursBefore = DefaultChauffeurHoursBefore
 	}
@@ -347,6 +391,7 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 	if len(r.Items) > 0 {
 		v.Item = r.Items[0]
 		v.Pickup = time.Unix(v.Item.PickupAt, 0).In(zone)
+		add(v.Item.Attributes["guest_email"]) // the guest e-mail typed on a staff booking
 		add(v.Item.BillingEmail)
 		if id := v.Item.Attributes["catalog_service_id"]; id != "" {
 			if cs, err := svc.s.Store.Catalog().Get(ctx, tenantID, id); err == nil {
@@ -360,6 +405,7 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 	if b.SourcePartnerID != "" {
 		if p, err := svc.s.Store.Partners().Get(ctx, tenantID, b.SourcePartnerID); err == nil {
 			v.Company = p.Name
+			v.Account = strings.ToUpper(p.ID[:min(8, len(p.ID))])
 			add(p.Email)
 		}
 	}
@@ -368,6 +414,11 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 		lang = pickLang(locale, st.DefaultLang)
 	}
 	v.Lang = lang
+	// The confirmation and chauffeur e-mails carry the booking's own tracking link: the booking before dispatch,
+	// then its trip live (it follows a change of chauffeur).
+	if kind == model.NoticeConfirmation || kind == model.NoticeChauffeur {
+		v.TrackURL = svc.s.ConsoleBase() + "/track?token=" + svc.s.Trips.BookingTrackTokenFor(tenantID, b.ID)
+	}
 	if a := svc.latestAssignment(ctx, tenantID, b.ID); a != nil {
 		if kind == model.NoticeOnTheWay || kind == model.NoticeArrived {
 			v.TrackURL = svc.s.ConsoleBase() + "/track?token=" + svc.s.Trips.ClientTokenFor(tenantID, a.ID)
@@ -375,7 +426,14 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 		if crew, err := svc.s.Store.Dispatch().ListCrew(ctx, tenantID); err == nil {
 			for _, c := range crew {
 				if c.ID == a.CrewMemberID {
-					v.Chauffeur, v.ChauffeurPhone = c.FullName, c.Phone
+					v.Chauffeur, v.ChauffeurPhone, v.ChauffeurPhoto = c.FullName, c.Phone, c.PhotoURL
+					if kind == model.NoticeJob {
+						v.To = nil
+						if validEmail(c.Email) {
+							v.To = []string{c.Email}
+						}
+						v.JobURL = svc.s.ConsoleBase() + "/chauffeur?token=" + svc.s.Trips.TokenFor(tenantID, a.ID)
+					}
 				}
 			}
 		}
@@ -387,6 +445,9 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 			}
 		}
 	}
+	if kind == model.NoticeJob && v.JobURL == "" {
+		v.To = nil // no chauffeur on the booking: nobody to tell
+	}
 	if kind == model.NoticeCancellation {
 		if c, err := svc.s.Store.Cancellations().Get(ctx, tenantID, b.ID); err == nil {
 			v.Charge = c
@@ -395,6 +456,11 @@ func (svc *NoticeService) gather(ctx context.Context, tenantID, bookingID, kind,
 	src := st.Terms
 	if kind == model.NoticeChauffeur {
 		src = st.GroundRules
+	}
+	v.LogoURL = st.LogoURL
+	v.Custom = st.Messages[kind+"."+lang]
+	if v.Custom == "" {
+		v.Custom = st.Messages[kind+".en"]
 	}
 	v.Terms = src[lang]
 	if v.Terms == "" {
@@ -429,7 +495,7 @@ var noticeWords = map[string]map[string]string{
 		"intro_chauffeur":    "A chauffeur has been assigned to your booking. We make every effort to keep the chauffeur and vehicle below; if we ever need to change them, we will send you the new details straight away.",
 		"intro_cancellation": "This confirms that your booking %s has been cancelled. Please check the details below.",
 		"contact":            "Questions or changes: %s.", "urgent": "For urgent matters call %s.",
-		"no_chauffeur_yet": "Chauffeur details will be sent %d hours before pickup.",
+		"no_chauffeur_yet": "No chauffeur details yet? Rest assured: the chauffeur's name, phone and vehicle will be sent to you %d hours before pick-up.",
 		"fee":              "Cancellation fee: %s (%d%% of %s).", "no_fee": "No cancellation fee applies.",
 		"Booking": "Booking", "Created on": "Created on", "Client reference": "Client reference", "Company": "Company",
 		"Pick-up date": "Pick-up date", "Pick-up time": "Pick-up time", "Service": "Service", "Hours": "Service hours",
@@ -445,6 +511,14 @@ var noticeWords = map[string]map[string]string{
 		"intro_arrived":    "Your chauffeur has arrived at the pick-up point and is waiting for you.",
 		"intro_changed":    "Booking %s has been updated. Please check the new details below and tell us straight away if anything is not right.",
 		"track":            "Follow your chauffeur live: %s",
+		"track_booking":    "Follow your booking here; your chauffeur and the car appear on the same page once assigned: %s",
+		"btn_track":        "Track your booking",
+		"btn_job":          "Open your job page",
+		"subj_job":         "New job %s — %s", "head_job": "New job",
+		"Account": "Account number", "Airport": "Airport", "Airline": "Airline", "dear": "Dear %s,", "Chauffeur photo": "Chauffeur photo",
+		"attached":        "Your reservation is attached as a PDF, with a calendar entry for the pick-up.",
+		"attached_cancel": "A calendar update is attached to remove the pick-up from your calendar.",
+		"intro_job":       "You have been given this job. Open your job page to confirm it and update the trip as you go:",
 	},
 	"pt": {
 		"subj_confirmation": "Confirmação de reserva %s — %s", "subj_chauffeur": "Motorista atribuído à reserva %s — %s",
@@ -454,7 +528,7 @@ var noticeWords = map[string]map[string]string{
 		"intro_chauffeur":    "Foi atribuído um motorista à sua reserva. Fazemos todos os possíveis para manter o motorista e a viatura indicados; se for necessário alterá-los, enviamos-lhe de imediato os novos dados.",
 		"intro_cancellation": "Confirmamos que a sua reserva %s foi cancelada. Por favor verifique os dados abaixo.",
 		"contact":            "Dúvidas ou alterações: %s.", "urgent": "Para assuntos urgentes ligue %s.",
-		"no_chauffeur_yet": "Os dados do motorista serão enviados %d horas antes da recolha.",
+		"no_chauffeur_yet": "Ainda sem dados do motorista? Fique descansado: o nome, o telefone e a viatura do motorista ser-lhe-ão enviados %d horas antes da recolha.",
 		"fee":              "Taxa de cancelamento: %s (%d%% de %s).", "no_fee": "Não se aplica taxa de cancelamento.",
 		"Booking": "Reserva", "Created on": "Criada em", "Client reference": "Referência do cliente", "Company": "Empresa",
 		"Pick-up date": "Data de recolha", "Pick-up time": "Hora de recolha", "Service": "Serviço", "Hours": "Horas de serviço",
@@ -470,14 +544,23 @@ var noticeWords = map[string]map[string]string{
 		"intro_arrived":    "O seu motorista chegou ao local de recolha e está à sua espera.",
 		"intro_changed":    "A reserva %s foi atualizada. Por favor verifique os novos dados abaixo e avise-nos de imediato se algo não estiver correto.",
 		"track":            "Acompanhe o seu motorista em tempo real: %s",
+		"track_booking":    "Acompanhe a sua reserva aqui; o seu motorista e a viatura aparecem na mesma página assim que forem atribuídos: %s",
+		"btn_track":        "Acompanhar a reserva",
+		"btn_job":          "Abrir a página do serviço",
+		"subj_job":         "Novo serviço %s — %s", "head_job": "Novo serviço",
+		"Account": "N.º de conta", "Airport": "Aeroporto", "Airline": "Companhia aérea", "dear": "Caro(a) %s,", "Chauffeur photo": "Fotografia do motorista",
+		"attached":        "Segue em anexo a sua reserva em PDF, com uma entrada de calendário para a recolha.",
+		"attached_cancel": "Segue em anexo uma atualização de calendário para retirar a recolha do seu calendário.",
+		"intro_job":       "Foi-lhe atribuído este serviço. Abra a página do serviço para o confirmar e atualizar a viagem:",
 	},
 }
 
 var ptMonths = []string{"", "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"}
+var ptDays = []string{"dom", "seg", "ter", "qua", "qui", "sex", "sáb"}
 
 func fmtDay(t time.Time, lang string) string {
 	if lang == "pt" {
-		return fmt.Sprintf("%d %s %d", t.Day(), ptMonths[t.Month()], t.Year())
+		return fmt.Sprintf("%s %d %s %d", ptDays[t.Weekday()], t.Day(), ptMonths[t.Month()], t.Year())
 	}
 	return t.Format("Mon 2 Jan 2006")
 }
@@ -503,7 +586,7 @@ func (v *noticeView) rows() []noticeRow {
 	w := noticeWords[v.Lang]
 	it := v.Item
 	rows := []noticeRow{{w["Booking"], v.Ref}, {w["Created on"], fmtDay(v.CreatedOn, v.Lang)},
-		{w["Client reference"], it.ClientReference}, {w["Company"], v.Company}}
+		{w["Client reference"], it.ClientReference}, {w["Company"], v.Company}, {w["Account"], v.Account}}
 	if it.PickupAt > 0 {
 		rows = append(rows, noticeRow{w["Pick-up date"], fmtDay(v.Pickup, v.Lang)}, noticeRow{w["Pick-up time"], v.Pickup.Format("15:04")})
 	}
@@ -517,14 +600,17 @@ func (v *noticeView) rows() []noticeRow {
 	}
 	rows = append(rows, noticeRow{w["Service"], v.Service}, noticeRow{w["Hours"], hours},
 		noticeRow{w["Passenger"], v.Passenger}, noticeRow{w["Phone"], v.PassengerPhone}, noticeRow{w["Passengers"], pax},
-		noticeRow{w["Child seat"], it.ChildSeat}, noticeRow{w["Flight"], it.FlightNumber},
+		noticeRow{w["Child seat"], it.ChildSeat},
 		noticeRow{w["Vehicle type"], it.VehicleClass}, noticeRow{w["Billing"], it.BillingName}, noticeRow{w["Payment"], it.PaymentMethod},
-		noticeRow{w["Pick-up"], it.PickupAddress})
+		noticeRow{w["Pick-up"], it.PickupAddress}, noticeRow{w["Airport"], pickupAirport(it)},
+		noticeRow{w["Airline"], flightAirline(it)}, noticeRow{w["Flight"], it.FlightNumber})
 	for i, s := range it.Stops {
 		rows = append(rows, noticeRow{fmt.Sprintf("%s %d", w["Stops"], i+1), s.Address + fmtWait(s.WaitMinutes, v.Lang)})
 	}
 	rows = append(rows, noticeRow{w["Drop-off"], it.DropoffAddress}, noticeRow{w["Notes"], it.Notes})
-	if v.Kind == model.NoticeChauffeur || v.Kind == model.NoticeOnTheWay || v.Kind == model.NoticeArrived ||
+	if v.Kind == model.NoticeJob {
+		rows = append(rows, noticeRow{w["Vehicle"], v.Vehicle}, noticeRow{w["Plate"], v.Plate})
+	} else if v.Kind == model.NoticeChauffeur || v.Kind == model.NoticeOnTheWay || v.Kind == model.NoticeArrived ||
 		((v.Kind == model.NoticeConfirmation || v.Kind == model.NoticeChanged) && v.Chauffeur != "") {
 		rows = append(rows, noticeRow{w["Chauffeur"], v.Chauffeur}, noticeRow{w["Chauffeur phone"], v.ChauffeurPhone},
 			noticeRow{w["Vehicle"], v.Vehicle}, noticeRow{w["Plate"], v.Plate})
@@ -546,14 +632,25 @@ func (v *noticeView) render() (subject, text, htm string) {
 	}
 	subject = fmt.Sprintf(w["subj_"+v.Kind], v.Ref, who)
 	intro := []string{}
+	if v.Passenger != "" && v.Kind != model.NoticeJob {
+		intro = append(intro, fmt.Sprintf(w["dear"], v.Passenger))
+	} else if v.Kind == model.NoticeJob && v.Chauffeur != "" {
+		intro = append(intro, fmt.Sprintf(w["dear"], v.Chauffeur))
+	}
 	switch v.Kind {
 	case model.NoticeConfirmation:
 		intro = append(intro, fmt.Sprintf(w["intro_confirmation"], v.Business))
 		if v.Chauffeur == "" {
 			intro = append(intro, fmt.Sprintf(w["no_chauffeur_yet"], v.HoursBefore))
 		}
+		if v.TrackURL != "" {
+			intro = append(intro, fmt.Sprintf(w["track_booking"], v.TrackURL))
+		}
 	case model.NoticeChauffeur:
 		intro = append(intro, w["intro_chauffeur"])
+		if v.TrackURL != "" {
+			intro = append(intro, fmt.Sprintf(w["track"], v.TrackURL))
+		}
 	case model.NoticeOnTheWay, model.NoticeArrived:
 		intro = append(intro, w["intro_"+v.Kind])
 		if v.TrackURL != "" {
@@ -561,12 +658,25 @@ func (v *noticeView) render() (subject, text, htm string) {
 		}
 	case model.NoticeChanged:
 		intro = append(intro, fmt.Sprintf(w["intro_changed"], v.Ref))
+	case model.NoticeJob:
+		intro = append(intro, w["intro_job"], v.JobURL)
 	case model.NoticeCancellation:
 		intro = append(intro, fmt.Sprintf(w["intro_cancellation"], v.Ref))
 		if c := v.Charge; c != nil && c.FeeMinor > 0 {
 			intro = append(intro, fmt.Sprintf(w["fee"], fmtMoney(c.FeeMinor, c.Currency), c.FeePct, fmtMoney(c.BookingMinor, c.Currency)))
 		} else {
 			intro = append(intro, w["no_fee"])
+		}
+	}
+	if v.Custom != "" {
+		intro = append(intro, v.Custom)
+	}
+	switch v.Kind {
+	case model.NoticeConfirmation, model.NoticeChanged:
+		intro = append(intro, w["attached"])
+	case model.NoticeCancellation:
+		if v.Item.PickupAt > 0 {
+			intro = append(intro, w["attached_cancel"])
 		}
 	}
 	if v.ContactEmail != "" {
@@ -596,15 +706,49 @@ func (v *noticeView) render() (subject, text, htm string) {
 	hb.WriteString(`<!DOCTYPE html><html><body style="margin:0;background:#f4f2ee;font-family:Helvetica,Arial,sans-serif;color:#1d1d1f">`)
 	hb.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">`)
 	hb.WriteString(`<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;background:#fff;border-radius:8px;overflow:hidden">`)
-	fmt.Fprintf(&hb, `<tr><td style="background:#1d1d1f;color:#fff;padding:20px 24px"><div style="font-size:20px;font-weight:bold">%s</div><div style="font-size:14px;opacity:.8;margin-top:4px">%s %s</div></td></tr>`,
-		e(v.Business), e(w["head_"+v.Kind]), e(v.Ref))
+	logo := ""
+	if v.LogoURL != "" {
+		logo = fmt.Sprintf(`<img src="%s" alt="%s" height="48" style="display:block;height:48px;max-width:240px;margin-bottom:10px;border:0">`, e(v.LogoURL), e(v.Business))
+	}
+	fmt.Fprintf(&hb, `<tr><td style="background:#1d1d1f;color:#fff;padding:20px 24px">%s<div style="font-size:20px;font-weight:bold">%s</div><div style="font-size:14px;opacity:.8;margin-top:4px">%s %s</div></td></tr>`,
+		logo, e(v.Business), e(w["head_"+v.Kind]), e(v.Ref))
 	hb.WriteString(`<tr><td style="padding:20px 24px;font-size:15px;line-height:1.5">`)
 	for _, p := range intro {
-		fmt.Fprintf(&hb, `<p style="margin:0 0 10px">%s</p>`, e(p))
+		// Our own links (tracking page, chauffeur's job page) show as a button, not a long address.
+		url, label := "", ""
+		switch {
+		case v.TrackURL != "" && strings.Contains(p, v.TrackURL):
+			url, label = v.TrackURL, w["btn_track"]
+		case v.JobURL != "" && strings.Contains(p, v.JobURL):
+			url, label = v.JobURL, w["btn_job"]
+		}
+		if url == "" {
+			fmt.Fprintf(&hb, `<p style="margin:0 0 10px">%s</p>`, e(p))
+			continue
+		}
+		if before := strings.TrimSuffix(strings.TrimSpace(strings.Replace(p, url, "", 1)), ":"); before != "" {
+			fmt.Fprintf(&hb, `<p style="margin:0 0 10px">%s</p>`, e(before))
+		}
+		fmt.Fprintf(&hb, `<p style="margin:0 0 14px"><a href="%s" style="display:inline-block;background:#1d1d1f;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:bold">%s</a></p>`, e(url), e(label))
 	}
 	hb.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:8px;font-size:14px">`)
 	for _, r := range rows {
-		fmt.Fprintf(&hb, `<tr><td style="border:1px solid #e4e0d8;padding:8px 10px;font-weight:bold;width:40%%;vertical-align:top">%s</td><td style="border:1px solid #e4e0d8;padding:8px 10px;white-space:pre-line">%s</td></tr>`, e(r.k), e(r.v))
+		val := e(r.v)
+		pickup := r.k == w["Pick-up"] || r.k == w["Airport"] || r.k == w["Airline"] || r.k == w["Flight"]
+		// A cancelled booking's addresses are struck through, as in the business's current e-mail.
+		if v.Kind == model.NoticeCancellation && (r.k == w["Pick-up"] || r.k == w["Airport"] || r.k == w["Drop-off"] || strings.HasPrefix(r.k, w["Stops"])) {
+			val = `<s>` + val + `</s>`
+		}
+		// The pick-up box: pick-up, airport, airline and flight shaded together.
+		bg := ""
+		if pickup {
+			bg = "background:#f6f1e6;"
+		}
+		fmt.Fprintf(&hb, `<tr><td style="%sborder:1px solid #e4e0d8;padding:8px 10px;font-weight:bold;width:40%%;vertical-align:top">%s</td><td style="%sborder:1px solid #e4e0d8;padding:8px 10px;white-space:pre-line">%s</td></tr>`, bg, e(r.k), bg, val)
+	}
+	if v.ChauffeurPhoto != "" && (v.Kind == model.NoticeChauffeur || v.Kind == model.NoticeOnTheWay || v.Kind == model.NoticeArrived) {
+		fmt.Fprintf(&hb, `<tr><td style="border:1px solid #e4e0d8;padding:8px 10px;font-weight:bold;vertical-align:top">%s</td><td style="border:1px solid #e4e0d8;padding:8px 10px"><img src="%s" alt="%s" width="120" style="display:block;width:120px;border-radius:6px;border:0"></td></tr>`,
+			e(w["Chauffeur photo"]), e(v.ChauffeurPhoto), e(v.Chauffeur))
 	}
 	hb.WriteString(`</table>`)
 	if v.Terms != "" {

@@ -37,13 +37,14 @@ export default function Admin() {
   return (
     <div>
       <h1>Tenant admin</h1>
-      {(!getSession() || getSession()!.isPlatformAdmin) && <div className="card">
-        <label>Tenant ID</label>
-        <input aria-label="Tenant ID" value={tenantId} onChange={(e) => setTenantIdState(e.target.value)}
-          placeholder="paste tenant UUID" />
-        <p />
-        <button onClick={saveTenantId}>Use this tenant</button>
-      </div>}
+      {(!getSession() || getSession()!.isPlatformAdmin) && <form className="card form" onSubmit={(e) => { e.preventDefault(); saveTenantId(); }}>
+        <div className="field">
+          <label htmlFor="admin-tenant">Tenant ID<span className="req" aria-hidden="true"> *</span></label>
+          <input id="admin-tenant" required spellCheck={false} autoComplete="off" value={tenantId} onChange={(e) => setTenantIdState(e.target.value)}
+            placeholder="paste tenant UUID" />
+        </div>
+        <div className="form-actions"><button type="submit">Use this tenant</button></div>
+      </form>}
 
       {tenant && (
         <>
@@ -61,22 +62,26 @@ export default function Admin() {
               0 = draft-only · 1 = supervised · 2 = auto within limits · 3 = full auto within policy.
               Raised only on eval evidence.
             </p>
-            <div className="row">
-              <div>
-                <label>Dial</label>
-                <select aria-label="Dial" value={dial} onChange={(e) => setDial(Number(e.target.value))}>
-                  {[0, 1, 2, 3].map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
+            <form className="form" onSubmit={(e) => { e.preventDefault(); void saveDial(); }}>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="admin-dial">Dial</label>
+                  <select id="admin-dial" value={dial} onChange={(e) => setDial(Number(e.target.value))}>
+                    {[0, 1, 2, 3].map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="admin-evidence">Evidence reference (eval report)</label>
+                  <input id="admin-evidence" value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+                  <small className="hint">Needed to raise the dial.</small>
+                </div>
               </div>
-              <div>
-                <label>Evidence reference (eval report)</label>
-                <input aria-label="Evidence reference (eval report)" value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+              <div className="form-actions">
+                <button type="submit" disabled={!isOwner()}>Save</button>
+                {message && <span className="muted" role="status">{message}</span>}
               </div>
-            </div>
-            <p />
-            <button onClick={saveDial} disabled={!isOwner()}>Save</button>
-            {!isOwner() && <p className="muted">Only the business owner can change the AI autonomy dial.</p>}
-            {message && <p className="muted">{message}</p>}
+              {!isOwner() && <p className="muted">Only the business owner can change the AI autonomy dial.</p>}
+            </form>
           </div>
         </>
       )}

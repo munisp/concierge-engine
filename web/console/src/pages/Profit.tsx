@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, askChangeReason } from "../api";
 import { money } from "../types";
 import ExportCSV from "../components/ExportCSV";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal Release 2: contribution by channel, partner, vehicle, chauffeur or service, and the settings
 // that decide how it is worked out. Owner only (the server checks).
@@ -39,8 +40,8 @@ export default function Profit() {
       <h1>Profit</h1>
       <div className="card">
         <div className="row" style={{ gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-          <label>Group by
-            <select value={group} onChange={(e) => setGroup(e.target.value)}>
+          <label htmlFor="pf-group">Group by
+            <select id="pf-group" value={group} onChange={(e) => setGroup(e.target.value)}>
               {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </label>
@@ -52,7 +53,7 @@ export default function Profit() {
         {err && <p className="error">{err}</p>}
         {rep && (
           <>
-            <table style={{ marginTop: 8 }}>
+            <PagedTable style={{ marginTop: 8 }}>
               <thead><tr><th>{GROUPS.find(([k]) => k === group)?.[1]}</th><th>Bookings</th><th>Revenue</th><th>Direct costs</th>
                 <th>Contribution</th><th>Margin</th><th>Overhead</th><th>Net</th></tr></thead>
               <tbody>
@@ -65,7 +66,7 @@ export default function Profit() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </PagedTable>
             <p className="muted">{rep.formula}</p>
           </>
         )}
@@ -102,38 +103,50 @@ function ProfitSettingsCard() {
       <h2>How profit is worked out</h2>
       <h3>Direct costs</h3>
       <p className="muted">Staff record these on each booking (dispatch board → Costs & extras). Untick a kind to keep it on record but out of the contribution.</p>
-      <table>
+      <PagedTable>
         <thead><tr><th>Kind</th><th>Counts</th><th /></tr></thead>
         <tbody>{s.cost_categories.map((c, i) => (
           <tr key={c.key}>
-            <td><input value={c.label} onChange={(e) => setCost(i, { label: e.target.value })} /></td>
+            <td><input aria-label="Cost kind" value={c.label} onChange={(e) => setCost(i, { label: e.target.value })} /></td>
             <td><input type="checkbox" checked={c.counts} onChange={(e) => setCost(i, { counts: e.target.checked })} /></td>
             <td><button className="secondary small" onClick={() => setS({ ...s, cost_categories: s.cost_categories.filter((_, j) => j !== i) })}>Remove</button></td>
           </tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <div className="row" style={{ gap: 6 }}>
-        <input value={newCost} onChange={(e) => setNewCost(e.target.value)} placeholder="New cost kind, e.g. Cleaning" />
+        <input aria-label="New cost kind" value={newCost} onChange={(e) => setNewCost(e.target.value)} placeholder="New cost kind, e.g. Cleaning" />
         <button className="secondary small" disabled={!keyOf(newCost)} onClick={() => {
           setS({ ...s, cost_categories: [...s.cost_categories, { key: keyOf(newCost), label: newCost.trim(), counts: true }] }); setNewCost("");
         }}>Add</button>
       </div>
-      <label style={{ marginTop: 8 }}>
-        Own chauffeurs are paid this share of the fare (%) — 0 means type chauffeur pay in by hand
-        <input type="number" min={0} max={100} value={s.chauffeur_pay_pct ?? 0} onChange={(e) => setS({ ...s, chauffeur_pay_pct: Number(e.target.value) })} style={{ width: 90 }} />
-      </label>
-      <label className="desk-check">
-        <input type="checkbox" checked={!s.skip_partner_payouts} onChange={(e) => setS({ ...s, skip_partner_payouts: !e.target.checked })} />
-        Count partner payouts (commission, payment to a partner who drove) as costs
-      </label>
+      <form className="form" onSubmit={(e) => e.preventDefault()}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="pf-chauffeur-pct">Own chauffeurs' share of the fare (%)</label>
+            <input id="pf-chauffeur-pct" type="number" min={0} max={100} step={1} value={s.chauffeur_pay_pct ?? 0}
+              aria-invalid={(s.chauffeur_pay_pct ?? 0) < 0 || (s.chauffeur_pay_pct ?? 0) > 100 || undefined}
+              onChange={(e) => setS({ ...s, chauffeur_pay_pct: Number(e.target.value) })} />
+            {((s.chauffeur_pay_pct ?? 0) < 0 || (s.chauffeur_pay_pct ?? 0) > 100)
+              ? <small className="field-error">Use a share between 0 and 100.</small>
+              : <small className="hint">0 means chauffeur pay is typed in by hand on each booking.</small>}
+          </div>
+          <div className="field">
+            <label className="desk-check" htmlFor="pf-partner-payouts">
+              <input id="pf-partner-payouts" type="checkbox" checked={!s.skip_partner_payouts} onChange={(e) => setS({ ...s, skip_partner_payouts: !e.target.checked })} />
+              Count partner payouts as costs
+            </label>
+            <small className="hint">Commission, and payment to a partner who drove.</small>
+          </div>
+        </div>
+      </form>
 
       <h3>Extras charged to the client</h3>
       <p className="muted">Prices include VAT, like the fare. "At cost" extras (tolls, parking) are charged at what was paid.</p>
-      <table>
+      <PagedTable>
         <thead><tr><th>Extra</th><th>Unit</th><th>Price per unit</th><th>Free units</th><th>At cost</th><th /></tr></thead>
         <tbody>{s.extra_rates.map((x, i) => (
           <tr key={x.key}>
-            <td><input value={x.label} onChange={(e) => setExtra(i, { label: e.target.value })} /></td>
+            <td><input aria-label="Extra" value={x.label} onChange={(e) => setExtra(i, { label: e.target.value })} /></td>
             <td>
               <select value={x.unit} onChange={(e) => setExtra(i, { unit: e.target.value })}>
                 <option value="minute">minute</option><option value="hour">hour</option><option value="km">km</option><option value="each">each</option>
@@ -145,35 +158,49 @@ function ProfitSettingsCard() {
             <td><button className="secondary small" onClick={() => setS({ ...s, extra_rates: s.extra_rates.filter((_, j) => j !== i) })}>Remove</button></td>
           </tr>
         ))}</tbody>
-      </table>
+      </PagedTable>
       <div className="row" style={{ gap: 6 }}>
-        <input value={newExtra} onChange={(e) => setNewExtra(e.target.value)} placeholder="New extra, e.g. Child seat" />
+        <input aria-label="New extra" value={newExtra} onChange={(e) => setNewExtra(e.target.value)} placeholder="New extra, e.g. Child seat" />
         <button className="secondary small" disabled={!keyOf(newExtra)} onClick={() => {
           setS({ ...s, extra_rates: [...s.extra_rates, { key: keyOf(newExtra), label: newExtra.trim(), unit: "each", unit_minor: 0 }] }); setNewExtra("");
         }}>Add</button>
       </div>
 
       <h3>Overhead</h3>
-      <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
-        <label>Share fixed costs
-          <select value={s.overhead.method} onChange={(e) => setS({ ...s, overhead: { method: e.target.value } })}>
-            <option value="none">Not shared</option>
-            <option value="per_booking">A fixed amount per booking</option>
-            <option value="pct_revenue">A share of revenue</option>
-            <option value="per_hour">An amount per service hour</option>
-          </select>
-        </label>
-        {(s.overhead.method === "per_booking" || s.overhead.method === "per_hour") && (
-          <label>Amount<input inputMode="decimal" defaultValue={fromMinor(s.overhead.amount_minor)}
-            onBlur={(e) => setS({ ...s, overhead: { ...s.overhead, amount_minor: toMinor(e.target.value) } })} style={{ width: 90 }} /></label>
-        )}
-        {s.overhead.method === "pct_revenue" && (
-          <label>%<input type="number" min={0} max={100} value={s.overhead.pct ?? 0}
-            onChange={(e) => setS({ ...s, overhead: { ...s.overhead, pct: Number(e.target.value) } })} style={{ width: 80 }} /></label>
-        )}
-      </div>
-      <p />
-      <button onClick={() => void save()}>Save</button> {msg && <span className="muted">{msg}</span>}
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="pf-overhead">Share fixed costs</label>
+            <select id="pf-overhead" value={s.overhead.method} onChange={(e) => setS({ ...s, overhead: { method: e.target.value } })}>
+              <option value="none">Not shared</option>
+              <option value="per_booking">A fixed amount per booking</option>
+              <option value="pct_revenue">A share of revenue</option>
+              <option value="per_hour">An amount per service hour</option>
+            </select>
+          </div>
+          {(s.overhead.method === "per_booking" || s.overhead.method === "per_hour") && (
+            <div className="field">
+              <label htmlFor="pf-overhead-amount">Amount <span className="req">*</span></label>
+              <input id="pf-overhead-amount" inputMode="decimal" defaultValue={fromMinor(s.overhead.amount_minor)}
+                onBlur={(e) => setS({ ...s, overhead: { ...s.overhead, amount_minor: toMinor(e.target.value) } })} />
+              <small className="hint">{s.overhead.method === "per_hour" ? "Per service hour." : "Per booking."}</small>
+            </div>
+          )}
+          {s.overhead.method === "pct_revenue" && (
+            <div className="field">
+              <label htmlFor="pf-overhead-pct">Share of revenue (%) <span className="req">*</span></label>
+              <input id="pf-overhead-pct" type="number" min={0} max={100} value={s.overhead.pct ?? 0}
+                aria-invalid={(s.overhead.pct ?? 0) < 0 || (s.overhead.pct ?? 0) > 100 || undefined}
+                onChange={(e) => setS({ ...s, overhead: { ...s.overhead, pct: Number(e.target.value) } })} />
+              {((s.overhead.pct ?? 0) < 0 || (s.overhead.pct ?? 0) > 100) && <small className="field-error">Use a share between 0 and 100.</small>}
+            </div>
+          )}
+        </div>
+        <div className="form-actions">
+          <button type="submit">Save</button>
+          {msg && <span className="muted" role="status">{msg}</span>}
+        </div>
+      </form>
     </div>
   );
 }

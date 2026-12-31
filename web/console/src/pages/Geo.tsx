@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "../components/PagedTable";
+import { newestFirst } from "../lists";
 
 // Phase 11 geo console: service-area CRUD, serviceability tester, partner
 // proximity — operator UI over the Phase 6 geo routes.
@@ -61,16 +63,23 @@ export default function Geo() {
     } catch (e) { setErr(String(e)); }
   };
 
+  const lines = ring.split("\n").map((l) => l.trim()).filter(Boolean);
+  const badLine = lines.find((l) => { const [la, ln] = l.split(",").map(Number); return Number.isNaN(la) || Number.isNaN(ln) || l.split(",").length !== 2; });
+  const ringBad = badLine ? `This line isn't lat,lng: ${badLine}` : lines.length < 3 ? "Add at least 3 corners." : "";
+  const coordBad = (v: string, lim: number) => v.trim() === "" || Number.isNaN(Number(v)) || Math.abs(Number(v)) > lim;
+  const latBad = coordBad(checkLat, 90);
+  const lngBad = coordBad(checkLng, 180);
+
   return (
     <section>
       <h1>Service areas</h1>
       {err && <p className="error">{err}</p>}
 
       <h2>Areas ({areas.length})</h2>
-      <table>
+      <PagedTable>
         <thead><tr><th>Name</th><th>Vertices</th><th>Created</th></tr></thead>
         <tbody>
-          {areas.map((a) => (
+          {newestFirst(areas, "created_at").map((a) => (
             <tr key={a.id}>
               <td>{a.name}</td>
               <td>{a.polygon.length}</td>
@@ -79,25 +88,49 @@ export default function Geo() {
           ))}
           {areas.length === 0 && <tr><td colSpan={3}>No service areas defined yet.</td></tr>}
         </tbody>
-      </table>
+      </PagedTable>
 
       <h2>Define an area</h2>
-      <p className="muted">One vertex per line as <code>lat,lng</code> (at least 3).</p>
-      <input placeholder="Area name (e.g. Victoria Island)" value={name}
-        onChange={(e) => setName(e.target.value)} />
-      <textarea rows={5} value={ring} onChange={(e) => setRing(e.target.value)} />
-      <button onClick={create} disabled={!name.trim()}>Create area</button>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !ringBad) void create(); }}>
+        <div className="form-grid">
+          <div className="field span-2">
+            <label htmlFor="geo-name">Area name <span className="req">*</span></label>
+            <input id="geo-name" required placeholder="e.g. Victoria Island" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="field span-2">
+            <label htmlFor="geo-ring">Corners <span className="req">*</span></label>
+            <textarea id="geo-ring" rows={5} value={ring} aria-invalid={!!ringBad || undefined} aria-describedby="geo-ring-help"
+              onChange={(e) => setRing(e.target.value)} />
+            {ringBad
+              ? <small className="field-error" id="geo-ring-help">{ringBad}</small>
+              : <small className="hint" id="geo-ring-help">One corner per line as <code>lat,lng</code> (at least 3).</small>}
+          </div>
+        </div>
+        <div className="form-actions"><button type="submit" disabled={!name.trim()}>Create area</button></div>
+      </form>
 
       <h2>Serviceability check</h2>
-      <input value={checkLat} onChange={(e) => setCheckLat(e.target.value)} placeholder="lat" />
-      <input value={checkLng} onChange={(e) => setCheckLng(e.target.value)} placeholder="lng" />
-      <button onClick={check}>Check point</button>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (!latBad && !lngBad) void check(); }}>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="geo-lat">Latitude <span className="req">*</span></label>
+            <input id="geo-lat" required inputMode="decimal" value={checkLat} aria-invalid={latBad || undefined} onChange={(e) => setCheckLat(e.target.value)} />
+            {latBad && <small className="field-error">Use a number between -90 and 90.</small>}
+          </div>
+          <div className="field">
+            <label htmlFor="geo-lng">Longitude <span className="req">*</span></label>
+            <input id="geo-lng" required inputMode="decimal" value={checkLng} aria-invalid={lngBad || undefined} onChange={(e) => setCheckLng(e.target.value)} />
+            {lngBad && <small className="field-error">Use a number between -180 and 180.</small>}
+          </div>
+        </div>
+        <div className="form-actions"><button type="submit">Check point</button></div>
+      </form>
       {checkResult && <p><strong>{checkResult}</strong></p>}
 
       {nearest.length > 0 && (
         <>
           <h2>Nearest vetted partners</h2>
-          <table>
+          <PagedTable>
             <thead><tr><th>Partner</th><th>Distance (km)</th></tr></thead>
             <tbody>
               {nearest.map((p) => (
@@ -107,7 +140,7 @@ export default function Geo() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
         </>
       )}
     </section>

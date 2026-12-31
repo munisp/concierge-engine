@@ -2,6 +2,7 @@
 package domain
 
 import (
+	"concierge-engine/services/core-api/internal/kcadmin"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"concierge-engine/services/core-api/internal/model"
 	"concierge-engine/services/core-api/internal/search"
 	"concierge-engine/services/core-api/internal/store"
+	"concierge-engine/services/core-api/internal/tenantctx"
 )
 
 type Deps struct {
@@ -65,6 +67,8 @@ type Deps struct {
 	Now   func() time.Time
 	// SyncNotices: guest e-mails go out in the caller's goroutine (tests).
 	SyncNotices bool
+	// Registrar creates business-owner logins (Keycloak service account); nil = not set up.
+	Registrar *kcadmin.Client
 }
 
 type Services struct {
@@ -109,6 +113,9 @@ type Services struct {
 	Fleet         *FleetService
 	Incentives    *IncentiveService
 	Notices       *NoticeService
+	Registrations *RegistrationService
+	// LiveryOS (2026-12-30) sets up each business's own LiveryOS fleet; nil = not set up on this server.
+	LiveryOS *LiveryOSLinker
 	Folios        *FolioService
 	// PayoutCallbackSecret authenticates adapter payout callbacks (Phase 48).
 	PayoutCallbackSecret string
@@ -139,6 +146,7 @@ type Services struct {
 	publicBase    string
 	consoleBase   string
 	waURL         string // shared operator-alert transport (Phase 27 notices)
+	deps          Deps   // DDPortugal NFR-10: the connected services, for the health card
 	emailURL      string // Phase 39 email adapter base; empty = record-only (Phase 71 statement delivery reuses it)
 	operatorPhone string
 	now           func() time.Time
@@ -150,12 +158,12 @@ func NewServices(st store.Store, deps Deps) *Services {
 		now = time.Now
 	}
 	s := &Services{Store: st, now: now, publicBase: deps.PublicBase, consoleBase: deps.ConsoleBase,
-		waURL: deps.WhatsAppURL, emailURL: deps.EmailURL, operatorPhone: deps.OperatorPhone}
+		waURL: deps.WhatsAppURL, emailURL: deps.EmailURL, operatorPhone: deps.OperatorPhone, deps: deps}
 	s.Policy = NewPolicyClient(deps.PolicyURL)
 	s.Ledger = NewLedgerClient(deps.LedgerURL)
 	s.Stripe = NewStripeClient(deps.StripeKey, deps.StripeBase, deps.StripeWHSec, now)
 	s.Paystack = NewPaystackClient(deps.PaystackKey, deps.PaystackBase)
-	s.Events = &EventBus{outbox: st.Outbox(), attribution: st.Attribution()}
+	s.Events = &EventBus{outbox: st.Outbox(), attribution: st.Attribution(), audit: st.Audit(), now: s.Now}
 	cipher, err := NewFieldCipher(deps.FieldKeyB64)
 	if err != nil {
 		// Misconfigured crypto must fail loudly at boot, not silently store
@@ -217,7 +225,8 @@ func NewServices(st store.Store, deps Deps) *Services {
 	s.Profit = &ProfitService{s: s}
 	s.Fleet = &FleetService{s: s}
 	s.Incentives = &IncentiveService{s: s}
-	s.Notices = &NoticeService{s: s, emailURL: deps.EmailURL, sync: deps.SyncNotices}
+	s.Registrations = &RegistrationService{s: s, kc: deps.Registrar, emailURL: deps.EmailURL}
+	s.Notices = &NoticeService{s: s, emailURL: deps.EmailURL, waURL: deps.WhatsAppURL, smsURL: deps.SMSURL, sync: deps.SyncNotices}
 	s.Folios = &FolioService{s: s}
 	// Gap 2: search — nil when unconfigured.
 	if deps.OpenSearchURL != "" {
@@ -271,6 +280,23 @@ type EventBus struct {
 	// hook fans events out to webhook subscriptions (Phase 3). Optional so
 	// tests can use the bus without a webhook service.
 	hook func(ctx context.Context, tenantID, eventType, eventID string, payload map[string]any)
+	// audit (DDPortugal NFR-04): material changes are also written to the audit log, with who made them.
+	audit store.AuditStore
+	now   func() time.Time
+}
+
+// auditedEvents (DDPortugal NFR-04): changes to bookings, prices, partner terms, assignments, costs, invoices
+// and payments that the audit log keeps, beside the ones services already log themselves.
+var auditedEvents = map[string]bool{
+	"request.created": true, "request.state_changed": true, "booking.confirmed": true,
+	"quote.created": true,
+	"chauffeur.assigned": true, "assignment.status_changed": true, "trip.status_changed": true,
+	"assignment.fleet_warning": true, "dispatch.chauffeur_acknowledged": true,
+	"booking.cost_added": true, "booking.cost_removed": true, "booking.extra_added": true, "booking.extra_removed": true,
+	"partner.status_changed": true, "partner.registered": true,
+	"channel.folio_line_accrued": true, "folio.payment_recorded": true,
+	"payment.link_created": true, "payment.captured": true, "payment.refunded": true,
+	"tenant.config_updated": true, "notices.settings_updated": true,
 }
 
 func (e *EventBus) Emit(ctx context.Context, tenantID, aggregate, aggregateID, eventType string, payload map[string]any) {
@@ -279,6 +305,14 @@ func (e *EventBus) Emit(ctx context.Context, tenantID, aggregate, aggregateID, e
 		EventType: eventType, Payload: payload,
 	}
 	_ = e.outbox.Add(ctx, ev)
+	if e.audit != nil && auditedEvents[eventType] {
+		at := time.Now()
+		if e.now != nil {
+			at = e.now()
+		}
+		_ = e.audit.Log(ctx, &model.AuditEntry{TenantID: tenantID, Actor: tenantctx.Actor(ctx), Action: eventType,
+			Resource: aggregate, ResourceID: aggregateID, Detail: payload, At: at})
+	}
 	if e.hook != nil {
 		e.hook(ctx, tenantID, eventType, strconv.FormatInt(ev.ID, 10), payload)
 	}

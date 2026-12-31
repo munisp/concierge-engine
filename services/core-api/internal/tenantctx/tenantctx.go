@@ -151,6 +151,7 @@ func tenantScoped(path string) bool {
 		!strings.HasPrefix(path, "/v1/consent/") &&
 		!strings.HasPrefix(path, "/v1/statement/") &&
 		!strings.HasPrefix(path, "/v1/pay/") &&
+		path != "/v1/register" && path != "/v1/register/confirm" && // Register your business: public, no business yet
 		!strings.HasPrefix(path, "/v1/hooks/meta/") && // signed with the Meta app secret; tenant in the path
 		path != "/v1/payments/stripe/webhook" &&
 		path != "/v1/payments/paystack/webhook"
@@ -234,6 +235,8 @@ func ownerOnly(r *http.Request) bool {
 	case strings.HasPrefix(p, "/v1/profit/") || (p == "/v1/profit-settings" && r.Method != http.MethodGet) || strings.HasSuffix(p, "/profit"): // DDPortugal FIN-03/05
 		return true
 	case strings.HasPrefix(p, "/v1/incentives/") || strings.HasPrefix(p, "/v1/partner-targets") || (p == "/v1/incentive-settings" && r.Method != http.MethodGet): // DDPortugal INC
+		return true
+	case r.Method != http.MethodGet && (p == "/v1/kpi-settings" || p == "/v1/privacy-notice" || p == "/v1/integrations/fallbacks"): // DDPortugal KPI-01, NFR-03, NFR-10
 		return true
 	}
 	return false

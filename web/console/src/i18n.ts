@@ -31,7 +31,11 @@ function splitCore(t: string): [string, string, string] {
 
 function lookup(core: string): string | undefined {
   const k = core.replace(/\s+/g, " ");
-  return DICT[k] ?? (k.endsWith(".") ? DICT[k.slice(0, -1)]?.concat(".") : undefined);
+  const hit = DICT[k] ?? (k.endsWith(".") ? DICT[k.slice(0, -1)]?.concat(".") : undefined);
+  if (hit !== undefined) return hit;
+  // A label with a count in one piece of text, like a tab's "Requests to approve (3)".
+  const m = /^(.*\S) \((\d[\d,.]*)\)$/.exec(k);
+  return m && DICT[m[1]] !== undefined ? `${DICT[m[1]]} (${m[2]})` : undefined;
 }
 
 const original = new WeakMap<Node, string>(); // text node -> English

@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { api, apiFetch } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "./PagedTable";
+import { newestFirst } from "../lists";
 
 // DDPortugal guest e-mails for one booking: what was sent, a preview in English or Portuguese, and send again.
-type Notice = { key: string; kind: string; lang: string; recipients: string[]; status: string; subject: string; sent_at: string; delivery?: string; follow_up?: string };
+type Notice = { key: string; kind: string; lang: string; recipients: string[]; status: string; subject: string; sent_at: string; delivery?: string; follow_up?: string; channel?: string };
 const KINDS: [string, string][] = [["confirmation", "Booking confirmation"], ["chauffeur", "Chauffeur details"],
   ["on_the_way", "Chauffeur on the way"], ["arrived", "Chauffeur arrived"], ["changed", "Booking updated"], ["cancellation", "Cancellation"]];
-const STATUS: Record<string, string> = { sent: "Sent", sandbox: "Test mode (not delivered)" };
+const STATUS: Record<string, string> = { sent: "Sent", sandbox: "Test mode (not delivered)",
+  "skipped:no-phone": "Not sent: no phone number", "skipped:no-adapter": "Not sent: this channel is not set up" };
+const CHANNEL: Record<string, string> = { email: "E-mail", whatsapp: "WhatsApp", sms: "SMS" };
 const DELIVERY: Record<string, string> = { delivered: "Delivered", read: "Opened", failed: "Not delivered", sent: "Sent" };
 
 export default function GuestEmails({ bookingID, onError }: { bookingID: string; onError: (m: string) => void }) {
@@ -18,6 +22,15 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
     const r = await apiFetch(`/v1/bookings/${bookingID}/notices/${kind}/preview?lang=${lang}`);
     if (!r.ok) { onError(`Preview failed (${r.status})`); return; }
     setPreview(await r.text());
+  }
+  const ref = bookingID.slice(0, 8).toUpperCase();
+  async function download(kind: string, name: string) {
+    const r = await apiFetch(`/v1/bookings/${bookingID}/notices/${kind}/files/${name}`);
+    if (!r.ok) { onError(r.status === 404 ? "This file needs a pick-up time on the booking." : `Download failed (${r.status})`); return; }
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   async function send(kind: string, label: string) {
     if (!window.confirm(`Send the "${label}" e-mail for this booking again now?`)) return;
@@ -31,18 +44,19 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
         <button className="secondary small" onClick={() => { setOpen(false); setPreview(""); }}>Close</button>
       </div>
       {rows.length === 0 ? <p className="muted">None sent yet.</p> : (
-        <table>
-          <thead><tr><th>When</th><th>E-mail</th><th>To</th><th>Result</th><th>Delivery</th></tr></thead>
-          <tbody>{rows.map((n) => (
+        <PagedTable>
+          <thead><tr><th>When</th><th>By</th><th>Message</th><th>To</th><th>Result</th><th>Delivery</th></tr></thead>
+          <tbody>{newestFirst(rows, "sent_at").map((n) => (
             <tr key={n.key}>
               <td>{fmtDateTime(n.sent_at)}</td>
+              <td>{CHANNEL[n.channel ?? "email"] ?? n.channel}</td>
               <td>{n.subject}</td>
               <td>{n.recipients.join(", ") || "—"}</td>
               <td>{STATUS[n.status] ?? n.status}</td>
               <td>{n.delivery ? (DELIVERY[n.delivery] ?? n.delivery) : "—"}{n.follow_up && <div className="error">Follow up: {n.follow_up}</div>}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
       {KINDS.map(([k, label]) => (
         <div key={k} className="row" style={{ gap: 6, alignItems: "center", marginTop: 6 }}>
@@ -50,6 +64,10 @@ export default function GuestEmails({ bookingID, onError }: { bookingID: string;
           <button className="secondary small" onClick={() => void show(k, "en")}>Preview (English)</button>
           <button className="secondary small" onClick={() => void show(k, "pt")}>Preview (Português)</button>
           <button className="small" onClick={() => void send(k, label)}>Send again</button>
+          {k === "confirmation" && <>
+            <button className="secondary small" onClick={() => void download(k, `Reservation_${ref}.pdf`)}>Reservation PDF</button>
+            <button className="secondary small" onClick={() => void download(k, `confirmation-${ref}.ics`)}>Calendar file</button>
+          </>}
         </div>
       ))}
       {preview && <iframe title="E-mail preview" sandbox="" srcDoc={preview} style={{ width: "100%", height: 560, border: "1px solid #ddd", marginTop: 8 }} />}

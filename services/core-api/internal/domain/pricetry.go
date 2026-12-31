@@ -118,7 +118,9 @@ func (svc *BookingService) TryPrice(ctx context.Context, tenantID string, in Pri
 	taxLine, taxMinor, _ := svc.applyTax(ctx, tenant, total, currency, "")
 	if taxLine != nil {
 		lines = append(lines, *taxLine)
-		total += taxMinor
+		if !taxIncluded(tenant) {
+			total += taxMinor
+		}
 		if tenant.PricingRules.DepositPct > 0 {
 			deposit = int64(math.Round(float64(total) * tenant.PricingRules.DepositPct))
 		}

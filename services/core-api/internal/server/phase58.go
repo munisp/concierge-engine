@@ -33,7 +33,7 @@ func (h *handlers) rideProfile(w http.ResponseWriter, r *http.Request) {
 
 // trackClient resolves the track token to (tenantID, clientID).
 func (h *handlers) trackClient(r *http.Request) (string, string, error) {
-	tid, assignmentID, err := h.svc.Trips.ParseClientToken(r.PathValue("token"))
+	tid, assignmentID, err := h.svc.Trips.ClientAssignment(r.Context(), r.PathValue("token"))
 	if err != nil {
 		return "", "", err
 	}

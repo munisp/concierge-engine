@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import PagedList from "../components/PagedList";
 
 // Phase 53: visual campaign builder (Mautic feature-borrow A1).
 // The canvas edits the drip engine directly — every counter on a node is
@@ -171,24 +172,25 @@ export default function Sequences() {
         <div className="card" style={{ minWidth: 240 }}>
           <h3>Sequences</h3>
           {rows.length === 0 && <p className="muted">None yet — build the first one.</p>}
-          {rows.map((r) => (
+          <PagedList items={rows} render={(r) => (
             <div key={r.sequence.name} className="row" style={{ justifyContent: "space-between", gap: 8 }}>
               <button className="secondary" style={{ flex: 1, textAlign: "left" }} onClick={() => select(r.sequence.name)}>
                 {r.sequence.name} <span className="muted">{r.sequence.steps.length} steps · {r.enrolled} enrolled</span>
               </button>
-              <button className="secondary" onClick={() => void remove(r.sequence.name)}>✕</button>
+              <button className="secondary" aria-label={`Delete ${r.sequence.name}`} onClick={() => void remove(r.sequence.name)}>✕</button>
             </div>
-          ))}
+          )} />
           {creating ? (
-            <div className="row" style={{ gap: 8, marginTop: 8 }}>
-              <input
-                placeholder="sequence-name"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && void create()}
-              />
-              <button onClick={() => void create()}>Create</button>
-            </div>
+            <form className="form" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); void create(); }}>
+              <div className="field">
+                <label htmlFor="seq-new-name">Sequence name <span className="req">*</span></label>
+                <input id="seq-new-name" required autoFocus placeholder="e.g. welcome-series" value={newName} onChange={(e) => setNewName(e.target.value)} />
+              </div>
+              <div className="form-actions">
+                <button type="submit" disabled={!newName.trim()}>Create</button>
+                <button type="button" className="secondary" onClick={() => { setCreating(false); setNewName(""); }}>Cancel</button>
+              </div>
+            </form>
           ) : (
             <button style={{ marginTop: 8 }} onClick={() => setCreating(true)}>New sequence</button>
           )}
@@ -250,81 +252,77 @@ export default function Sequences() {
                         </p>
                       )}
                       {/* editor */}
-                      <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 6 }}>
-                        <input
-                          style={{ width: 140 }}
-                          placeholder="label"
-                          value={step.label ?? ""}
-                          onChange={(e) => mutate((d) => { d.steps[i].label = e.target.value; })}
-                        />
-                        <label className="muted">
-                          after
-                          <input
-                            type="number" min={0} max={8760} style={{ width: 70, margin: "0 4px" }}
-                            value={step.after_hours}
-                            onChange={(e) => mutate((d) => { d.steps[i].after_hours = Number(e.target.value); })}
-                          />
-                          h
-                        </label>
-                        <select
-                          value={step.channel || "whatsapp"}
-                          onChange={(e) => mutate((d) => { d.steps[i].channel = e.target.value === "whatsapp" ? "" : "email"; })}
-                        >
-                          <option value="whatsapp">whatsapp</option>
-                          <option value="email">email</option>
-                        </select>
-                        {step.channel === "email" && (
-                          <input
-                            style={{ flex: 1, minWidth: 160 }}
-                            placeholder="email subject (required)"
-                            value={step.subject ?? ""}
-                            onChange={(e) => mutate((d) => { d.steps[i].subject = e.target.value; })}
-                          />
-                        )}
-                        <select
-                          value={step.template_id ?? ""}
-                          onChange={(e) => mutate((d) => { d.steps[i].template_id = e.target.value || undefined; })}
-                        >
-                          <option value="">freeform body</option>
-                          {templates.map((t) => (
-                            <option key={t.id} value={t.id}>template: {t.name}</option>
-                          ))}
-                        </select>
+                      <div className="form" style={{ marginTop: 6 }}>
+                        <div className="form-grid">
+                          <div className="field">
+                            <label htmlFor={`seq-${i}-label`}>Label</label>
+                            <input id={`seq-${i}-label`} value={step.label ?? ""}
+                              onChange={(e) => mutate((d) => { d.steps[i].label = e.target.value; })} />
+                          </div>
+                          <div className="field">
+                            <label htmlFor={`seq-${i}-after`}>Send after (hours)</label>
+                            <input id={`seq-${i}-after`} type="number" min={0} max={8760} value={step.after_hours}
+                              aria-invalid={step.after_hours < 0 || step.after_hours > 8760 || undefined}
+                              onChange={(e) => mutate((d) => { d.steps[i].after_hours = Number(e.target.value); })} />
+                            {(step.after_hours < 0 || step.after_hours > 8760) && <small className="field-error">Use 0 to 8760 hours.</small>}
+                          </div>
+                          <div className="field">
+                            <label htmlFor={`seq-${i}-channel`}>Channel</label>
+                            <select id={`seq-${i}-channel`} value={step.channel || "whatsapp"}
+                              onChange={(e) => mutate((d) => { d.steps[i].channel = e.target.value === "whatsapp" ? "" : "email"; })}>
+                              <option value="whatsapp">whatsapp</option>
+                              <option value="email">email</option>
+                            </select>
+                          </div>
+                          <div className="field">
+                            <label htmlFor={`seq-${i}-template`}>Message</label>
+                            <select id={`seq-${i}-template`} value={step.template_id ?? ""}
+                              onChange={(e) => mutate((d) => { d.steps[i].template_id = e.target.value || undefined; })}>
+                              <option value="">freeform body</option>
+                              {templates.map((t) => (
+                                <option key={t.id} value={t.id}>template: {t.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                          {step.channel === "email" && (
+                            <div className="field span-2">
+                              <label htmlFor={`seq-${i}-subject`}>Email subject <span className="req">*</span></label>
+                              <input id={`seq-${i}-subject`} required value={step.subject ?? ""} aria-invalid={!step.subject?.trim() || undefined}
+                                onChange={(e) => mutate((d) => { d.steps[i].subject = e.target.value; })} />
+                              {!step.subject?.trim() && <small className="field-error">An email step needs a subject.</small>}
+                            </div>
+                          )}
+                          {!step.template_id && (
+                            <div className="field span-2">
+                              <label htmlFor={`seq-${i}-body`}>Body</label>
+                              <textarea id={`seq-${i}-body`} rows={2} value={step.body}
+                                onChange={(e) => mutate((d) => { d.steps[i].body = e.target.value; })} />
+                              <small className="hint">{"{{client_name}}"} and {"{{tenant_name}}"} are filled in when sent.</small>
+                            </div>
+                          )}
+                          {i > 0 && (
+                            <div className="field">
+                              <label className="muted" htmlFor={`seq-${i}-gate`}>
+                                <input id={`seq-${i}-gate`} type="checkbox" checked={step.require_engagement ?? false}
+                                  onChange={(e) => mutate((d) => { d.steps[i].require_engagement = e.target.checked; })} />{" "}
+                                wait for engagement
+                              </label>
+                            </div>
+                          )}
+                          {i > 0 && step.require_engagement && (
+                            <div className="field">
+                              <label htmlFor={`seq-${i}-timeout`}>Timeout (hours)</label>
+                              <input id={`seq-${i}-timeout`} type="number" min={0} max={8760} value={step.engagement_timeout_hours ?? 0}
+                                onChange={(e) => mutate((d) => { d.steps[i].engagement_timeout_hours = Number(e.target.value); })} />
+                              <small className="hint">0 = wait forever.</small>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      {!step.template_id && (
-                        <textarea
-                          rows={2}
-                          style={{ width: "100%", marginTop: 6 }}
-                          placeholder="Body — {{client_name}} / {{tenant_name}} render server-side"
-                          value={step.body}
-                          onChange={(e) => mutate((d) => { d.steps[i].body = e.target.value; })}
-                        />
-                      )}
                       <div className="row" style={{ gap: 12, flexWrap: "wrap", marginTop: 6 }}>
-                        {i > 0 && (
-                          <label className="muted">
-                            <input
-                              type="checkbox"
-                              checked={step.require_engagement ?? false}
-                              onChange={(e) => mutate((d) => { d.steps[i].require_engagement = e.target.checked; })}
-                            />{" "}
-                            wait for engagement
-                          </label>
-                        )}
-                        {i > 0 && step.require_engagement && (
-                          <label className="muted">
-                            timeout
-                            <input
-                              type="number" min={0} max={8760} style={{ width: 70, margin: "0 4px" }}
-                              value={step.engagement_timeout_hours ?? 0}
-                              onChange={(e) => mutate((d) => { d.steps[i].engagement_timeout_hours = Number(e.target.value); })}
-                            />
-                            h (0 = wait forever)
-                          </label>
-                        )}
                         <span style={{ flex: 1 }} />
-                        <button className="secondary" onClick={() => moveStep(i, -1)} disabled={i === 0}>↑</button>
-                        <button className="secondary" onClick={() => moveStep(i, 1)} disabled={i === draft.steps.length - 1}>↓</button>
+                        <button className="secondary" aria-label="Move step up" onClick={() => moveStep(i, -1)} disabled={i === 0}>↑</button>
+                        <button className="secondary" aria-label="Move step down" onClick={() => moveStep(i, 1)} disabled={i === draft.steps.length - 1}>↓</button>
                         <button
                           className="secondary"
                           disabled={draft.steps.length <= 1}

@@ -317,3 +317,27 @@ def test_html_cc_reply_to():
     assert "DD Portugal" in msg["From"]
     assert msg.is_multipart() and msg.get_body(("html",)).get_content().strip() == "<p>rich</p>"
     assert msg.get_body(("plain",)).get_content().strip() == "plain"
+
+
+# ------------------------------------------------------------------ attachments (DDPortugal 2026-12-30)
+
+def test_build_message_attachments():
+    pdf = base64.b64encode(b"%PDF-1.4 test").decode()
+    ics = base64.b64encode(b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n").decode()
+    msg, _ = build_message(CFG, to="guest@example.com", subject="s", body="b", html="<p>b</p>",
+                           attachments=[{"filename": "Reservation_1001.pdf", "content_type": "application/pdf", "content_b64": pdf},
+                                        {"filename": "confirmation-1001.ics", "content_type": "text/calendar", "content_b64": ics}])
+    names = [p.get_filename() for p in msg.iter_attachments()]
+    assert names == ["Reservation_1001.pdf", "confirmation-1001.ics"]
+    assert next(msg.iter_attachments()).get_content() == b"%PDF-1.4 test"
+
+
+def test_send_rejects_bad_attachments():
+    c = TestClient(app)
+    r = c.post("/v1/send", json={"tenant_id": "t", "to": "g@example.com", "subject": "s", "body": "b",
+                                 "attachments": [{"filename": "x.pdf"}]})
+    assert r.status_code == 422
+    big = base64.b64encode(b"x" * (6 * 1024 * 1024)).decode()
+    r = c.post("/v1/send", json={"tenant_id": "t", "to": "g@example.com", "subject": "s", "body": "b",
+                                 "attachments": [{"filename": "x.pdf", "content_b64": big}]})
+    assert r.status_code == 413

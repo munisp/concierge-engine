@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useDefaultCurrency } from "../currency";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
+import PagedTable from "../components/PagedTable";
 
 // DDPortugal INC-01..04: partner growth against a baseline, tiers that earn a credit, targets, and awards
 // applied as a credit note on the partner's statement. Owner only (the server checks).
@@ -35,7 +37,9 @@ export default function Incentives() {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
-  const [tgt, setTgt] = useState({ partner: "", target: "", baseline: "", currency: "EUR" });
+  const [tgt, setTgt] = useState({ partner: "", target: "", baseline: "", currency: "" });
+  const setTgtCurrency = useCallback((c: string) => setTgt((t) => ({ ...t, currency: c })), []);
+  useDefaultCurrency(tgt.currency, setTgtCurrency);
   const [newTier, setNewTier] = useState({ label: "", growth: "", credit: "" });
 
   useEffect(() => {
@@ -52,6 +56,11 @@ export default function Incentives() {
     setErr(""); setDone("");
     try { await f(); setDone(ok); load(); } catch (e) { setErr(msg(e)); }
   }
+  const isAmount = (v: string) => /^\d+([.,]\d{1,2})?$/.test(v.trim());
+  const tgtBad = tgt.target.trim() !== "" && !isAmount(tgt.target);
+  const baseBad = tgt.baseline.trim() !== "" && !isAmount(tgt.baseline);
+  const curBad = tgt.currency.length > 0 && !/^[A-Z]{3}$/.test(tgt.currency);
+  const tierBad = newTier.credit !== "" && (Number(newTier.credit) < 0 || Number(newTier.credit) > 100);
   const periods = [0, -1, -2, -3, -4, -5].map((o) => periodNow(s.period_kind, o));
 
   return (
@@ -61,12 +70,12 @@ export default function Incentives() {
       {done && <p className="muted">{done}</p>}
       <div className="card">
         <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
-          <label>Period
-            <select value={period} onChange={(e) => setPeriod(e.target.value)}>{periods.map((p) => <option key={p}>{p}</option>)}</select>
+          <label htmlFor="inc-period">Period
+            <select id="inc-period" value={period} onChange={(e) => setPeriod(e.target.value)}>{periods.map((p) => <option key={p}>{p}</option>)}</select>
           </label>
         </div>
         <p className="muted">Revenue is net of VAT, by pick-up date. Growth is measured against the baseline; the tier reached sets the credit.</p>
-        <table>
+        <PagedTable>
           <thead><tr><th>Partner</th><th>Bookings</th><th>Revenue</th><th>Baseline</th><th>Growth</th><th>Target</th><th>Tier</th><th>Credit</th><th>Next tier</th><th /></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={10} className="muted">No partner bookings or targets in this period.</td></tr>}
@@ -92,51 +101,110 @@ export default function Incentives() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
 
       <div className="card">
         <h2>Targets for {period}</h2>
         <p className="muted">A target shows progress; a baseline typed here replaces the worked-out one (useful for new partners).</p>
-        <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label>Partner<select value={tgt.partner} onChange={(e) => setTgt({ ...tgt, partner: e.target.value })}>
-            <option value="">Choose…</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label>Target<input value={tgt.target} onChange={(e) => setTgt({ ...tgt, target: e.target.value })} placeholder="e.g. 12000" style={{ width: 110 }} /></label>
-          <label>Baseline (optional)<input value={tgt.baseline} onChange={(e) => setTgt({ ...tgt, baseline: e.target.value })} placeholder="e.g. 9000" style={{ width: 110 }} /></label>
-          <label>Currency<input value={tgt.currency} maxLength={3} onChange={(e) => setTgt({ ...tgt, currency: e.target.value.toUpperCase() })} style={{ width: 70 }} /></label>
-          <button disabled={!tgt.partner} onClick={() => void run(() => api.put("/v1/partner-targets", {
+        <form className="form" onSubmit={(e) => {
+          e.preventDefault();
+          if (!tgt.partner || tgtBad || baseBad || curBad) return;
+          void run(() => api.put("/v1/partner-targets", {
             partner_id: tgt.partner, period, currency: tgt.currency, target_minor: toMinor(tgt.target),
-            ...(tgt.baseline.trim() ? { baseline_minor: toMinor(tgt.baseline) } : {}) }), "Target saved.")}>Save target</button>
-          <button className="secondary" disabled={!tgt.partner} onClick={() => void run(() => api.del(`/v1/partner-targets?partner_id=${tgt.partner}&period=${period}`), "Target removed.")}>Remove target</button>
-        </div>
+            ...(tgt.baseline.trim() ? { baseline_minor: toMinor(tgt.baseline) } : {}) }), "Target saved.");
+        }}>
+          <div className="form-grid">
+            <div className="field span-2">
+              <label htmlFor="inc-partner">Partner <span className="req">*</span></label>
+              <select id="inc-partner" required value={tgt.partner} onChange={(e) => setTgt({ ...tgt, partner: e.target.value })}>
+                <option value="">Choose…</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="inc-target">Target</label>
+              <input id="inc-target" inputMode="decimal" value={tgt.target} aria-invalid={tgtBad || undefined}
+                onChange={(e) => setTgt({ ...tgt, target: e.target.value })} placeholder="e.g. 12000" />
+              {tgtBad ? <small className="field-error">Type an amount, e.g. 12000 or 12000.50.</small> : <small className="hint">Revenue net of VAT for the period.</small>}
+            </div>
+            <div className="field">
+              <label htmlFor="inc-baseline">Baseline (optional)</label>
+              <input id="inc-baseline" inputMode="decimal" value={tgt.baseline} aria-invalid={baseBad || undefined}
+                onChange={(e) => setTgt({ ...tgt, baseline: e.target.value })} placeholder="e.g. 9000" />
+              {baseBad ? <small className="field-error">Type an amount, e.g. 9000.</small> : <small className="hint">Replaces the worked-out baseline.</small>}
+            </div>
+            <div className="field">
+              <label htmlFor="inc-currency">Currency <span className="req">*</span></label>
+              <input id="inc-currency" required value={tgt.currency} maxLength={3} aria-invalid={curBad || undefined}
+                onChange={(e) => setTgt({ ...tgt, currency: e.target.value.toUpperCase() })} />
+              {curBad ? <small className="field-error">Use a three-letter code, e.g. EUR.</small> : <small className="hint">Three-letter code, e.g. EUR.</small>}
+            </div>
+          </div>
+          <div className="form-actions">
+            <button type="submit" disabled={!tgt.partner}>Save target</button>
+            <button type="button" className="secondary" disabled={!tgt.partner} onClick={() => void run(() => api.del(`/v1/partner-targets?partner_id=${tgt.partner}&period=${period}`), "Target removed.")}>Remove target</button>
+          </div>
+        </form>
       </div>
 
       <div className="card">
         <h2>Incentive rules</h2>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <label>Period<select value={s.period_kind} onChange={(e) => setSt({ ...s, period_kind: e.target.value })}>
-            <option value="month">Month</option><option value="quarter">Quarter</option></select></label>
-          <label>Compare with<select value={s.baseline_method} onChange={(e) => setSt({ ...s, baseline_method: e.target.value })}>
-            <option value="same_period_last_year">Same period last year</option><option value="previous_period">The period before</option></select></label>
-          <label>Smallest baseline that counts<input value={((s.min_baseline_minor ?? 0) / 100).toFixed(2)} onChange={(e) => setSt({ ...s, min_baseline_minor: toMinor(e.target.value) })} style={{ width: 110 }} /></label>
+        <div className="form">
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="inc-kind">Period</label>
+              <select id="inc-kind" value={s.period_kind} onChange={(e) => setSt({ ...s, period_kind: e.target.value })}>
+                <option value="month">Month</option><option value="quarter">Quarter</option></select>
+            </div>
+            <div className="field">
+              <label htmlFor="inc-compare">Compare with</label>
+              <select id="inc-compare" value={s.baseline_method} onChange={(e) => setSt({ ...s, baseline_method: e.target.value })}>
+                <option value="same_period_last_year">Same period last year</option><option value="previous_period">The period before</option></select>
+            </div>
+            <div className="field">
+              <label htmlFor="inc-minbase">Smallest baseline that counts</label>
+              <input id="inc-minbase" inputMode="decimal" value={((s.min_baseline_minor ?? 0) / 100).toFixed(2)} onChange={(e) => setSt({ ...s, min_baseline_minor: toMinor(e.target.value) })} />
+              <small className="hint">Partners below this get no growth tier.</small>
+            </div>
+          </div>
         </div>
-        <table>
+        <PagedTable>
           <thead><tr><th>Tier</th><th>Growth from</th><th>Credit (% of revenue)</th><th /></tr></thead>
           <tbody>{s.tiers.map((t, i) => (
             <tr key={t.key}><td>{t.label}</td><td>{t.min_growth_pct}%</td><td>{t.credit_pct}%</td>
               <td><button className="secondary small" onClick={() => setSt({ ...s, tiers: s.tiers.filter((_, j) => j !== i) })}>Remove</button></td></tr>
           ))}</tbody>
-        </table>
-        <div className="row" style={{ gap: 6 }}>
-          <input value={newTier.label} onChange={(e) => setNewTier({ ...newTier, label: e.target.value })} placeholder="Tier name, e.g. Platinum" />
-          <input value={newTier.growth} onChange={(e) => setNewTier({ ...newTier, growth: e.target.value })} placeholder="Growth %" style={{ width: 90 }} />
-          <input value={newTier.credit} onChange={(e) => setNewTier({ ...newTier, credit: e.target.value })} placeholder="Credit %" style={{ width: 90 }} />
-          <button className="secondary small" disabled={!keyOf(newTier.label)} onClick={() => {
-            setSt({ ...s, tiers: [...s.tiers, { key: keyOf(newTier.label), label: newTier.label.trim(), min_growth_pct: Number(newTier.growth || 0), credit_pct: Number(newTier.credit || 0) }] });
-            setNewTier({ label: "", growth: "", credit: "" });
-          }}>Add</button>
+        </PagedTable>
+        <form className="form" onSubmit={(e) => {
+          e.preventDefault();
+          if (!keyOf(newTier.label) || tierBad) return;
+          setSt({ ...s, tiers: [...s.tiers, { key: keyOf(newTier.label), label: newTier.label.trim(), min_growth_pct: Number(newTier.growth || 0), credit_pct: Number(newTier.credit || 0) }] });
+          setNewTier({ label: "", growth: "", credit: "" });
+        }}>
+          <fieldset className="form-section">
+            <legend>Add a tier</legend>
+            <div className="form-grid">
+              <div className="field span-2">
+                <label htmlFor="inc-tier-name">Tier name <span className="req">*</span></label>
+                <input id="inc-tier-name" value={newTier.label} onChange={(e) => setNewTier({ ...newTier, label: e.target.value })} placeholder="e.g. Platinum" />
+              </div>
+              <div className="field">
+                <label htmlFor="inc-tier-growth">Growth from (%)</label>
+                <input id="inc-tier-growth" type="number" step="any" value={newTier.growth} onChange={(e) => setNewTier({ ...newTier, growth: e.target.value })} />
+              </div>
+              <div className="field">
+                <label htmlFor="inc-tier-credit">Credit (% of revenue)</label>
+                <input id="inc-tier-credit" type="number" min={0} max={100} step="any" value={newTier.credit} aria-invalid={tierBad || undefined}
+                  onChange={(e) => setNewTier({ ...newTier, credit: e.target.value })} />
+                {tierBad && <small className="field-error">Use a share between 0 and 100.</small>}
+              </div>
+            </div>
+            <div className="form-actions"><button type="submit" className="secondary" disabled={!keyOf(newTier.label)}>Add tier</button></div>
+          </fieldset>
+        </form>
+        <div className="form-actions">
+          <button onClick={() => void run(async () => { const out = await api.put<Settings>("/v1/incentive-settings", s); setSt(out); setPeriod(periodNow(out.period_kind)); }, "Rules saved.")}>Save rules</button>
         </div>
-        <p /><button onClick={() => void run(async () => { const out = await api.put<Settings>("/v1/incentive-settings", s); setSt(out); setPeriod(periodNow(out.period_kind)); }, "Rules saved.")}>Save rules</button>
       </div>
     </div>
   );

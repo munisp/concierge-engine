@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import LiveMap, { type LatLng } from "../components/LiveMap";
 import { fmtDateTime, fmtTime, setBusinessZone } from "../time";
 import { PHOTO_TONES, shrinkPhoto } from "../photoSong";
+import RouteLine from "../components/RouteLine";
 
 // Client journey tracking (Phase 25): the passenger's live view of their own
 // trip. The token IS the credential (HMAC-signed, carries tenant+assignment)
@@ -158,83 +159,77 @@ export default function Track() {
   const cancelled = view?.status === "CANCELLED_TRIP" || view?.status === "NO_SHOW";
   const stepIdx = view ? STEPS.indexOf(view.status) : -1;
 
+  const plate = view?.vehicle_label?.split("·").map((x) => x.trim());
   return (
-    <div>
-      <h1>Track your journey</h1>
+    <div className="link-page">
       {error && <p className="error">{error}</p>}
       {!view && !error && <p className="muted">Loading…</p>}
       {view?.expired && (
-        <div className="card"><h2>This tracking link has expired</h2>
-          <p className="muted">The trip is over, so its details are no longer shown here. Contact the business if you need anything about it.</p></div>
+        <section className="link-hero"><p className="eyebrow">Your journey</p><h1>This link has expired</h1>
+          <p className="link-sub">The trip is over, so its details are no longer shown here. Contact the business if you need anything about it.</p></section>
       )}
-      {view && !view.expired && (
+      {view && !view.expired && !view.assignment_id && (
+        <section className="link-hero">
+          <p className="eyebrow">Your booking</p>
+          <h1>{cancelled ? "Your booking was cancelled" : "Your booking is confirmed"}</h1>
+          {view.pickup_at > 0 && <p className="link-sub">{fmtDateTime(view.pickup_at)}</p>}
+          <RouteLine pickup={view.pickup_address} dropoff={view.dropoff_address} />
+          {view.vehicle_class && <div className="fact-chips"><span>Car <strong>{view.vehicle_class}</strong></span></div>}
+          {!cancelled && <p className="link-note">Your chauffeur's name, car and a live map appear here once your chauffeur is assigned.</p>}
+        </section>
+      )}
+      {view && !view.expired && view.assignment_id && (
         <>
-          <div className="card">
-            <h2>{cancelled ? STEP_LABELS[view.status] : (STEP_LABELS[view.status] ?? view.status)}</h2>
+          <section className="link-hero">
+            <p className="eyebrow">Your journey</p>
+            <h1>{STEP_LABELS[view.status] ?? view.status}</h1>
+            {view.position && view.eta_minutes !== undefined && !cancelled && (
+              <p className="link-eta"><strong>{Math.max(1, Math.round(view.eta_minutes))} min</strong> away</p>
+            )}
+            {view.position && view.eta_minutes === undefined && view.distance_km !== undefined && !cancelled && (
+              <p className="link-eta"><strong>{view.distance_km.toLocaleString(undefined, { maximumFractionDigits: 1 })} km</strong> from you</p>
+            )}
             {!cancelled && (
-              <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-                {STEPS.map((s, i) => (
-                  <span key={s} className="badge" style={{
-                    opacity: i <= stepIdx ? 1 : 0.35,
-                    background: i === stepIdx ? "var(--accent, #4c8dff)" : undefined,
-                  }}>
-                    {STEP_LABELS[s]}
-                  </span>
-                ))}
+              <div className="progress" role="img" aria-label={`Step ${stepIdx + 1} of ${STEPS.length}: ${STEP_LABELS[view.status] ?? view.status}`}>
+                {STEPS.map((s, i) => <span key={s} className={i < stepIdx ? "done" : i === stepIdx ? "on" : ""} />)}
               </div>
             )}
-            <p>
-              <strong>Pickup:</strong> {view.pickup_address || "—"}
-              {view.pickup_at > 0 && <> at {fmtDateTime(view.pickup_at)}</>}
-            </p>
-            {view.dropoff_address && <p><strong>Drop-off:</strong> {view.dropoff_address}</p>}
-            {(view.vehicle_label || view.vehicle_class) && (
-              <p><strong>Vehicle:</strong> {view.vehicle_label ?? view.vehicle_class}</p>
+            {view.driver_name && (
+              <div className="driver">
+                <span className="avatar" aria-hidden="true">{view.driver_name.slice(0, 1).toUpperCase()}</span>
+                <div><strong>{view.driver_name}</strong><small>Your chauffeur</small></div>
+                {plate && plate.length > 0 && (
+                  <div className="car">{plate[0]}{plate[1] && <span className="plate">{plate[1]}</span>}</div>
+                )}
+              </div>
             )}
-            {view.driver_name && <p><strong>Your chauffeur:</strong> {view.driver_name}</p>}
+            <RouteLine pickup={view.pickup_address} dropoff={view.dropoff_address}
+              when={view.pickup_at > 0 ? fmtDateTime(view.pickup_at) : undefined} />
             {view.window_start && view.window_end && (
-              <p className="muted">
-                Service window: {fmtDateTime(view.window_start)} –{" "}
-                {fmtTime(view.window_end)}
-              </p>
+              <p className="link-note">Booked from {fmtDateTime(view.window_start)} to {fmtTime(view.window_end)}</p>
             )}
-          </div>
+          </section>
 
-          <div className="card">
-            <h2>{view.status === "ASSIGNED" || view.status === "EN_ROUTE_TO_PICKUP" ? "Your car is on its way" : "Live map"}</h2>
-            {view.position && (view.distance_km !== undefined || view.eta_minutes !== undefined) && (
-              <p className="track-eta">
-                {view.eta_minutes !== undefined
-                  ? <><strong>{Math.max(1, Math.round(view.eta_minutes))} min</strong> away</>
-                  : <><strong>{view.distance_km!.toLocaleString(undefined, { maximumFractionDigits: 1 })} km</strong> from you</>}
-              </p>
-            )}
-            {(view.position || view.pickup_point) && (
-              <LiveMap
-                car={view.position ? { lat: view.position.lat, lng: view.position.lng } : undefined}
-                trail={trail}
-                pickup={view.pickup_point}
-              />
-            )}
-            {view.position ? (
-              <p className="muted">
-                Updated {age(view.position.at)}. This map follows the car by itself.
-              </p>
-            ) : (
-              <p className="muted">
-                Position pending — your chauffeur hasn't shared a location yet.
-                This page updates automatically once they do.
-              </p>
-            )}
-          </div>
+          {!cancelled && view.status !== "COMPLETED_TRIP" && (
+            <section className="card link-map">
+              {(view.position || view.pickup_point) && (
+                <LiveMap car={view.position ? { lat: view.position.lat, lng: view.position.lng } : undefined}
+                  trail={trail} pickup={view.pickup_point} />
+              )}
+              <p className="muted">{view.position
+                ? <>Updated {age(view.position.at)}. The map follows the car by itself.</>
+                : <>Your chauffeur hasn't shared a location yet. The car appears here as soon as they do.</>}</p>
+            </section>
+          )}
 
           {view.status === "COMPLETED_TRIP" && <ReviewForm token={token} submitted={view.review_submitted} />}
+          <details className="card fold"><summary>Your ride preferences</summary><RidePreferences token={token} /></details>
+          <details className="card fold"><summary>Music for your ride</summary><SoundscapeCard token={token} /></details>
+          <details className="card fold"><summary>What happened so far</summary><JourneyTimeline token={token} /></details>
           {view.crew_member_id && view.driver_name && (
-            <ChauffeurMark token={token} driverName={view.driver_name} current={view.chauffeur_link} />
+            <details className="card fold"><summary>Your chauffeur, {view.driver_name}</summary>
+              <ChauffeurMark token={token} driverName={view.driver_name} current={view.chauffeur_link} /></details>
           )}
-          <JourneyTimeline token={token} />
-          <SoundscapeCard token={token} />
-          <RidePreferences token={token} />
         </>
       )}
     </div>
@@ -330,8 +325,7 @@ function RidePreferences({ token }: { token: string }) {
   }
 
   return (
-    <div className="card" style={{ maxWidth: 480 }}>
-      <h3>Your ride preferences</h3>
+    <div className="fold-body">
       <p className="muted">Set once — your chauffeur sees them on every trip.</p>
       <div className="row" style={{ flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
         {RIDE_MODES.map((m) => (
@@ -483,8 +477,7 @@ function SoundscapeCard({ token }: { token: string }) {
   const current = view.has_photo ? "photo" : view.sung ? "song_about_me" : "soundtrack";
   const composing = view.status === "RENDERING";
   return (
-    <div className="card" style={{ maxWidth: 480 }}>
-      <h3>Your ride soundtrack</h3>
+    <div className="fold-body">
       <div className="row" role="group" aria-label="Ride music" style={{ gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
         {SONG_STYLES.map((o) => {
           // While the photo panel is open, the photo option is the one shown as chosen.
@@ -649,8 +642,7 @@ function JourneyTimeline({ token }: { token: string }) {
 
   if (legs.length === 0) return null;
   return (
-    <div className="card" style={{ maxWidth: 480 }}>
-      <h3>Your journey</h3>
+    <div className="fold-body">
       <ol style={{ listStyle: "none", padding: 0, margin: 0 }}>
         {legs.map((l) => (
           <li key={l.id} style={{ marginBottom: 10 }}>
@@ -696,8 +688,7 @@ function ChauffeurMark({ token, driverName, current }: {
   }
 
   return (
-    <div className="card" style={{ maxWidth: 480 }}>
-      <h3>Your chauffeur, {driverName}</h3>
+    <div className="fold-body">
       <div className="row">
         <button className={mark === "favorite" ? "" : "secondary"} onClick={() => set("favorite")}>
           {mark === "favorite" ? "★ Preferred chauffeur" : "Ride together again"}

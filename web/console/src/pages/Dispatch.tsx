@@ -5,11 +5,19 @@ import { fmtDateTime, fmtTime, zonedInputToMs } from "../time";
 import ChangeBooking from "../components/ChangeBooking";
 import BookingAddons from "../components/BookingAddons";
 import GuestEmails from "../components/GuestEmails";
+import FleetCrew from "../components/FleetCrew";
+import PagedList from "../components/PagedList";
+import Field from "../components/Field";
+import { newestFirst } from "../lists";
+import { ServiceAlert } from "../components/Wave5Cards";
 import BookingMoney from "../components/BookingMoney";
+import { businessCurrency, useBusinessCurrency } from "../currency";
 import TripTimes from "../components/TripTimes";
 import FollowFlight from "../components/FollowFlight";
 import ExportCSV from "../components/ExportCSV";
 import EmailFollowUps from "../components/EmailFollowUps";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
 
 // Dispatch board v1 (M4): assignment list + live SSE feed
 // (assignment / trip_status / geostamp events).
@@ -58,10 +66,13 @@ const LIVERYOS_STATUS: Record<string, string> = {
   settled: "Driven, invoiced and paid",
 };
 
+// A price without its own currency is in the business's currency (never a guessed one).
 function money(minor: number, currency?: string) {
+  const cur = currency || businessCurrency();
+  if (!cur) return (minor / 100).toFixed(2);
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "NGN" }).format(minor / 100);
-  } catch { return `${(minor / 100).toFixed(2)} ${currency ?? ""}`; }
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(minor / 100);
+  } catch { return `${(minor / 100).toFixed(2)} ${cur}`; }
 }
 
 // Open requests (GET /v1/requests/open): priced or waiting for a price, not booked yet.
@@ -107,14 +118,14 @@ function PossibleDuplicates({ onError }: { onError: (m: string) => void }) {
       onError(e instanceof Error ? e.message : String(e));
     }
   }
-  const shown = rows.filter((r) => !dismissed.includes(r.request_a + r.request_b));
+  const shown = newestFirst(rows.filter((r) => !dismissed.includes(r.request_a + r.request_b)), "pickup_at");
   if (shown.length === 0) return null;
   const words = (state: string, source: string) => `${state.toLowerCase().replace(/_/g, " ")}, ${source || "direct"}`;
   return (
     <div className="card desk">
       <h2>Possible double bookings ({shown.length})</h2>
       <p className="muted">The same guest has two bookings for about the same time and place. Cancel one if it is a mistake.</p>
-      <table>
+      <PagedTable>
         <thead><tr><th>Pick-up</th><th>Where</th><th>First booking</th><th>Second booking</th><th></th></tr></thead>
         <tbody>
           {shown.map((r) => (
@@ -130,7 +141,7 @@ function PossibleDuplicates({ onError }: { onError: (m: string) => void }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </PagedTable>
     </div>
   );
 }
@@ -152,7 +163,7 @@ function AwaitingChauffeur({ crewName }: { crewName: (id?: string) => string }) 
   return (
     <div className="card desk">
       <h2>Waiting for the chauffeur to confirm ({rows.length}{late ? `, ${late} late` : ""})</h2>
-      <table>
+      <PagedTable>
         <thead><tr><th>Chauffeur</th><th>Booking</th><th>Starts</th><th>Given</th><th></th></tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -165,7 +176,7 @@ function AwaitingChauffeur({ crewName }: { crewName: (id?: string) => string }) 
             </tr>
           ))}
         </tbody>
-      </table>
+      </PagedTable>
     </div>
   );
 }
@@ -178,7 +189,7 @@ function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: st
 
   async function load() {
     try {
-      setRows(await api.get<OpenRequest[]>("/v1/requests/open"));
+      setRows(newestFirst(await api.get<OpenRequest[]>("/v1/requests/open"), "created_at"));
     } catch (e) {
       onError(e instanceof Error ? e.message : String(e));
     }
@@ -261,7 +272,7 @@ function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: st
       {rows.length === 0 && <p className="muted">No open requests.</p>}
       {rows.length > 0 && (
         <div style={{ overflowX: "auto" }}>
-          <table>
+          <PagedTable>
             <thead><tr><th>Guest</th><th>Trip</th><th>Pickup time</th><th>Price</th><th>From</th><th>Payment</th></tr></thead>
             <tbody>
               {rows.map((r) => {
@@ -315,7 +326,7 @@ function OpenRequests({ onPaid, onError }: { onPaid: () => void; onError: (m: st
                 );
               })}
             </tbody>
-          </table>
+          </PagedTable>
         </div>
       )}
     </div>
@@ -342,6 +353,7 @@ async function loadBookings(want: number): Promise<{ rows: DeskBooking[]; total:
 }
 
 export default function Dispatch() {
+  useBusinessCurrency(); // re-render once the business currency is known
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [bookings, setBookings] = useState<DeskBooking[]>([]);
   // The bookings list is paged newest first (GET /v1/bookings, X-Total-Count): the board
@@ -359,13 +371,6 @@ export default function Dispatch() {
   const [error, setError] = useState("");
   const [fleet, setFleet] = useState<FleetResource[]>([]);
   const [crew, setCrew] = useState<CrewMember[]>([]);
-  const [fKind, setFKind] = useState("sedan");
-  const [fLabel, setFLabel] = useState("");
-  const [cName, setCName] = useState("");
-  const [cCerts, setCCerts] = useState("");
-  // Phase 62: declared match capabilities.
-  const [cLangs, setCLangs] = useState("");
-  const [cStyles, setCStyles] = useState("");
   // Phase 22: scheduling — availability query across the fleet.
   const [availFrom, setAvailFrom] = useState("");
   const [availTo, setAvailTo] = useState("");
@@ -391,56 +396,6 @@ export default function Dispatch() {
       setPartners(await api.get<{ id: string; name: string; status: string }[]>("/v1/partners").catch(() => []));
       setFleet(await api.get<FleetResource[]>("/v1/dispatch/fleet"));
       setCrew(await api.get<CrewMember[]>("/v1/dispatch/crew"));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  // DDPortugal guest e-mails: the plate and the chauffeur's phone go to the guest with the chauffeur's details.
-  async function setPlate(id: string, cur?: string) {
-    const v = window.prompt("Licence plate (sent to the guest with the chauffeur's details):", cur ?? "");
-    if (v === null) return;
-    try { await api.put(`/v1/dispatch/fleet/${id}/plate`, { plate: v }); await refresh(); } catch (e) { setError(String(e)); }
-  }
-  async function setPhone(id: string, cur?: string) {
-    const v = window.prompt("Chauffeur's phone, with country code (sent to the guest with the chauffeur's details):", cur ?? "+351 ");
-    if (v === null) return;
-    try { await api.put(`/v1/dispatch/crew/${id}/phone`, { phone: v.trim() === "+351" ? "" : v }); await refresh(); } catch (e) { setError(String(e)); }
-  }
-
-  async function addFleet() {
-    setError("");
-    try {
-      await api.post("/v1/dispatch/fleet", { kind: fKind.trim(), label: fLabel.trim() });
-      setFLabel("");
-      await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  async function addCrew() {
-    setError("");
-    try {
-      await api.post("/v1/dispatch/crew", {
-        full_name: cName.trim(),
-        certificates: cCerts.split(",").map((s) => s.trim()).filter(Boolean),
-        languages: cLangs.split(",").map((s) => s.trim()).filter(Boolean),
-        styles: cStyles.split(",").map((s) => s.trim()).filter(Boolean),
-      });
-      setCName(""); setCCerts(""); setCLangs(""); setCStyles("");
-      await refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  // Vetting is its own step: a chauffeur is added unvetted and can't be assigned until staff mark them vetted.
-  async function setVetted(c: CrewMember, vetted: boolean) {
-    setError("");
-    try {
-      await api.put(`/v1/dispatch/crew/${c.id}/vetting`, { vetted });
-      await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -536,8 +491,8 @@ export default function Dispatch() {
   const carName = (id?: string) => fleet.find((f) => f.id === id)?.label ?? (id ? id.slice(0, 8) : "—");
   const crewName = (id?: string) => crew.find((c) => c.id === id)?.full_name ?? (id ? id.slice(0, 8) : "—");
   const bookingOf = (id: string) => bookings.find((b) => b.id === id);
-  const waiting = bookings.filter((b) => !b.assignment_id && !b.liveryos);
-  const handedOff = bookings.filter((b) => b.liveryos);
+  const waiting = newestFirst(bookings.filter((b) => !b.assignment_id && !b.liveryos), "created_at");
+  const handedOff = newestFirst(bookings.filter((b) => b.liveryos), "created_at");
   const openHandOffs = handedOff.some((b) => b.liveryos?.status !== "settled");
 
   // LiveryOS reports back by webhook, not on this page's live stream: re-read
@@ -560,243 +515,206 @@ export default function Dispatch() {
     <div>
       <h1>Dispatch board</h1>
       <p><ExportCSV list="bookings" label="Export bookings (CSV)" /></p>
-      <EmailFollowUps />
+      <ServiceAlert />
       {error && <p className="error">{error}</p>}
-      <OpenRequests onPaid={() => void refresh()} onError={setError} />
-      <AwaitingChauffeur crewName={crewName} />
       <PossibleDuplicates onError={setError} />
-      <div className="card desk">
-        <h2>Bookings to dispatch ({waiting.length})</h2>
-        {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}
-        {waiting.length > 0 && (
-          <table>
-            <thead><tr><th>Client</th><th>Trip</th><th>Pickup time</th><th>Total</th><th>Assign</th></tr></thead>
-            <tbody>
-              {waiting.map((b) => (
-                <tr key={b.id}>
-                  <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
-                    <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} />{" "}
-                    <ChangeBooking bookingID={b.id} onError={setError} onSaved={() => void refresh()} />{" "}
-                    <BookingAddons bookingID={b.id} onError={setError} /></td>
-                  <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
-                  <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
-                  <td>{money(b.total_minor, b.currency)}</td>
-                  <td>
-                    <div className="row">
-                      <select aria-label="Car" value={pickCar[b.id] ?? ""}
-                        onChange={(e) => setPickCar((p) => ({ ...p, [b.id]: e.target.value }))}>
-                        <option value="">Car…</option>
-                        {fleet.filter((f) => f.active).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-                      </select>
-                      <select aria-label="Chauffeur" value={pickCrew[b.id] ?? ""}
-                        onChange={(e) => setPickCrew((p) => ({ ...p, [b.id]: e.target.value }))}>
-                        <option value="">Chauffeur…</option>
-                        {crew.filter((c) => c.active && c.vetted).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
-                      </select>
-                      <select aria-label="Partner" value={pickPartner[b.id] ?? ""}
-                        onChange={(e) => setPickPartner((p) => ({ ...p, [b.id]: e.target.value }))}>
-                        <option value="">or a partner…</option>
-                        {partners.filter((x) => x.status === "VETTED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                      </select>
-                      <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
-                    </div>
-                    <MatchPanel bookingID={b.id} onDone={refresh} onError={setError} />
-                    {b.request_id && b.item_id && (
-                      <button className="secondary" onClick={() => sendToLiveryOS(b)} disabled={sending === b.id}>
-                        {sending === b.id ? "Sending…" : "Send to LiveryOS"}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {totalBookings > bookings.length && (
-          <p className="muted">
-            Showing the newest {bookings.length} of {totalBookings} bookings.{" "}
-            <button type="button" onClick={() => setShown((n) => n + BOOKINGS_PAGE)}>Show older bookings</button>
-          </p>
-        )}
-      </div>
-      {handedOff.length > 0 && (
-        <div className="card liveryos">
-          <h2>Handed to LiveryOS ({handedOff.length})</h2>
-          <p className="muted">LiveryOS drives these with its own chauffeurs and cars, and reports back as it goes.</p>
-          <table>
-            <thead><tr><th>Client</th><th>Trip</th><th>Client paid</th><th>LiveryOS price</th><th>Status</th><th>LiveryOS</th></tr></thead>
-            <tbody>
-              {handedOff.map((b) => {
-                const l = b.liveryos!;
-                return (
-                  <tr key={b.id}>
-                    <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? fmtDateTime(b.pickup_at) : ""}</span></td>
-                    <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
-                    <td>{money(b.total_minor, b.currency)}</td>
-                    <td>{money(l.amount_minor, l.currency)}
-                      {b.currency === l.currency && <><br /><span className="muted">margin {money(b.total_minor - l.amount_minor, l.currency)}</span></>}
-                    </td>
-                    <td><strong>{LIVERYOS_STATUS[l.status] ?? l.status}</strong>
-                      {l.vehicle_plate && <><br /><span className="muted">car {l.vehicle_plate}</span></>}
-                    </td>
-                    <td><span className="muted">booking {l.booking_id}</span>
-                      {l.invoice_id && <><br /><span className="muted">invoice {l.invoice_id}</span></>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="card">
-        <h2>Fleet availability</h2>
-        <div className="row">
-          <input aria-label="Available from" type="datetime-local" value={availFrom} onChange={(e) => setAvailFrom(e.target.value)} />
-          <input aria-label="Available until" type="datetime-local" value={availTo} onChange={(e) => setAvailTo(e.target.value)} />
-          <button onClick={checkAvailability} disabled={!availFrom || !availTo}>Check</button>
-        </div>
-        {avail && (
-          avail.length === 0 ? <p className="muted">No active fleet resources.</p> : (
-            <table>
-              <thead><tr><th>Resource</th><th>Status</th><th>Busy windows (turnaround-padded)</th></tr></thead>
-              <tbody>
-                {avail.map((r) => (
-                  <tr key={r.fleet_resource_id}>
-                    <td>{r.label || r.fleet_resource_id.slice(0, 8)}</td>
-                    <td>{r.free ? "free" : "busy"}</td>
-                    <td>{r.busy.map((b) =>
-                      `${fmtDateTime(b.start_at)} – ${fmtTime(b.end_at)}`
-                    ).join("; ") || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
-        )}
-      </div>
-      <div className="card">
-        <h2>Fleet &amp; crew</h2>
-        <div className="row">
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: "0 0 6px" }}>Fleet ({fleet.length})</h3>
-            {fleet.map((f) => (
-              <p key={f.id} className="muted" style={{ margin: "2px 0" }}>
-                <strong>{f.label}</strong> · {f.kind}{!f.active && " · inactive"}
-                {" · "}{f.plate ? <>plate {f.plate} </> : <>no plate </>}
-                <button className="secondary small" onClick={() => void setPlate(f.id, f.plate)}>Set plate</button>
-              </p>
-            ))}
-            <div className="row">
-              <select aria-label="Vehicle type" value={fKind} onChange={(e) => setFKind(e.target.value)}>
-                <option value="sedan">sedan</option>
-                <option value="suv">suv</option>
-                <option value="van">van</option>
-                <option value="minibus">minibus</option>
-                <option value="coach">coach</option>
-              </select>
-              <input placeholder="Label (e.g. Mercedes E · 12-AB-34)" value={fLabel}
-                onChange={(e) => setFLabel(e.target.value)} />
-              <button onClick={addFleet} disabled={!fLabel.trim()}>Add vehicle</button>
-            </div>
-          </div>
-          <div style={{ flex: 1 }}>
-            <h3 style={{ margin: "0 0 6px" }}>Crew ({crew.length})</h3>
-            {crew.map((c) => (
-              <p key={c.id} className="muted" style={{ margin: "2px 0" }}>
-                <strong>{c.full_name}</strong>
-                {c.certificates?.length > 0 && ` · ${c.certificates.join(", ")}`}
-                {c.languages?.length ? ` · speaks ${c.languages.join(", ")}` : ""}
-                {c.styles?.length ? ` · ${c.styles.join("/")} style` : ""}
-                {!c.active && " · inactive"}
-                {" · "}{c.phone || "no phone"}{" "}
-                <button className="secondary small" onClick={() => void setPhone(c.id, c.phone)}>Set phone</button>
-                {" · "}
-                {c.vetted
-                  ? <>Vetted <button className="secondary" onClick={() => setVetted(c, false)}>Remove vetting</button></>
-                  : <>Not vetted <button onClick={() => setVetted(c, true)}>Mark vetted</button></>}
-              </p>
-            ))}
-            <div className="row">
-              <input placeholder="Full name" value={cName}
-                onChange={(e) => setCName(e.target.value)} />
-              <input placeholder="Certificates (comma-sep, optional)" value={cCerts}
-                onChange={(e) => setCCerts(e.target.value)} />
-            </div>
-            <div className="row">
-              <input placeholder="Languages (fr, en — optional)" value={cLangs}
-                onChange={(e) => setCLangs(e.target.value)} />
-              <input placeholder="Styles (quiet, light, chatty)" value={cStyles}
-                onChange={(e) => setCStyles(e.target.value)} />
-              <button onClick={addCrew} disabled={!cName.trim()}>Add crew</button>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="row">
-        <div style={{ flex: 2 }}>
-          {assignments.length === 0 && <p className="muted">No active assignments.</p>}
-          {assignments.map((a) => (
-            <div key={a.id} className="card">
-              <span className="badge">{a.status}</span>{" "}
-              <strong>{bookingOf(a.booking_id)?.client_name || `Booking ${a.booking_id.slice(0, 8)}`}</strong>
-              {bookingOf(a.booking_id)?.pickup_address && (
-                <span className="muted"> · {bookingOf(a.booking_id)?.pickup_address} → {bookingOf(a.booking_id)?.dropoff_address}</span>
+      <Tabs tabs={[
+        { id: "requests", label: "Waiting for payment", content: (<>
+            <OpenRequests onPaid={() => void refresh()} onError={setError} />
+        </>) },
+        { id: "dispatch", label: `To dispatch (${waiting.length})`, content: (<>
+            <div className="card desk">
+              <h2>Bookings to dispatch ({waiting.length})</h2>
+              {waiting.length === 0 && <p className="muted">Every confirmed booking has a car or chauffeur.</p>}
+              {waiting.length > 0 && (
+                <PagedTable>
+                  <thead><tr><th>Client</th><th>Trip</th><th>Pickup time</th><th>Total</th><th>Assign</th></tr></thead>
+                  <tbody>
+                    {waiting.map((b) => (
+                      <tr key={b.id}>
+                        <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.client_phone}</span><br />
+                          <GuestEmails bookingID={b.id} onError={setError} /> <BookingMoney bookingID={b.id} onError={setError} />{" "}
+                          <ChangeBooking bookingID={b.id} onError={setError} onSaved={() => void refresh()} />{" "}
+                          <BookingAddons bookingID={b.id} onError={setError} /></td>
+                        <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
+                        <td>{b.pickup_at ? fmtDateTime(b.pickup_at) : "—"}</td>
+                        <td>{money(b.total_minor, b.currency)}</td>
+                        <td>
+                          <div className="row">
+                            <select aria-label="Car" value={pickCar[b.id] ?? ""}
+                              onChange={(e) => setPickCar((p) => ({ ...p, [b.id]: e.target.value }))}>
+                              <option value="">Car…</option>
+                              {fleet.filter((f) => f.active).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                            </select>
+                            <select aria-label="Chauffeur" value={pickCrew[b.id] ?? ""}
+                              onChange={(e) => setPickCrew((p) => ({ ...p, [b.id]: e.target.value }))}>
+                              <option value="">Chauffeur…</option>
+                              {crew.filter((c) => c.active && c.vetted).map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}
+                            </select>
+                            <select aria-label="Partner" value={pickPartner[b.id] ?? ""}
+                              onChange={(e) => setPickPartner((p) => ({ ...p, [b.id]: e.target.value }))}>
+                              <option value="">or a partner…</option>
+                              {partners.filter((x) => x.status === "VETTED").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                            </select>
+                            <button onClick={() => assignBooking(b)} disabled={!pickCar[b.id] && !pickCrew[b.id] && !pickPartner[b.id]}>Assign</button>
+                          </div>
+                          <MatchPanel bookingID={b.id} onDone={refresh} onError={setError} />
+                          {b.request_id && b.item_id && (
+                            <button className="secondary" onClick={() => sendToLiveryOS(b)} disabled={sending === b.id}>
+                              {sending === b.id ? "Sending…" : "Send to LiveryOS"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </PagedTable>
               )}
-              <p className="muted">
-                {a.partner_id
-                  ? <>Partner {partners.find((x) => x.id === a.partner_id)?.name ?? a.partner_id.slice(0, 8)} · </>
-                  : null}
-                Car {carName(a.fleet_resource_id)} · Chauffeur {crewName(a.crew_member_id)}
-                {a.start_at && a.end_at && (
-                  <>
-                    {" · "}{fmtDateTime(a.start_at)} – {fmtTime(a.end_at)}
-                  </>
-                )}
-              </p>
-              {a.match_reasons && a.match_reasons.length > 0 && (
+              {totalBookings > bookings.length && (
                 <p className="muted">
-                  Match {a.match_score}: {a.match_reasons.join(" · ")}
-                </p>
-              )}
-              {next[a.status] && (
-                <button onClick={() => advance(a, next[a.status])}>
-                  Advance → {next[a.status].replaceAll("_", " ").toLowerCase()}
-                </button>
-              )}{" "}
-              <button onClick={() => clientLink(a)}>Client link</button>{" "}
-              <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
-              <SoundtrackButton bookingID={a.booking_id} onError={setError} />
-              <GuestEmails bookingID={a.booking_id} onError={setError} />
-              <BookingMoney bookingID={a.booking_id} onError={setError} />
-              <ChangeBooking bookingID={a.booking_id} onError={setError} />
-              <BookingAddons bookingID={a.booking_id} onError={setError} />
-              <TripTimes assignmentID={a.id} onError={setError} />
-              <FollowFlight bookingID={a.booking_id} onError={setError} />
-              {!a.crew_member_id && (
-                <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
-              )}
-              {chauffeurLinks[a.id] && (
-                <p className="muted" style={{ wordBreak: "break-all" }}>
-                  Chauffeur link (copied): {chauffeurLinks[a.id]}
-                </p>
-              )}
-              {trackLinks[a.id] && (
-                <p className="muted" style={{ wordBreak: "break-all" }}>
-                  Tracking link (copied): {trackLinks[a.id]}
+                  Showing the newest {bookings.length} of {totalBookings} bookings.{" "}
+                  <button type="button" onClick={() => setShown((n) => n + BOOKINGS_PAGE)}>Show older bookings</button>
                 </p>
               )}
             </div>
-          ))}
-        </div>
-        <div>
-          <h2>Live feed</h2>
-          <div className="card">
-            {events.length === 0 && <p className="muted">Waiting for events…</p>}
-            {events.map((e, i) => <div key={i} className="board-event">{e}</div>)}
-          </div>
-        </div>
-      </div>
+            <AwaitingChauffeur crewName={crewName} />
+            {handedOff.length > 0 && (
+              <div className="card liveryos">
+                <h2>Handed to LiveryOS ({handedOff.length})</h2>
+                <p className="muted">LiveryOS drives these with its own chauffeurs and cars, and reports back as it goes.</p>
+                <PagedTable>
+                  <thead><tr><th>Client</th><th>Trip</th><th>Client paid</th><th>LiveryOS price</th><th>Status</th><th>LiveryOS</th></tr></thead>
+                  <tbody>
+                    {handedOff.map((b) => {
+                      const l = b.liveryos!;
+                      return (
+                        <tr key={b.id}>
+                          <td><strong>{b.client_name || "—"}</strong><br /><span className="muted">{b.pickup_at ? fmtDateTime(b.pickup_at) : ""}</span></td>
+                          <td>{b.pickup_address}<br /><span className="muted">→ {b.dropoff_address}</span></td>
+                          <td>{money(b.total_minor, b.currency)}</td>
+                          <td>{money(l.amount_minor, l.currency)}
+                            {b.currency === l.currency && <><br /><span className="muted">margin {money(b.total_minor - l.amount_minor, l.currency)}</span></>}
+                          </td>
+                          <td><strong>{LIVERYOS_STATUS[l.status] ?? l.status}</strong>
+                            {l.vehicle_plate && <><br /><span className="muted">car {l.vehicle_plate}</span></>}
+                          </td>
+                          <td><span className="muted">booking {l.booking_id}</span>
+                            {l.invoice_id && <><br /><span className="muted">invoice {l.invoice_id}</span></>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </PagedTable>
+              </div>
+            )}
+        </>) },
+        { id: "live", label: `Trips under way (${assignments.length})`, content: (<>
+            <div className="row">
+              <div style={{ flex: 2 }}>
+                <PagedList items={newestFirst(assignments, "created_at")} empty={<p className="muted">No trips under way.</p>} render={(a) => (
+                  <div key={a.id} className="card">
+                    <span className="badge">{a.status}</span>{" "}
+                    <strong>{bookingOf(a.booking_id)?.client_name || `Booking ${a.booking_id.slice(0, 8)}`}</strong>
+                    {bookingOf(a.booking_id)?.pickup_address && (
+                      <span className="muted"> · {bookingOf(a.booking_id)?.pickup_address} → {bookingOf(a.booking_id)?.dropoff_address}</span>
+                    )}
+                    <p className="muted">
+                      {a.partner_id
+                        ? <>Partner {partners.find((x) => x.id === a.partner_id)?.name ?? a.partner_id.slice(0, 8)} · </>
+                        : null}
+                      Car {carName(a.fleet_resource_id)} · Chauffeur {crewName(a.crew_member_id)}
+                      {a.start_at && a.end_at && (
+                        <>
+                          {" · "}{fmtDateTime(a.start_at)} – {fmtTime(a.end_at)}
+                        </>
+                      )}
+                    </p>
+                    {a.match_reasons && a.match_reasons.length > 0 && (
+                      <p className="muted">
+                        Match {a.match_score}: {a.match_reasons.join(" · ")}
+                      </p>
+                    )}
+                    {next[a.status] && (
+                      <button onClick={() => advance(a, next[a.status])}>
+                        Advance → {next[a.status].replaceAll("_", " ").toLowerCase()}
+                      </button>
+                    )}{" "}
+                    <button onClick={() => clientLink(a)}>Client link</button>{" "}
+                    <button className="secondary" onClick={() => chauffeurLink(a)}>Chauffeur link</button>{" "}
+                    <SoundtrackButton bookingID={a.booking_id} onError={setError} />
+                    <GuestEmails bookingID={a.booking_id} onError={setError} />
+                    <BookingMoney bookingID={a.booking_id} onError={setError} />
+                    <ChangeBooking bookingID={a.booking_id} onError={setError} />
+                    <BookingAddons bookingID={a.booking_id} onError={setError} />
+                    <TripTimes assignmentID={a.id} onError={setError} />
+                    <FollowFlight bookingID={a.booking_id} onError={setError} />
+                    {!a.crew_member_id && (
+                      <MatchPanel bookingID={a.booking_id} onDone={refresh} onError={setError} />
+                    )}
+                    {chauffeurLinks[a.id] && (
+                      <p className="muted" style={{ wordBreak: "break-all" }}>
+                        Chauffeur link (copied): {chauffeurLinks[a.id]}
+                      </p>
+                    )}
+                    {trackLinks[a.id] && (
+                      <p className="muted" style={{ wordBreak: "break-all" }}>
+                        Tracking link (copied): {trackLinks[a.id]}
+                      </p>
+                    )}
+                  </div>
+                )} />
+              </div>
+              <div>
+                <h2>Live feed</h2>
+                <div className="card feed-list">
+                  <PagedList items={events} empty={<p className="muted">Waiting for updates…</p>} render={(e, i) => <div key={i} className="board-event">{e}</div>} />
+                </div>
+              </div>
+            </div>
+        </>) },
+        { id: "emails", label: "E-mails to follow up", content: (<>
+            <EmailFollowUps />
+            <p className="muted">Guest e-mails from the last 7 days that did not reach anyone are listed here.</p>
+          </>) },
+        { id: "fleet", label: "Fleet and crew", content: (<>
+            <div className="card">
+              <h2>Which cars are free?</h2>
+              <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); if (availFrom && availTo && availTo > availFrom) void checkAvailability(); }}>
+                <div className="form-grid">
+                  <Field id="avail-from" label="From" required>
+                    <input type="datetime-local" value={availFrom} onChange={(e) => setAvailFrom(e.target.value)} />
+                  </Field>
+                  <Field id="avail-to" label="Until" required error={availFrom && availTo && availTo <= availFrom ? "Must be after the start." : undefined}>
+                    <input type="datetime-local" value={availTo} min={availFrom || undefined} onChange={(e) => setAvailTo(e.target.value)} />
+                  </Field>
+                </div>
+                <div className="form-actions">
+                  <button type="submit" disabled={!availFrom || !availTo || availTo <= availFrom}>Check availability</button>
+                </div>
+              </form>
+              {avail && (
+                avail.length === 0 ? <p className="muted">No cars in use.</p> : (
+                  <PagedTable>
+                    <thead><tr><th>Car</th><th>Status</th><th>Busy (including time between trips)</th></tr></thead>
+                    <tbody>
+                      {avail.map((r) => (
+                        <tr key={r.fleet_resource_id}>
+                          <td>{r.label || r.fleet_resource_id.slice(0, 8)}</td>
+                          <td>{r.free ? <span className="badge good">Free</span> : <span className="badge warn">Busy</span>}</td>
+                          <td>{r.busy.map((b) =>
+                            `${fmtDateTime(b.start_at)} – ${fmtTime(b.end_at)}`
+                          ).join("; ") || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </PagedTable>
+                )
+              )}
+            </div>
+            <FleetCrew fleet={fleet} crew={crew} onChanged={refresh} onError={setError} />
+        </>) },
+      ]} />
     </div>
   );
 }

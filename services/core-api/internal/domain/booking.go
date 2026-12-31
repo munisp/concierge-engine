@@ -190,7 +190,9 @@ func (svc *BookingService) QuoteRequest(ctx context.Context, tenantID, requestID
 	taxLine, taxMinor, taxEngine := svc.applyTax(ctx, tenant, total, currency, clientLocale)
 	if taxLine != nil {
 		lines = append(lines, *taxLine)
-		total += taxMinor
+		if !taxIncluded(tenant) {
+			total += taxMinor
+		}
 		if tenant.PricingRules.DepositPct > 0 {
 			deposit = int64(math.Round(float64(total) * tenant.PricingRules.DepositPct))
 		}

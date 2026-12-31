@@ -1,69 +1,17 @@
 package server
 
+import "concierge-engine/services/core-api/internal/model"
+
 // Phase 35 acquisition geography: embedded reference tables for the
 // airport (A1) and city-pair route (A2) SEO pages. Coordinates are
 // well-known reference points (airport terminals / city centres) — stable
 // public facts, used for distance estimates and coverage checks only,
 // never presented as surveyed data.
 
-type geoPoint struct {
-	Code string  // IATA or slug
-	Name string  // display name
-	City string  // city the airport serves (airports only)
-	Lat  float64 // reference point
-	Lng  float64
-}
+// The airport table moved to model (2026-12-30) so the guest e-mails can name the pick-up airport too.
+type geoPoint = model.GeoPoint
 
-// airports35: the world's major premium-travel gateways.
-var airports35 = []geoPoint{
-	{"AMS", "Amsterdam Airport Schiphol", "Amsterdam", 52.3105, 4.7683},
-	{"DXB", "Dubai International Airport", "Dubai", 25.2532, 55.3657},
-	{"AUH", "Zayed International Airport", "Abu Dhabi", 24.4330, 54.6511},
-	{"LHR", "London Heathrow Airport", "London", 51.4700, -0.4543},
-	{"LGW", "London Gatwick Airport", "London", 51.1537, -0.1821},
-	{"LCY", "London City Airport", "London", 51.5048, 0.0495},
-	{"CDG", "Paris Charles de Gaulle Airport", "Paris", 49.0097, 2.5479},
-	{"ORY", "Paris Orly Airport", "Paris", 48.7233, 2.3794},
-	{"LBG", "Paris-Le Bourget Airport", "Paris", 48.9694, 2.4414},
-	{"FRA", "Frankfurt Airport", "Frankfurt", 50.0379, 8.5622},
-	{"MUC", "Munich Airport", "Munich", 48.3537, 11.7750},
-	{"BER", "Berlin Brandenburg Airport", "Berlin", 52.3667, 13.5033},
-	{"ZRH", "Zurich Airport", "Zurich", 47.4581, 8.5555},
-	{"GVA", "Geneva Airport", "Geneva", 46.2381, 6.1089},
-	{"MXP", "Milan Malpensa Airport", "Milan", 45.6301, 8.7231},
-	{"LIN", "Milan Linate Airport", "Milan", 45.4494, 9.2783},
-	{"FCO", "Rome Fiumicino Airport", "Rome", 41.8003, 12.2389},
-	{"MAD", "Madrid-Barajas Airport", "Madrid", 40.4983, -3.5676},
-	{"BCN", "Barcelona-El Prat Airport", "Barcelona", 41.2974, 2.0833},
-	{"LIS", "Lisbon Humberto Delgado Airport", "Lisbon", 38.7742, -9.1342},
-	{"JFK", "John F. Kennedy International Airport", "New York", 40.6413, -73.7781},
-	{"EWR", "Newark Liberty International Airport", "New York", 40.6895, -74.1745},
-	{"TEB", "Teterboro Airport", "New York", 40.8501, -74.0608},
-	{"LAX", "Los Angeles International Airport", "Los Angeles", 33.9416, -118.4085},
-	{"MIA", "Miami International Airport", "Miami", 25.7959, -80.2870},
-	{"ORD", "Chicago O'Hare International Airport", "Chicago", 41.9742, -87.9073},
-	{"IAD", "Washington Dulles International Airport", "Washington", 38.9531, -77.4565},
-	{"SFO", "San Francisco International Airport", "San Francisco", 37.6213, -122.3790},
-	{"BOS", "Boston Logan International Airport", "Boston", 42.3656, -71.0096},
-	{"YYZ", "Toronto Pearson International Airport", "Toronto", 43.6777, -79.6248},
-	{"IST", "Istanbul Airport", "Istanbul", 41.2753, 28.7519},
-	{"DOH", "Hamad International Airport", "Doha", 25.2731, 51.6081},
-	{"RUH", "King Khalid International Airport", "Riyadh", 24.9576, 46.6988},
-	{"CAI", "Cairo International Airport", "Cairo", 30.1219, 31.4056},
-	{"LOS", "Murtala Muhammed International Airport", "Lagos", 6.5774, 3.3212},
-	{"ABV", "Nnamdi Azikiwe International Airport", "Abuja", 9.0068, 7.2632},
-	{"NBO", "Jomo Kenyatta International Airport", "Nairobi", -1.3192, 36.9278},
-	{"JNB", "O. R. Tambo International Airport", "Johannesburg", -26.1367, 28.2411},
-	{"CPT", "Cape Town International Airport", "Cape Town", -33.9715, 18.6021},
-	{"SIN", "Singapore Changi Airport", "Singapore", 1.3644, 103.9915},
-	{"HKG", "Hong Kong International Airport", "Hong Kong", 22.3080, 113.9185},
-	{"NRT", "Narita International Airport", "Tokyo", 35.7720, 140.3929},
-	{"HND", "Haneda Airport", "Tokyo", 35.5494, 139.7798},
-	{"SYD", "Sydney Kingsford Smith Airport", "Sydney", -33.9399, 151.1753},
-	{"BOM", "Chhatrapati Shivaji Maharaj International Airport", "Mumbai", 19.0896, 72.8656},
-	{"DEL", "Indira Gandhi International Airport", "Delhi", 28.5562, 77.1000},
-	{"GRU", "São Paulo/Guarulhos International Airport", "São Paulo", -23.4356, -46.4731},
-}
+var airports35 = model.Airports
 
 func airportByIATA(code string) *geoPoint {
 	for i := range airports35 {

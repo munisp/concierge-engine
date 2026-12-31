@@ -88,7 +88,7 @@ func (h *handlers) photoSong(w http.ResponseWriter, r *http.Request, tid, assign
 }
 
 func (h *handlers) trackPhotoSong(w http.ResponseWriter, r *http.Request) {
-	tid, assignmentID, err := h.svc.Trips.ParseClientToken(r.PathValue("token"))
+	tid, assignmentID, err := h.svc.Trips.ClientAssignment(r.Context(), r.PathValue("token"))
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

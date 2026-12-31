@@ -111,6 +111,61 @@ func (svc *DispatchService) SetCrewPhone(ctx context.Context, tenantID, id, phon
 	return svc.s.Store.Dispatch().SetCrewPhone(ctx, tenantID, id, phone)
 }
 
+// SetFleetDetails (DDPortugal FLT-01): seats and features, e.g. "child seat", "wifi", "wheelchair access".
+func (svc *DispatchService) SetFleetDetails(ctx context.Context, tenantID, id string, capacity int, features []string) error {
+	if capacity < 0 || capacity > 80 || len(features) > 20 {
+		return httpx.ErrValidation
+	}
+	clean := []string{}
+	for _, f := range features {
+		f = strings.ToLower(strings.Join(strings.Fields(f), " "))
+		if f == "" {
+			continue
+		}
+		if len(f) > 40 {
+			return httpx.ErrValidation
+		}
+		if !hasFeature(clean, f) {
+			clean = append(clean, f)
+		}
+	}
+	return svc.s.Store.Dispatch().SetFleetDetails(ctx, tenantID, id, capacity, clean)
+}
+
+// SetCrewDetails (DDPortugal DSP-02 / FLT-02): the chauffeur's e-mail for job e-mails and the vehicles they
+// may drive (empty = any of the business's vehicles).
+func (svc *DispatchService) SetCrewDetails(ctx context.Context, tenantID, id, email string, vehicleIDs []string) error {
+	email = strings.TrimSpace(email)
+	if email != "" && !validEmail(email) {
+		return httpx.ErrValidation
+	}
+	if len(vehicleIDs) > 0 {
+		fleet, err := svc.s.Store.Dispatch().ListFleet(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		own := map[string]bool{}
+		for _, f := range fleet {
+			own[f.ID] = true
+		}
+		for _, v := range vehicleIDs {
+			if !own[v] {
+				return httpx.ErrValidation
+			}
+		}
+	}
+	return svc.s.Store.Dispatch().SetCrewDetails(ctx, tenantID, id, email, vehicleIDs)
+}
+
+// SetCrewPhoto: the chauffeur's photo for the "chauffeur assigned" e-mail, a public https address (empty clears).
+func (svc *DispatchService) SetCrewPhoto(ctx context.Context, tenantID, id, photoURL string) error {
+	photoURL = strings.TrimSpace(photoURL)
+	if photoURL != "" && (!strings.HasPrefix(photoURL, "https://") || len(photoURL) > 500 || strings.ContainsAny(photoURL, " \"<>")) {
+		return httpx.ErrValidation
+	}
+	return svc.s.Store.Dispatch().SetCrewPhoto(ctx, tenantID, id, photoURL)
+}
+
 // vettedOnly refuses assignments to a chauffeur or partner the business has not vetted.
 func (svc *DispatchService) vettedOnly(ctx context.Context, a *model.Assignment) error {
 	if a.CrewMemberID != "" {
@@ -197,7 +252,11 @@ func (svc *DispatchService) Assign(ctx context.Context, a *model.Assignment) (*m
 		return nil, err
 	}
 	svc.s.Events.Emit(ctx, a.TenantID, "assignment", a.ID, "chauffeur.assigned",
-		map[string]any{"booking_id": a.BookingID, "resource": a.FleetResourceID})
+		map[string]any{"booking_id": a.BookingID, "resource": a.FleetResourceID, "crew_member_id": a.CrewMemberID})
+	// DDPortugal DSP-02: the chauffeur gets the job by e-mail with the link to the job page.
+	if a.CrewMemberID != "" && svc.s.Notices != nil {
+		svc.s.Notices.Dispatch(a.TenantID, a.BookingID, model.NoticeJob, "job:"+a.ID)
+	}
 	if a.PartnerID != "" {
 		// Phase 56: partner-routed work is offered over the partner's
 		// webhook feed and accrues the partner's commission into the

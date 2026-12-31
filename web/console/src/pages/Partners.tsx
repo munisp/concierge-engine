@@ -1,9 +1,13 @@
+import { currencyChoices, useDefaultCurrency } from "../currency";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api, askChangeReason } from "../api";
 import { fmtDateTime } from "../time";
 import DeskLimits from "../components/DeskLimits";
 import ExportCSV from "../components/ExportCSV";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
+import { newestFirst } from "../lists";
 
 // Partner network (Phase 2): directory, vetting, fill-rate KPI.
 
@@ -135,69 +139,110 @@ export default function Partners() {
         ]} />
       )}
       {error && <p className="error">{error}</p>}
-      <div className="card">
-        <h3>Register partner</h3>
-        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input
-            placeholder="Verticals (comma-separated)"
-            value={verticals}
-            onChange={(e) => setVerticals(e.target.value)}
-          />
-          <select value={rail} onChange={(e) => setRail(e.target.value)}>
-            <option value="MANUAL">Manual payout</option>
-            <option value="MOJALOOP">Mojaloop payout</option>
-          </select>
-          <input placeholder="Payout ref (FSPIOP id / bank)" value={payoutRef}
-            onChange={(e) => setPayoutRef(e.target.value)} />
-          <input placeholder="WhatsApp (E.164, e.g. +234…)" value={phone}
-            onChange={(e) => setPhone(e.target.value)} />
-          <input placeholder="Billing email (statements/dunning)" value={email}
-            onChange={(e) => setEmail(e.target.value)} />
-          <select value={kind} onChange={(e) => setKind(e.target.value)} title="Demand channel kind">
-            {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
-          </select>
-          <button onClick={() => void create()} disabled={!name}>Add</button>
-        </div>
-      </div>
-      <table>
-        <thead>
-          <tr><th>Name</th><th>Channel</th><th>Verticals</th><th>Status</th><th>Quality</th><th>Rail</th><th>Comm.</th><th /></tr>
-        </thead>
-        <tbody>
-          {partners.map((p) => (
-            <tr key={p.id}>
-              <td>{p.name}</td>
-              <td>
-                <select value={p.kind ?? "tour_operator"} onChange={(e) => void setKindFor(p.id, e.target.value)}>
-                  {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
-                </select>
-              </td>
-              <td>{(p.verticals ?? []).join(", ")}</td>
-              <td><strong>{p.status}</strong></td>
-              <td>{p.quality_score.toFixed(2)}</td>
-              <td>{p.payout_rail}</td>
-              <td>{p.commission_pct ? `${p.commission_pct}%` : "—"}</td>
-              <td className="row" style={{ gap: 6 }}>
-                {p.status !== "VETTED" && (
-                  <button onClick={() => void setStatus(p.id, "VETTED")}>Vet</button>
-                )}
-                {p.status === "VETTED" && (
-                  <button className="secondary" onClick={() => void setStatus(p.id, "SUSPENDED")}>
-                    Suspend
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <SettlementsCard partners={partners} onError={setError} />
-      <IntegrationCard partners={partners} onError={setError} />
-      <RateCardsCard partners={partners} onError={setError} />
-      <FoliosCard partners={partners} onError={setError} />
-      <ChannelsCard />
-      <DeskLimits />
+      <Tabs tabs={[
+        { id: "partners", label: "Partners", content: (<>
+            <form className="card form" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+              <h3>Register partner</h3>
+              <fieldset className="form-section">
+                <legend>Who they are</legend>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="pt-name">Name<span className="req" aria-hidden="true"> *</span></label>
+                    <input id="pt-name" required autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pt-kind">Channel</label>
+                    <select id="pt-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+                      {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
+                    </select>
+                    <small className="hint">The kind of business that sends you bookings.</small>
+                  </div>
+                  <div className="field span-2">
+                    <label htmlFor="pt-verticals">Verticals</label>
+                    <input id="pt-verticals" value={verticals} onChange={(e) => setVerticals(e.target.value)} />
+                    <small className="hint">Separate several with commas.</small>
+                  </div>
+                </div>
+              </fieldset>
+              <fieldset className="form-section">
+                <legend>Contact and payouts</legend>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="pt-phone">WhatsApp</label>
+                    <input id="pt-phone" type="tel" autoComplete="tel" placeholder="+234…" value={phone}
+                      onChange={(e) => setPhone(e.target.value)} />
+                    <small className="hint">International format, e.g. +234…</small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pt-email">Billing e-mail</label>
+                    <input id="pt-email" type="email" autoComplete="email" value={email}
+                      onChange={(e) => setEmail(e.target.value)} />
+                    <small className="hint">Statements and reminders go here.</small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pt-rail">Payout</label>
+                    <select id="pt-rail" value={rail} onChange={(e) => setRail(e.target.value)}>
+                      <option value="MANUAL">Manual payout</option>
+                      <option value="MOJALOOP">Mojaloop payout</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pt-ref">Payout reference</label>
+                    <input id="pt-ref" value={payoutRef} onChange={(e) => setPayoutRef(e.target.value)} />
+                    <small className="hint">FSPIOP id or bank details.</small>
+                  </div>
+                </div>
+              </fieldset>
+              <div className="form-actions">
+                <button type="submit" disabled={!name}>Add partner</button>
+              </div>
+            </form>
+            <PagedTable>
+              <thead>
+                <tr><th>Name</th><th>Channel</th><th>Verticals</th><th>Status</th><th>Quality</th><th>Rail</th><th>Comm.</th><th /></tr>
+              </thead>
+              <tbody>
+                {newestFirst(partners).map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.name}</td>
+                    <td>
+                      <select aria-label={`Channel for ${p.name}`} value={p.kind ?? "tour_operator"} onChange={(e) => void setKindFor(p.id, e.target.value)}>
+                        {PARTNER_KINDS.map((k) => <option key={k} value={k}>{k.replace(/_/g, " ")}</option>)}
+                      </select>
+                    </td>
+                    <td>{(p.verticals ?? []).join(", ")}</td>
+                    <td><strong>{p.status}</strong></td>
+                    <td>{p.quality_score.toFixed(2)}</td>
+                    <td>{p.payout_rail}</td>
+                    <td>{p.commission_pct ? `${p.commission_pct}%` : "—"}</td>
+                    <td className="row" style={{ gap: 6 }}>
+                      {p.status !== "VETTED" && (
+                        <button onClick={() => void setStatus(p.id, "VETTED")}>Vet</button>
+                      )}
+                      {p.status === "VETTED" && (
+                        <button className="secondary" onClick={() => void setStatus(p.id, "SUSPENDED")}>
+                          Suspend
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </PagedTable>
+        </>) },
+        { id: "statements", label: "Statements and payouts", content: (<>
+            <FoliosCard partners={partners} onError={setError} />
+            <SettlementsCard partners={partners} onError={setError} />
+        </>) },
+        { id: "rates", label: "Rates and desk limits", content: (<>
+            <RateCardsCard partners={partners} onError={setError} />
+            <DeskLimits />
+        </>) },
+        { id: "connections", label: "Connections", content: (<>
+            <IntegrationCard partners={partners} onError={setError} />
+            <ChannelsCard />
+        </>) },
+      ]} />
     </section>
   );
 }
@@ -246,7 +291,8 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
   const [vertical, setVertical] = useState("");
   const [kind, setKind] = useState<RateCard["kind"]>("pct_discount");
   const [value, setValue] = useState("");
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState("");
+  useDefaultCurrency(currency, setCurrency);
   const [vehicleClass, setVehicleClass] = useState("");
   const [days, setDays] = useState<string[]>([]);
   const [timeFrom, setTimeFrom] = useState("");
@@ -299,16 +345,19 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
         a pickup time window or dates; the most specific card that fits the pickup applies. Ended cards stay
         listed as history.
       </p>
-      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-        <select value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
-          <option value="">— partner —</option>
-          {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="rc-partner">Partner</label>
+          <select id="rc-partner" value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
+            <option value="">— partner —</option>
+            {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
       </div>
       {partnerID && (
         <>
           {cards.length > 0 && (
-            <table><tbody>
+            <PagedTable><tbody>
               {cards.map((c) => (
                 <tr key={c.vertical + "/" + c.rule_key} className={c.valid_to && c.valid_to < today ? "muted" : ""}>
                   <td>{c.vertical}</td>
@@ -321,36 +370,78 @@ function RateCardsCard({ partners, onError }: { partners: Partner[]; onError: (e
                   <td><button className="secondary" onClick={() => void remove(c)}>Remove</button></td>
                 </tr>
               ))}
-            </tbody></table>
+            </tbody></PagedTable>
           )}
-          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <input placeholder="Vertical (CHAUFFEUR_POINT_TO_POINT)" value={vertical}
-              onChange={(e) => setVertical(e.target.value)} />
-            <select value={kind} onChange={(e) => setKind(e.target.value as RateCard["kind"])}>
-              {RATE_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
-            </select>
-            <input placeholder={kind === "fixed_total" ? "amount (minor)" : "percent 1–50"}
-              value={value} onChange={(e) => setValue(e.target.value)} style={{ maxWidth: 140 }} />
-            {kind === "fixed_total" && (
-              <input placeholder="currency" value={currency} onChange={(e) => setCurrency(e.target.value)}
-                style={{ maxWidth: 90 }} />
-            )}
-            <input placeholder="Vehicle class (optional)" value={vehicleClass}
-              onChange={(e) => setVehicleClass(e.target.value)} style={{ maxWidth: 170 }} />
-            <span className="row" style={{ gap: 4 }} aria-label="Days">
-              {WEEKDAYS.map((d) => (
-                <label key={d} style={{ fontSize: 12 }}>
-                  <input type="checkbox" checked={days.includes(d)}
-                    onChange={(e) => setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d))} /> {d}
-                </label>
-              ))}
-            </span>
-            <label style={{ fontSize: 12 }}>Pickup from <input type="time" value={timeFrom} onChange={(e) => setTimeFrom(e.target.value)} /></label>
-            <label style={{ fontSize: 12 }}>to <input type="time" value={timeTo} onChange={(e) => setTimeTo(e.target.value)} /></label>
-            <label style={{ fontSize: 12 }}>Valid from <input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} /></label>
-            <label style={{ fontSize: 12 }}>to <input type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} /></label>
-            <button onClick={() => void add()} disabled={!vertical.trim() || !value}>Save card</button>
-          </div>
+          <form className="form" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+            <fieldset className="form-section">
+              <legend>New rate card</legend>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="rc-vertical">Vertical<span className="req" aria-hidden="true"> *</span></label>
+                  <input id="rc-vertical" required placeholder="CHAUFFEUR_POINT_TO_POINT" value={vertical}
+                    onChange={(e) => setVertical(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rc-kind">Type</label>
+                  <select id="rc-kind" value={kind} onChange={(e) => setKind(e.target.value as RateCard["kind"])}>
+                    {RATE_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="rc-value">{kind === "fixed_total" ? "Amount (minor units)" : "Percent"}<span className="req" aria-hidden="true"> *</span></label>
+                  <input id="rc-value" required type="number" inputMode="numeric" min={kind === "fixed_total" ? 0 : 1} max={kind === "fixed_total" ? undefined : 50}
+                    value={value} onChange={(e) => setValue(e.target.value)} />
+                  <small className="hint">{kind === "fixed_total" ? "e.g. 9000 = 90.00" : "From 1 to 50."}</small>
+                </div>
+                {kind === "fixed_total" && (
+                  <div className="field">
+                    <label htmlFor="rc-ccy">Currency</label>
+                    <input id="rc-ccy" maxLength={3} spellCheck={false} value={currency} onChange={(e) => setCurrency(e.target.value)} />
+                  </div>
+                )}
+              </div>
+            </fieldset>
+            <fieldset className="form-section">
+              <legend>When it applies (optional)</legend>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="rc-class">Vehicle class</label>
+                  <input id="rc-class" value={vehicleClass} onChange={(e) => setVehicleClass(e.target.value)} />
+                </div>
+                <div className="field">
+                  <span className="label" id="rc-days">Days</span>
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="group" aria-labelledby="rc-days">
+                    {WEEKDAYS.map((d) => (
+                      <label key={d}>
+                        <input type="checkbox" checked={days.includes(d)}
+                          onChange={(e) => setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d))} /> {d}
+                      </label>
+                    ))}
+                  </div>
+                  <small className="hint">None ticked means every day.</small>
+                </div>
+                <div className="field">
+                  <label htmlFor="rc-tfrom">Pickup from</label>
+                  <input id="rc-tfrom" type="time" value={timeFrom} onChange={(e) => setTimeFrom(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rc-tto">Pickup to</label>
+                  <input id="rc-tto" type="time" value={timeTo} onChange={(e) => setTimeTo(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rc-vfrom">Valid from</label>
+                  <input id="rc-vfrom" type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label htmlFor="rc-vto">Valid to</label>
+                  <input id="rc-vto" type="date" min={validFrom || undefined} value={validTo} onChange={(e) => setValidTo(e.target.value)} />
+                </div>
+              </div>
+            </fieldset>
+            <div className="form-actions">
+              <button type="submit" disabled={!vertical.trim() || !value}>Save card</button>
+            </div>
+          </form>
         </>
       )}
     </div>
@@ -391,7 +482,7 @@ function ChannelsCard() {
         <p className="muted">No confirmed bookings in this window yet.</p>
       ) : (
         <>
-          <table>
+          <PagedTable>
             <thead>
               <tr><th>Channel</th><th>Bookings</th><th>Gross</th><th>Commission</th><th>Net</th></tr>
             </thead>
@@ -415,7 +506,7 @@ function ChannelsCard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </PagedTable>
           <p className="muted">{rep.note}</p>
         </>
       )}
@@ -484,40 +575,47 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
   return (
     <div className="card">
       <h3>Partner integration (API &amp; webhooks)</h3>
-      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-        <select value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
-          <option value="">Select partner…</option>
-          {partners.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="int-partner">Partner</label>
+          <select id="int-partner" value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
+            <option value="">Select partner…</option>
+            {partners.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </div>
       </div>
       {info && (
         <>
-          <h4>Commission</h4>
-          <div className="row" style={{ gap: 8 }}>
-            <input
-              type="number" min="0" max="50" step="0.5" style={{ width: 110 }}
-              placeholder="%" value={pct} onChange={(e) => setPct(e.target.value)}
-            />
-            <button disabled={pct === ""} onClick={() => void act(() =>
-              api.put(`/v1/partners/${partnerID}/commission`, { commission_pct: Number(pct) }))}>
-              Save rate
-            </button>
-            <span className="muted">0–50%; accrues as a payout on every partner-routed confirmed booking.</span>
-          </div>
-          <h4>API keys</h4>
-          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <input placeholder="Key name (e.g. partner portal)" value={keyName}
-              onChange={(e) => setKeyName(e.target.value)} />
-            <button disabled={!keyName} onClick={() => void act(async () => {
+          <form className="form form-section" onSubmit={(e) => { e.preventDefault(); if (pct !== "") void act(() =>
+              api.put(`/v1/partners/${partnerID}/commission`, { commission_pct: Number(pct) })); }}>
+            <h4>Commission</h4>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="int-pct">Commission (%)</label>
+                <input id="int-pct" type="number" inputMode="decimal" min="0" max="50" step="0.5"
+                  value={pct} onChange={(e) => setPct(e.target.value)} />
+                <small className="hint">0–50%; accrues as a payout on every partner-routed confirmed booking.</small>
+              </div>
+            </div>
+            <div className="form-actions"><button type="submit" disabled={pct === ""}>Save rate</button></div>
+          </form>
+          <form className="form form-section" onSubmit={(e) => { e.preventDefault(); if (keyName) void act(async () => {
               const res = await api.post<{ secret: string }>(`/v1/partners/${partnerID}/keys`, { name: keyName });
               setSecret(res.secret);
               setKeyName("");
-            })}>
-              Create key
-            </button>
-          </div>
+            }); }}>
+            <h4>API keys</h4>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="int-keyname">Key name<span className="req" aria-hidden="true"> *</span></label>
+                <input id="int-keyname" required placeholder="e.g. partner portal" value={keyName}
+                  onChange={(e) => setKeyName(e.target.value)} />
+              </div>
+            </div>
+            <div className="form-actions"><button type="submit" disabled={!keyName}>Create key</button></div>
+          </form>
           {secret && (
             <p className="error">
               Copy this key now — it is shown once: <code>{secret}</code>
@@ -525,47 +623,54 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
           )}
           {notice && <p><code style={{ wordBreak: "break-all" }}>{notice}</code></p>}
           {info.keys.length > 0 && (
-            <table>
+            <PagedTable>
               <thead><tr><th>Name</th><th>Prefix</th><th>State</th></tr></thead>
               <tbody>
-                {info.keys.map((k) => (
+                {newestFirst(info.keys).map((k) => (
                   <tr key={k.id}>
                     <td>{k.name}</td><td><code>{k.prefix}…</code></td>
                     <td>{k.revoked ? "REVOKED" : "ACTIVE"}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </PagedTable>
           )}
-          <h4>Webhook feed</h4>
-          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <input placeholder="https://partner.example.com/hook" value={hookURL}
-              onChange={(e) => setHookURL(e.target.value)} style={{ minWidth: 280 }} />
-            <input placeholder="assignment.*,partner.*" value={hookEvents}
-              onChange={(e) => setHookEvents(e.target.value)} />
-            <button disabled={!hookURL} onClick={() => void act(async () => {
+          <form className="form form-section" onSubmit={(e) => { e.preventDefault(); if (hookURL) void act(async () => {
               const res = await api.post<{ secret: string }>(`/v1/partners/${partnerID}/webhooks`, {
                 url: hookURL,
                 events: hookEvents.split(",").map((v) => v.trim()).filter(Boolean),
               });
               setSecret(res.secret);
               setHookURL("");
-            })}>
-              Add feed
-            </button>
-          </div>
+            }); }}>
+            <h4>Webhook feed</h4>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="int-hookurl">Address<span className="req" aria-hidden="true"> *</span></label>
+                <input id="int-hookurl" required type="url" placeholder="https://partner.example.com/hook" value={hookURL}
+                  onChange={(e) => setHookURL(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="int-hookev">Events</label>
+                <input id="int-hookev" placeholder="assignment.*,partner.*" value={hookEvents}
+                  onChange={(e) => setHookEvents(e.target.value)} />
+                <small className="hint">Separate with commas.</small>
+              </div>
+            </div>
+            <div className="form-actions"><button type="submit" disabled={!hookURL}>Add feed</button></div>
+          </form>
           {info.webhooks.length > 0 && (
-            <table>
+            <PagedTable>
               <thead><tr><th>URL</th><th>Events</th><th>State</th></tr></thead>
               <tbody>
-                {info.webhooks.map((wh) => (
+                {newestFirst(info.webhooks).map((wh) => (
                   <tr key={wh.id}>
                     <td>{wh.url}</td><td>{wh.events.join(", ")}</td>
                     <td>{wh.active ? "ACTIVE" : "PAUSED"}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </PagedTable>
           )}
           <h4>Portal &amp; WhatsApp</h4>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -603,7 +708,8 @@ function IntegrationCard({ partners, onError }: { partners: Partner[]; onError: 
 // settlement statement for reconciliation.
 function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: (m: string) => void }) {
   const [partnerID, setPartnerID] = useState("");
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState("");
+  const biz = useDefaultCurrency(currency, setCurrency);
   const [statement, setStatement] = useState<Statement | null>(null);
   const [batches, setBatches] = useState<Batch[]>([]);
 
@@ -638,16 +744,25 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
   return (
     <div className="card">
       <h3>Settlements (Mojaloop batching)</h3>
-      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-        <select value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
-          <option value="">Select partner…</option>
-          {partners.filter((p) => p.status === "VETTED" && p.payout_rail === "MOJALOOP").map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
-        <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-          <option>EUR</option><option>USD</option><option>GBP</option><option>NGN</option><option>KES</option><option>AED</option>
-        </select>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="st-partner">Partner</label>
+          <select id="st-partner" value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
+            <option value="">Select partner…</option>
+            {partners.filter((p) => p.status === "VETTED" && p.payout_rail === "MOJALOOP").map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+          <small className="hint">Vetted partners paid by Mojaloop.</small>
+        </div>
+        <div className="field">
+          <label htmlFor="st-ccy">Currency</label>
+          <select id="st-ccy" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            {[...new Set([...currencyChoices(biz), "KES", "AED"])].map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="form-actions">
         <button disabled={!partnerID} onClick={() => void act(() =>
           api.post("/v1/settlements/batches", {
             partner_id: partnerID, currency,
@@ -657,7 +772,7 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
         </button>
       </div>
       {statement && statement.currencies.length > 0 && (
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Currency</th><th>Payouts</th><th>Pending</th><th>In flight</th><th>Settled</th><th>Received</th><th>Compensated</th><th>Fees</th></tr>
           </thead>
@@ -675,15 +790,15 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       )}
       {partnerBatches.length > 0 && (
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Batch</th><th>State</th><th>Amount</th><th>Receive</th><th>Fees</th><th /></tr>
           </thead>
           <tbody>
-            {partnerBatches.map((b) => (
+            {newestFirst(partnerBatches).map((b) => (
               <tr key={b.id}>
                 <td>{b.id.slice(0, 8)}…</td>
                 <td><strong>{b.state}</strong></td>
@@ -701,7 +816,7 @@ function SettlementsCard({ partners, onError }: { partners: Partner[]; onError: 
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       )}
     </div>
   );
@@ -923,11 +1038,14 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
         payment. Issue at period end, settle when the partner pays. Once a period is issued,
         further bookings are blocked with an event — bill them manually.
       </p>
-      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-        <select value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
-          <option value="">— partner —</option>
-          {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+      <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
+        <div className="field">
+          <label htmlFor="fo-partner">Partner</label>
+          <select id="fo-partner" value={partnerID} onChange={(e) => setPartnerID(e.target.value)}>
+            <option value="">— partner —</option>
+            {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
         {partner && (
           <button className="secondary" onClick={() => void toggleDesk()}>
             {partner.bill_to_desk ? "Disable desk billing" : "Enable desk billing"}
@@ -938,8 +1056,8 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
         )}
       </div>
       {partnerID && folios.length > 0 && (
-        <table><tbody>
-          {folios.map((f) => (
+        <PagedTable><tbody>
+          {newestFirst(folios, "period").map((f) => (
             <Fragment key={f.id}>
               <tr>
                 <td><strong>{f.period}</strong></td>
@@ -1048,7 +1166,7 @@ function FoliosCard({ partners, onError }: { partners: Partner[]; onError: (e: s
               ))}
             </Fragment>
           ))}
-        </tbody></table>
+        </tbody></PagedTable>
       )}
       {partnerID && folios.length === 0 && (
         <p className="muted">No folios yet — they appear once a sourced booking confirms.</p>

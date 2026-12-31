@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, getTenantId } from "../api";
 import type { HandoffItem, Message } from "../types";
 import { fmtDateTime, fmtTime } from "../time";
+import PagedList from "../components/PagedList";
 
 // Concierge console v0 (AI spec 5): thread view + handoff brief +
 // approve / edit / reject. The human replies as the tenant from the same
@@ -24,7 +25,13 @@ const PLAIN: [RegExp, (m: RegExpMatchArray) => string][] = [
 
 export function plainReason(reason: string): string {
   const parts = reason.split(/;\s*/).map((r) => r.trim()).filter(Boolean);
+  // Several unchecked numbers read as one sentence, not one per number.
+  const nums = parts.map((r) => r.match(/factuality: numeric claim '([^']*)'/i)?.[1]).filter(Boolean) as string[];
+  const numSentence = nums.length > 1
+    ? `The AI mentioned ${nums.slice(0, -1).map((n) => `"${n}"`).join(", ")} and "${nums[nums.length - 1]}" but couldn't check them against the booking system.`
+    : "";
   const out = parts.map((r) => {
+    if (numSentence && /factuality: numeric claim/i.test(r)) return numSentence;
     for (const [re, say] of PLAIN) {
       const m = r.match(re);
       if (m) return say(m);
@@ -79,62 +86,68 @@ export default function Console() {
     await open(selected);
   }
 
+  const WHO: Record<string, string> = { CLIENT: "Guest", AI: "AI assistant", AI_AGENT: "AI assistant", HUMAN_STAFF: "You (staff)", SYSTEM: "System" };
+  const TRIGGER: Record<string, string> = { POLICY: "Held reply", ESCALATION: "Asked for a person", LOW_CONFIDENCE: "AI unsure",
+    SENTIMENT: "Unhappy guest", SLA: "Waiting too long" };
   return (
-    <div>
-      <h1>Concierge console</h1>
-      {!getTenantId() && <p className="error">Set a tenant in Admin first.</p>}
-      {error && <p className="error">{error}</p>}
-      <div className="row">
+    <div className="desk">
+      <div className="desk-head">
         <div>
-          <h2>Handoff queue</h2>
-          {queue.length === 0 && <p className="muted">Queue clear.</p>}
-          {queue.map((h) => (
-            <div key={h.id} className="card" onClick={() => open(h)} style={{ cursor: "pointer" }}>
-              <span className={`badge ${h.status}`}>{h.trigger}</span>{" "}
-              <strong>{plainReason(h.reason)}</strong>
-              <p className="muted">{fmtDateTime(h.created_at)}</p>
-            </div>
-          ))}
+          <h1>Concierge desk</h1>
+          <p className="muted">Conversations the AI assistant handed to a person. Read the thread, reply as your business, then hand it back.</p>
         </div>
-        <div style={{ flex: 2 }}>
+        <span className="desk-count">{queue.length} waiting</span>
+      </div>
+      {!getTenantId() && <p className="error">Choose a business at the top first.</p>}
+      {error && <p className="error">{error}</p>}
+      <div className="desk-grid">
+        <aside className="desk-queue" aria-label="Waiting for a person">
+          {queue.length === 0 && <div className="card empty-state"><h2>All clear</h2><p className="muted">No conversation needs a person right now. New ones appear here by themselves.</p></div>}
+          <PagedList items={queue} render={(h) => (
+            <button key={h.id} className={"desk-item" + (selected?.id === h.id ? " on" : "")} onClick={() => void open(h)}>
+              <span className="desk-item-top"><span className="badge">{TRIGGER[h.trigger] ?? h.trigger.toLowerCase()}</span>
+                <small>{fmtDateTime(h.created_at)}</small></span>
+              <span className="desk-item-why">{plainReason(h.reason)}</span>
+              {h.brief.recent_messages[0] && <span className="desk-item-last">“{h.brief.recent_messages[h.brief.recent_messages.length - 1].replace(/^[A-Z_]+:\s*/, "")}”</span>}
+            </button>
+          )} />
+        </aside>
+        <section className="desk-detail">
           {selected ? (
             <div className="card">
-              <h2>Handoff brief</h2>
-              <p><strong>Why a person is needed:</strong> {plainReason(selected.reason)}</p>
-              {plainReason(selected.reason) !== selected.reason && (
-                <details className="muted"><summary>Technical detail</summary>{selected.trigger} · {selected.reason}</details>
-              )}
-              <p className="muted">{selected.brief.message_count} messages in thread</p>
-              <ul>
-                {selected.brief.recent_messages.map((m, i) => <li key={i}>{m}</li>)}
-              </ul>
-              <h3>Thread</h3>
+              <div className="desk-why">
+                <small>Why a person is needed</small>
+                <p>{plainReason(selected.reason)}</p>
+                {plainReason(selected.reason) !== selected.reason && (
+                  <details className="muted"><summary>Technical detail</summary>{selected.trigger} · {selected.reason}</details>
+                )}
+              </div>
+              <h2>Conversation <span className="muted">· {selected.brief.message_count} messages</span></h2>
               <div className="thread">
+                {timeline.length === 0 && <p className="muted">Loading the conversation…</p>}
                 {timeline.map((m) => (
                   <div key={m.id} className={`msg ${m.author}`}>
-                    <div className="who">{m.author} · {fmtTime(m.sent_at)}</div>
-                    <div>{m.body}</div>
+                    <div className="bubble">{m.body}</div>
+                    <div className="who">{WHO[m.author] ?? m.author} · {fmtTime(m.sent_at)}</div>
                   </div>
                 ))}
               </div>
-              <p />
-              <textarea rows={2} value={draft} onChange={(e) => setDraft(e.target.value)}
-                placeholder="Reply as the tenant…" />
-              <p />
-              <div className="row">
-                <button onClick={sendStaffReply}>Send reply</button>
-                <button className="secondary" onClick={() => resolve(selected.id, "RESOLVED")}>
-                  Return to AI
-                </button>
-                <button className="danger" onClick={() => resolve(selected.id, "REJECTED")}>
-                  Reject action
-                </button>
-              </div>
+              <form className="form" onSubmit={(e) => { e.preventDefault(); void sendStaffReply(); }}>
+                <div className="field span-2 desk-reply">
+                  <label htmlFor="desk-reply">Your reply (sent as your business)</label>
+                  <textarea id="desk-reply" rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Write to the guest…" />
+                </div>
+                <div className="form-actions">
+                  <button type="submit" disabled={!draft.trim()}>Send reply</button>
+                  <button type="button" className="secondary" onClick={() => void resolve(selected.id, "RESOLVED")}>Done: hand back to the AI</button>
+                  <button type="button" className="danger secondary" onClick={() => void resolve(selected.id, "REJECTED")}>Don't send the AI's reply</button>
+                </div>
+              </form>
             </div>
-          ) : (
-            <p className="muted">Select a handoff to view the structured brief.</p>
-          )}
-        </div>
+          ) : queue.length > 0 ? (
+            <div className="card empty-state"><p className="muted">Choose a conversation on the left to read it and reply.</p></div>
+          ) : null}
+        </section>
       </div>
     </div>
   );

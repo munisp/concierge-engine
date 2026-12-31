@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { fmtTime } from "../time";
 import { TILE, TILE_URL, fitZoom, project, type LatLng } from "../components/LiveMap";
+import PagedTable from "../components/PagedTable";
+import PagedList from "../components/PagedList";
 
 // DDPortugal DSP-04: one day's jobs on a map, where the cars on a live trip are now, and chauffeurs who
-// cannot reach their next pick-up in time.
+// cannot reach their next pick-up in time. The jobs stay in pick-up order (not newest first): their numbers are the map's pins.
 type Job = { booking_id: string; client_name?: string; pickup_at: number; pickup: string; dropoff?: string;
   pickup_lat?: number; pickup_lng?: number; dropoff_lat?: number; dropoff_lng?: number; status: string;
   chauffeur?: string; vehicle?: string; car_lat?: number; car_lng?: number; car_at?: string; no_location?: boolean };
@@ -93,18 +95,26 @@ export default function DispatchMap() {
     <div className="page">
       <h1>Dispatch map</h1>
       <p className="muted">Every pick-up of the day. Red pins have no chauffeur yet; gold dots are cars on a live trip. Updates every 30 seconds.</p>
-      <label>Day <input type="date" value={day} onChange={(e) => setDay(e.target.value || today())} /></label>
+      <form className="form" style={{ maxWidth: 420 }} onSubmit={(e) => e.preventDefault()}>
+        <div className="form-actions" style={{ alignItems: "flex-end" }}>
+          <div className="field" style={{ flex: "1 1 180px" }}>
+            <label htmlFor="map-day">Day</label>
+            <input id="map-day" type="date" value={day} onChange={(e) => setDay(e.target.value || today())} />
+          </div>
+          <button type="button" className="secondary" disabled={day === today()} onClick={() => setDay(today())}>Today</button>
+        </div>
+      </form>
       {err && <p className="error">{err}</p>}
       {(data?.conflicts.length ?? 0) > 0 && (
         <div className="card">
           <h2>Chauffeurs who may not make it</h2>
           <p className="muted">Estimated from the distance between one job and the next, at city driving speed.</p>
-          <ul>{data!.conflicts.map((c) => <li key={c.first_booking_id + c.second_booking_id}>{c.message}</li>)}</ul>
+          <ul><PagedList items={data!.conflicts} render={(c) => <li key={c.first_booking_id + c.second_booking_id}>{c.message}</li>} /></ul>
         </div>
       )}
       <div className="card">
         <DayMapView jobs={jobs} picked={picked} onPick={setPicked} />
-        <table>
+        <PagedTable>
           <thead><tr><th>#</th><th>Pick-up</th><th>Guest</th><th>From</th><th>To</th><th>Chauffeur</th><th>Car</th><th>Now</th></tr></thead>
           <tbody>
             {jobs.length === 0 && <tr><td colSpan={8} className="muted">No jobs on this day.</td></tr>}
@@ -121,7 +131,7 @@ export default function DispatchMap() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
     </div>
   );

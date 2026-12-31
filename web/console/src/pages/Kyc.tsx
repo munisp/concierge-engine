@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDate } from "../time";
+import PagedTable from "../components/PagedTable";
+import { newestFirst } from "../lists";
 
 // Phase 47: KYC / identity verification queue. Operators work the manual
 // review lane here: open cases for clients, record document metadata (the
@@ -78,31 +80,44 @@ export default function Kyc() {
 
       <div className="card">
         <h2>Open case</h2>
-        <div className="row">
-          <input placeholder="client id (or use Start a KYC check on the client's page)" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-          <select value={level} onChange={(e) => setLevel(e.target.value)}>
-            <option>STANDARD</option>
-            <option>ENHANCED</option>
-          </select>
-          <input placeholder="idempotency key (optional)" value={idem} onChange={(e) => setIdem(e.target.value)} />
-          <button onClick={open} disabled={!clientId}>Open</button>
-        </div>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); if (clientId) void open(); }}>
+          <div className="form-grid">
+            <div className="field span-2">
+              <label htmlFor="kyc-client">Client id <span className="req">*</span></label>
+              <input id="kyc-client" required value={clientId} onChange={(e) => setClientId(e.target.value)} />
+              <small className="hint">Or use Start a KYC check on the client's page.</small>
+            </div>
+            <div className="field">
+              <label htmlFor="kyc-level">Level</label>
+              <select id="kyc-level" value={level} onChange={(e) => setLevel(e.target.value)}>
+                <option>STANDARD</option>
+                <option>ENHANCED</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="kyc-idem">Idempotency key (optional)</label>
+              <input id="kyc-idem" value={idem} onChange={(e) => setIdem(e.target.value)} />
+              <small className="hint">Left empty, one is made for you.</small>
+            </div>
+          </div>
+          <div className="form-actions"><button type="submit" disabled={!clientId}>Open</button></div>
+        </form>
       </div>
 
       <div className="card">
         <h2>Queue</h2>
         <div className="row">
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
             {STATUSES.map((s) => <option key={s} value={s}>{s || "ALL"}</option>)}
           </select>
           <span className="muted">Document review happens in your secure channel; record only the reference here.</span>
         </div>
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Client</th><th>Level</th><th>Status</th><th>Document</th><th>Opened</th><th>Actions</th></tr>
           </thead>
           <tbody>
-            {cases.map((c) => (
+            {newestFirst(cases, "created_at").map((c) => (
               <tr key={c.id}>
                 <td className="mono">{c.client_id.slice(0, 8)}…</td>
                 <td>{c.level}</td>
@@ -112,16 +127,16 @@ export default function Kyc() {
                 <td>
                   {c.status === "PENDING" && (
                     <span className="row">
-                      <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+                      <select aria-label="Document type" value={docType} onChange={(e) => setDocType(e.target.value)}>
                         {DOC_TYPES.map((d) => <option key={d}>{d}</option>)}
                       </select>
-                      <input placeholder="document ref" value={docRef} onChange={(e) => setDocRef(e.target.value)} />
+                      <input aria-label="Document reference" placeholder="document ref" value={docRef} onChange={(e) => setDocRef(e.target.value)} />
                       <button onClick={() => submit(c.id)} disabled={!docRef}>Mark submitted</button>
                     </span>
                   )}
                   {c.status === "IN_REVIEW" && (
                     <span className="row">
-                      <input placeholder="reject reason" value={rejectReason[c.id] || ""}
+                      <input aria-label="Reason to reject" placeholder="reject reason" value={rejectReason[c.id] || ""}
                         onChange={(e) => setRejectReason({ ...rejectReason, [c.id]: e.target.value })} />
                       <button onClick={() => decide(c.id, true)}>Approve</button>
                       <button onClick={() => decide(c.id, false)} disabled={!rejectReason[c.id]}>Reject</button>
@@ -133,7 +148,7 @@ export default function Kyc() {
             ))}
             {cases.length === 0 && <tr><td colSpan={6} className="muted">No cases{status ? ` with status ${status}` : ""}.</td></tr>}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
     </div>
   );

@@ -113,6 +113,10 @@ type DispatchStore interface {
 	// SetFleetPlate / SetCrewPhone (DDPortugal guest e-mails): ErrNotFound for another business's record.
 	SetFleetPlate(ctx context.Context, tenantID, id, plate string) error
 	SetCrewPhone(ctx context.Context, tenantID, id, phone string) error
+	// SetFleetDetails / SetCrewDetails (DDPortugal FLT-01/02): ErrNotFound for another business's record.
+	SetFleetDetails(ctx context.Context, tenantID, id string, capacity int, features []string) error
+	SetCrewDetails(ctx context.Context, tenantID, id, email string, vehicleIDs []string) error
+	SetCrewPhoto(ctx context.Context, tenantID, id, photoURL string) error
 	CreateAssignment(ctx context.Context, a *model.Assignment) error // idempotent on IdempotencyKey (BookingID+resource)
 	UpdateAssignmentStatus(ctx context.Context, tenantID, id, status string) error
 	ListAssignments(ctx context.Context, tenantID string) ([]model.Assignment, error)
@@ -409,6 +413,25 @@ type NoticeStore interface {
 	Has(ctx context.Context, tenantID, bookingID, key string) (bool, error)
 	// Recent (DDPortugal TRK-06): every guest e-mail since a time, newest first.
 	Recent(ctx context.Context, tenantID string, since time.Time, limit int) ([]model.BookingNotice, error)
+}
+
+// RegistrationStore (2026-12-30): businesses asking to join, and ones the platform admin created. Platform-level.
+type RegistrationStore interface {
+	Create(ctx context.Context, r *model.BusinessRegistration) error
+	Get(ctx context.Context, id string) (*model.BusinessRegistration, error)
+	Update(ctx context.Context, r *model.BusinessRegistration) error
+	// List: newest first; status "" = all.
+	List(ctx context.Context, status string, limit int) ([]model.BusinessRegistration, error)
+	// ByEmail: every registration for this e-mail (any case), newest first.
+	ByEmail(ctx context.Context, email string) ([]model.BusinessRegistration, error)
+}
+
+// LiveryOSLinkStore (2026-12-30): each business's own LiveryOS fleet + sealed partner key. Platform-level.
+type LiveryOSLinkStore interface {
+	Put(ctx context.Context, l *model.LiveryOSLink) error
+	Get(ctx context.Context, tenantID string) (*model.LiveryOSLink, error)
+	ByFleet(ctx context.Context, fleetID string) (*model.LiveryOSLink, error)
+	List(ctx context.Context) ([]model.LiveryOSLink, error)
 }
 
 // AmendmentStore (DDPortugal BKG-03): changes to confirmed bookings, oldest first.
@@ -762,6 +785,8 @@ type Store interface {
 	Experiences() ExperienceStore
 	Invoicing() InvoicingStore
 	Notices() NoticeStore
+	Registrations() RegistrationStore
+	LiveryOSLinks() LiveryOSLinkStore
 	Money() MoneyStore
 	Fleet() FleetStore
 	Incentives() IncentiveStore

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { fmtDateTime } from "../time";
+import PagedTable from "../components/PagedTable";
+import Tabs from "../components/Tabs";
+import { newestFirst } from "../lists";
 
 // Integrations (Phase 3): public API keys + webhook subscriptions.
 // Secrets are shown once at creation — copy them immediately.
@@ -47,7 +50,7 @@ function EventCatalog() {
   }, []);
   if (events.length === 0) return null;
   return (
-    <table>
+    <PagedTable>
       <thead><tr><th>Kind</th><th>Aggregate</th><th>Description</th></tr></thead>
       <tbody>
         {events.map((e) => (
@@ -58,7 +61,7 @@ function EventCatalog() {
           </tr>
         ))}
       </tbody>
-    </table>
+    </PagedTable>
   );
 }
 
@@ -178,117 +181,127 @@ export default function Integrations() {
         </p>
       )}
 
-      <section>
-        <h2>API keys</h2>
-        <div className="form-row">
-          <input
-            placeholder="name"
-            value={keyName}
-            onChange={(e) => setKeyName(e.target.value)}
-          />
-          <input
-            placeholder="scopes (read,write,webhooks:manage)"
-            value={keyScopes}
-            onChange={(e) => setKeyScopes(e.target.value)}
-          />
-          <button onClick={() => void createKey()} disabled={!keyName}>
-            Create key
-          </button>
-        </div>
-        <table>
-          <thead>
-            <tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Status</th><th /></tr>
-          </thead>
-          <tbody>
-            {keys.map((k) => (
-              <tr key={k.id}>
-                <td>{k.name}</td>
-                <td><code>{k.prefix}…</code></td>
-                <td>{k.scopes.join(", ")}</td>
-                <td>{k.revoked ? "revoked" : "active"}</td>
-                <td>
-                  {!k.revoked && (
-                    <button onClick={() => void revokeKey(k.id)}>Revoke</button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <Tabs tabs={[
+        { id: "keys", label: "API keys", content: (<>
+            <section>
+              <h2>API keys</h2>
+              <form className="card form" onSubmit={(e) => { e.preventDefault(); if (keyName) void createKey(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="key-name">Name<span className="req" aria-hidden="true"> *</span></label>
+                    <input id="key-name" required autoComplete="off" value={keyName} onChange={(e) => setKeyName(e.target.value)} />
+                    <small className="hint">Who or what uses this key.</small>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="key-scopes">Scopes</label>
+                    <input id="key-scopes" spellCheck={false} value={keyScopes} onChange={(e) => setKeyScopes(e.target.value)} />
+                    <small className="hint">Comma-separated: read, write, webhooks:manage.</small>
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!keyName}>Create key</button></div>
+              </form>
+              <PagedTable>
+                <thead>
+                  <tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Status</th><th /></tr>
+                </thead>
+                <tbody>
+                  {newestFirst(keys, "created_at").map((k) => (
+                    <tr key={k.id}>
+                      <td>{k.name}</td>
+                      <td><code>{k.prefix}…</code></td>
+                      <td>{k.scopes.join(", ")}</td>
+                      <td>{k.revoked ? "revoked" : "active"}</td>
+                      <td>
+                        {!k.revoked && (
+                          <button onClick={() => void revokeKey(k.id)}>Revoke</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </PagedTable>
+            </section>
 
-      <section>
-        <h2>Webhook subscriptions</h2>
-        <div className="form-row">
-          <input
-            placeholder="https://receiver.example/hooks"
-            value={hookURL}
-            onChange={(e) => setHookURL(e.target.value)}
-          />
-          <input
-            placeholder="events (booking.*, quote.created, *)"
-            value={hookEvents}
-            onChange={(e) => setHookEvents(e.target.value)}
-          />
-          <button onClick={() => void createHook()} disabled={!hookURL}>
-            Subscribe
-          </button>
-        </div>
-        <table>
-          <thead>
-            <tr><th>URL</th><th>Events</th><th>Status</th><th /></tr>
-          </thead>
-          <tbody>
-            {subs.map((s) => (
-              <tr key={s.id}>
-                <td>{s.url}</td>
-                <td>{s.events.join(", ")}</td>
-                <td>
-                  {s.active ? "active" : "paused"}
-                  {s.secret_rotated_at &&
-                    ` · rotated ${fmtDateTime(s.secret_rotated_at)} (both secrets sign during the window)`}
-                </td>
-                <td>
-                  <button onClick={() => void toggleHook(s.id, !s.active)}>
-                    {s.active ? "Pause" : "Resume"}
-                  </button>{" "}
-                  <button onClick={() => void rotateSecret(s.id)}>Rotate secret</button>{" "}
-                  <button onClick={() => void testHook(s.id)}>Test</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+        </>) },
+        { id: "webhooks", label: "Webhooks", content: (<>
+            <section>
+              <h2>Webhook subscriptions</h2>
+              <form className="card form" onSubmit={(e) => { e.preventDefault(); if (hookURL) void createHook(); }}>
+                <div className="form-grid">
+                  <div className="field">
+                    <label htmlFor="hook-url">Address<span className="req" aria-hidden="true"> *</span></label>
+                    <input id="hook-url" required type="url" placeholder="https://receiver.example/hooks" value={hookURL}
+                      onChange={(e) => setHookURL(e.target.value)} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="hook-events">Events</label>
+                    <input id="hook-events" spellCheck={false} value={hookEvents} onChange={(e) => setHookEvents(e.target.value)} />
+                    <small className="hint">Comma-separated, e.g. booking.*, quote.created or *.</small>
+                  </div>
+                </div>
+                <div className="form-actions"><button type="submit" disabled={!hookURL}>Subscribe</button></div>
+              </form>
+              <PagedTable>
+                <thead>
+                  <tr><th>URL</th><th>Events</th><th>Status</th><th /></tr>
+                </thead>
+                <tbody>
+                  {newestFirst(subs, "created_at").map((s) => (
+                    <tr key={s.id}>
+                      <td>{s.url}</td>
+                      <td>{s.events.join(", ")}</td>
+                      <td>
+                        {s.active ? "active" : "paused"}
+                        {s.secret_rotated_at &&
+                          ` · rotated ${fmtDateTime(s.secret_rotated_at)} (both secrets sign during the window)`}
+                      </td>
+                      <td>
+                        <button onClick={() => void toggleHook(s.id, !s.active)}>
+                          {s.active ? "Pause" : "Resume"}
+                        </button>{" "}
+                        <button onClick={() => void rotateSecret(s.id)}>Rotate secret</button>{" "}
+                        <button onClick={() => void testHook(s.id)}>Test</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </PagedTable>
+            </section>
 
-      <section>
-        <h2>Recent deliveries</h2>
-        <table>
-          <thead>
-            <tr><th>Event</th><th>Attempts</th><th>Last status</th><th>Delivered</th><th /></tr>
-          </thead>
-          <tbody>
-            {deliveries.map((d) => (
-              <tr key={d.id}>
-                <td>{d.event_kind}</td>
-                <td>{d.attempts}</td>
-                <td>{d.last_status ?? d.last_error ?? "—"}</td>
-                <td>{d.delivered_at ? fmtDateTime(d.delivered_at) : "pending"}</td>
-                <td>
-                  {!d.delivered_at && (
-                    <button onClick={() => void replayDelivery(d.id)}>Replay</button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+        </>) },
+        { id: "deliveries", label: "Recent deliveries", content: (<>
+            <section>
+              <h2>Recent deliveries</h2>
+              <PagedTable>
+                <thead>
+                  <tr><th>Event</th><th>Attempts</th><th>Last status</th><th>Delivered</th><th /></tr>
+                </thead>
+                <tbody>
+                  {deliveries.map((d) => (
+                    <tr key={d.id}>
+                      <td>{d.event_kind}</td>
+                      <td>{d.attempts}</td>
+                      <td>{d.last_status ?? d.last_error ?? "—"}</td>
+                      <td>{d.delivered_at ? fmtDateTime(d.delivered_at) : "pending"}</td>
+                      <td>
+                        {!d.delivered_at && (
+                          <button onClick={() => void replayDelivery(d.id)}>Replay</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </PagedTable>
+            </section>
 
-      <section>
-        <h2>Event catalog</h2>
-        <EventCatalog />
-      </section>
+        </>) },
+        { id: "events", label: "Event catalog", content: (<>
+            <section>
+              <h2>Event catalog</h2>
+              <EventCatalog />
+            </section>
+        </>) },
+      ]} />
     </div>
   );
 }

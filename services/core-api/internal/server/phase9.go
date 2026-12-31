@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
 	"concierge-engine/services/core-api/internal/domain"
 	"concierge-engine/services/core-api/internal/httpx"
+	"concierge-engine/services/core-api/internal/model"
 )
 
 func (h *handlers) registerPhase9(mux *http.ServeMux) {
@@ -35,7 +37,15 @@ func (h *handlers) registerPhase9(mux *http.ServeMux) {
 // ------------------------------------------------------------- CRM-360
 
 func (h *handlers) searchClients(w http.ResponseWriter, r *http.Request) {
-	clients, err := h.svc.Clients.Search(r.Context(), tenantOf(r), r.URL.Query().Get("q"), 25)
+	// 2026-12-30: no search words = the whole client book, newest first (the page lists it in pages of 10).
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	var clients []model.Client
+	var err error
+	if q == "" {
+		clients, err = h.svc.Store.Clients().List(r.Context(), tenantOf(r), 2000)
+	} else {
+		clients, err = h.svc.Clients.Search(r.Context(), tenantOf(r), q, 200)
+	}
 	if err != nil {
 		httpx.WriteError(w, err)
 		return

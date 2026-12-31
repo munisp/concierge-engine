@@ -151,6 +151,9 @@ type PunctualityRow struct {
 	OnTimePct      float64 `json:"on_time_pct"`
 	AvgLateMinutes float64 `json:"avg_late_minutes"` // over the late trips
 	Exceptions     int     `json:"exceptions"`
+	// DDPortugal FLT-06: guest reviews of this chauffeur's trips in the period.
+	Reviews   int     `json:"reviews"`
+	AvgRating float64 `json:"avg_rating,omitempty"`
 }
 
 // CalendarBlock: one bar on the week calendar.

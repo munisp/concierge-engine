@@ -44,6 +44,10 @@ func countryFromLocale(locale string) string {
 
 // applyTax computes the tax component for a quote and returns the display
 // line plus the machine fields. (0, "", nil) = no tax configured.
+// taxIncluded: the business's prices already contain the tax (EU B2C), so the tax line explains the total and is
+// never added to it.
+func taxIncluded(t *model.Tenant) bool { return t != nil && t.TaxConfig.PricesIncludeTax }
+
 func (svc *BookingService) applyTax(ctx context.Context, tenant *model.Tenant,
 	subtotal int64, currency, clientLocale string) (taxLine *model.QuoteLine, taxMinor int64, engine string) {
 	cfg := tenant.TaxConfig
@@ -94,6 +98,9 @@ func (svc *BookingService) applyTax(ctx context.Context, tenant *model.Tenant,
 	}
 	if cfg.Country != "" {
 		label += " (" + cfg.Country + ")"
+	}
+	if taxIncluded(tenant) {
+		label += ", included in the price"
 	}
 	return &model.QuoteLine{Description: label, AmountMinor: taxMinor}, taxMinor, engine
 }

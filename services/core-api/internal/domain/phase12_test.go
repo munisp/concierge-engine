@@ -94,7 +94,8 @@ func TestTaxFlatInclusive(t *testing.T) {
 
 	q := quoteWithTax(t, s, tenantID)
 	// tax inside 11900-style pricing: subtotal 10000 incl. -> 1597 tax
-	if q.TaxEngine != "flat" || q.TaxMinor != 1597 {
+	// The price already holds the tax: the total stays the price (it was 11597 before 2026-12-30).
+	if q.TaxEngine != "flat" || q.TaxMinor != 1597 || q.TotalMinor != 10000 {
 		t.Fatalf("inclusive VAT: %+v", q)
 	}
 }

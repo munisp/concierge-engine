@@ -29,7 +29,7 @@ func (h *handlers) registerPhase59(mux *http.ServeMux) {
 
 // trackBooking resolves a track token to (tenantID, bookingID).
 func (h *handlers) trackBooking(r *http.Request) (string, string, error) {
-	tid, assignmentID, err := h.svc.Trips.ParseClientToken(r.PathValue("token"))
+	tid, assignmentID, err := h.svc.Trips.ClientAssignment(r.Context(), r.PathValue("token"))
 	if err != nil {
 		return "", "", err
 	}

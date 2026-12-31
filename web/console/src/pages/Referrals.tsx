@@ -1,6 +1,9 @@
+import { useBusinessCurrency } from "../currency";
 import { useCallback, useEffect, useState } from "react";
 import Stats from "../components/Stats";
 import { api } from "../api";
+import PagedTable from "../components/PagedTable";
+import { newestFirst } from "../lists";
 
 // Referral network (Phase 3): cross-tenant demand handoffs with commission
 // settlement — the network-effect KPI surface.
@@ -29,6 +32,7 @@ type Metrics = {
 };
 
 export default function Referrals() {
+  const biz = useBusinessCurrency();
   const [referrals, setReferrals] = useState<Referral[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [receiver, setReceiver] = useState("");
@@ -37,6 +41,7 @@ export default function Referrals() {
   const [summary, setSummary] = useState("");
   const [estValue, setEstValue] = useState("");
   const [error, setError] = useState("");
+  const valueBad = estValue.trim() !== "" && !(parseFloat(estValue) >= 0);
 
   const load = useCallback(async () => {
     try {
@@ -60,7 +65,7 @@ export default function Referrals() {
         client_contact: clientContact,
         request_summary: summary,
         est_value_minor: Math.round(parseFloat(estValue) * 100),
-        currency: "EUR",
+        currency: biz,
         idempotency_key: `console-${Date.now()}`,
       });
       setClientName("");
@@ -99,26 +104,46 @@ export default function Referrals() {
 
       <section className="card">
         <h2>Offer a referral</h2>
-        <div className="form-row">
-          <input placeholder="receiving tenant id" value={receiver} onChange={(e) => setReceiver(e.target.value)} />
-          <input placeholder="client name" value={clientName} onChange={(e) => setClientName(e.target.value)} />
-          <input placeholder="client contact" value={clientContact} onChange={(e) => setClientContact(e.target.value)} />
-          <input placeholder="request summary" value={summary} onChange={(e) => setSummary(e.target.value)} />
-          <input placeholder="est. value (EUR)" value={estValue} onChange={(e) => setEstValue(e.target.value)} />
-          <button onClick={() => void offer()} disabled={!receiver || !clientContact || !summary}>
-            Offer
-          </button>
-        </div>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); if (receiver && clientContact && summary && !valueBad) void offer(); }} noValidate>
+          <div className="form-grid">
+            <div className="field span-2">
+              <label htmlFor="ref-receiver">Receiving business ID <span className="req">*</span></label>
+              <input id="ref-receiver" required placeholder="receiving tenant id" value={receiver} onChange={(e) => setReceiver(e.target.value)} />
+              <small className="hint">The business you are passing this client to.</small>
+            </div>
+            <div className="field">
+              <label htmlFor="ref-name">Client name</label>
+              <input id="ref-name" placeholder="client name" value={clientName} onChange={(e) => setClientName(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="ref-contact">Client contact <span className="req">*</span></label>
+              <input id="ref-contact" required placeholder="client contact" value={clientContact} onChange={(e) => setClientContact(e.target.value)} />
+              <small className="hint">Phone or e-mail.</small>
+            </div>
+            <div className="field span-2">
+              <label htmlFor="ref-summary">What they need <span className="req">*</span></label>
+              <textarea id="ref-summary" required rows={2} placeholder="request summary" value={summary} onChange={(e) => setSummary(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="ref-value">Estimated value ({biz})</label>
+              <input id="ref-value" type="number" min={0} step="0.01" inputMode="decimal" placeholder={`est. value (${biz})`} value={estValue} onChange={(e) => setEstValue(e.target.value)} aria-invalid={valueBad} />
+              {valueBad && <small className="field-error">Enter an amount of 0 or more.</small>}
+            </div>
+          </div>
+          <div className="form-actions">
+            <button type="submit" disabled={!receiver || !clientContact || !summary || valueBad}>Offer</button>
+          </div>
+        </form>
       </section>
 
       <section>
         <h2>Referrals</h2>
-        <table>
+        <PagedTable>
           <thead>
             <tr><th>Client</th><th>Summary</th><th>Est. value</th><th>Fee</th><th>State</th><th>Commission</th><th /></tr>
           </thead>
           <tbody>
-            {referrals.map((r) => (
+            {newestFirst(referrals).map((r) => (
               <tr key={r.id}>
                 <td>{r.client_name}</td>
                 <td>{r.request_summary}</td>
@@ -137,7 +162,7 @@ export default function Referrals() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </section>
     </div>
   );

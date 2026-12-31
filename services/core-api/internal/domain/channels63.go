@@ -184,7 +184,7 @@ func (svc *ChannelService) AccrueSourcingCommission(ctx context.Context, tenantI
 	if err != nil {
 		return
 	}
-	amount := int64(math.Round(float64(q.TotalMinor) * p.CommissionPct / 100))
+	amount := int64(math.Round(float64(svc.s.commissionBaseMinor(ctx, tenantID, q.TotalMinor, q.TaxMinor)) * p.CommissionPct / 100))
 	if amount <= 0 {
 		return
 	}

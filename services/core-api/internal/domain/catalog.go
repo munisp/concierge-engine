@@ -10,6 +10,11 @@ import (
 type CatalogService struct{ s *Services }
 
 func (svc *CatalogService) Add(ctx context.Context, c *model.CatalogService) (*model.CatalogService, error) {
+	cur, err := svc.s.MatchBusinessCurrency(ctx, c.TenantID, c.Currency)
+	if err != nil {
+		return nil, err
+	}
+	c.Currency = cur
 	if err := validateCatalogService(c); err != nil {
 		return nil, err
 	}

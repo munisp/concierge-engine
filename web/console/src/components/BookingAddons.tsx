@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
 import { fmtDateTime } from "../time";
+import PagedTable from "./PagedTable";
 
 // DDPortugal CON-04: add an experience to a confirmed booking. The price goes on the booking (and the partner's
 // open statement when it is billed to a desk); the supplier's cost goes on the booking's costs.
@@ -39,24 +40,32 @@ export default function BookingAddons({ bookingID, onError }: { bookingID: strin
       </div>
       {!data && <p className="muted">Loading…</p>}
       {booked.length > 0 && (
-        <table>
+        <PagedTable>
           <thead><tr><th>Experience</th><th>When</th><th>Guests</th><th>Price</th><th /></tr></thead>
           <tbody>{booked.map((b) => (
             <tr key={b.id}><td>{b.experience_name}</td><td>{fmtDateTime(b.slot_at)}</td><td>{b.guests}</td><td>{money(b.price_minor, b.currency)}</td>
               <td><button className="secondary small" disabled={busy} onClick={() => void remove(b.id)}>Remove</button></td></tr>
           ))}</tbody>
-        </table>
+        </PagedTable>
       )}
       {data && data.offers.length === 0 && <p className="muted">No experiences run on this day.</p>}
       {data?.offers.map(({ experience: e, slots }) => (
         <div key={e.id} style={{ marginTop: 8 }}>
           <p><strong>{e.name}</strong> <span className="muted">· {e.supplier_name} · {money(e.price_minor, e.currency)} per guest · {e.duration_minutes} min</span></p>
-          <label>Guests <input type="number" min={1} max={e.capacity} value={guests[e.id] ?? 1} style={{ width: 70 }}
-            onChange={(ev) => setGuests({ ...guests, [e.id]: Math.max(1, Number(ev.target.value) || 1) })} /></label>{" "}
-          {slots.map((s) => (
-            <button key={s.at} className="secondary small" disabled={busy || !s.bookable || s.left < (guests[e.id] ?? 1)} title={s.why}
-              onClick={() => void add(e.id, s)}>{s.time} · {s.bookable ? `${s.left} left` : s.why}</button>
-          ))}
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor={`ad-${bookingID}-${e.id}`}>Guests</label>
+              <input id={`ad-${bookingID}-${e.id}`} type="number" min={1} max={e.capacity} value={guests[e.id] ?? 1}
+                onChange={(ev) => setGuests({ ...guests, [e.id]: Math.max(1, Number(ev.target.value) || 1) })} />
+              <small className="hint">Up to {e.capacity} per start.</small>
+            </div>
+          </div>
+          <div className="form-actions" role="group" aria-label={`Start times for ${e.name}`}>
+            {slots.map((s) => (
+              <button type="button" key={s.at} className="secondary small" disabled={busy || !s.bookable || s.left < (guests[e.id] ?? 1)} title={s.why}
+                onClick={() => void add(e.id, s)}>{s.time} · {s.bookable ? `${s.left} left` : s.why}</button>
+            ))}
+          </div>
         </div>
       ))}
     </div>

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { money } from "../types";
 import ExportCSV from "../components/ExportCSV";
+import PagedTable from "../components/PagedTable";
+import { newestFirst } from "../lists";
 
 // DDPortugal FIN-07: statements and direct bookings to invoice in the certified invoicing software, each
 // partner's legal name and NIF, and the certified invoice number once it is made.
@@ -28,6 +30,14 @@ export default function Invoicing() {
     if (!bill) return; setErr(""); setDone("");
     try { await api.put(`/v1/partners/${bill.party_id}/billing`, bill); setBill(null); setDone("Invoicing details saved."); void load(); } catch (e) { setErr(msg(e)); }
   }
+  async function issue(r: Row) {
+    if (!window.confirm(`Issue the certified invoice for ${r.kind === "statement" ? "statement" : "booking"} ${r.reference} in InvoiceXpress now? A certified invoice cannot be deleted, only cancelled with a credit note.`)) return;
+    setErr(""); setDone("");
+    try {
+      const out = await api.post<{ number: string }>("/v1/folios/invoice-issue", { period, kind: r.kind, doc_id: r.doc_id });
+      setDone(`Invoice ${out.number} issued and saved.`); void load();
+    } catch (e) { setErr(msg(e)); }
+  }
   async function saveRef() {
     if (!ref) return; setErr(""); setDone("");
     try { await api.put("/v1/folios/invoice-ref", { doc_kind: ref.row.kind, doc_id: ref.row.doc_id, number: ref.number, issued_on: ref.issued_on }); setRef(null); setDone("Invoice number saved."); void load(); }
@@ -40,51 +50,107 @@ export default function Invoicing() {
       <p className="muted">Everything to invoice for a month: issued partner statements and direct bookings, with net, VAT and total. Download the file for your accountant or certified invoicing software, then record each certified invoice number here.</p>
       {err && <p className="error">{err}</p>}{done && <p className="muted">{done}</p>}
       <div className="row" style={{ gap: 8, alignItems: "end" }}>
-        <label>Month <input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
+        <label htmlFor="inv-month">Month <input id="inv-month" type="month" value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
         <ExportCSV list={`invoicing?period=${period}`} label="Download the invoicing file (CSV)" />
       </div>
       <div className="card">
-        <table>
+        <PagedTable>
           <thead><tr><th>What</th><th>Customer</th><th>NIF</th><th>Date</th><th>Net</th><th>VAT</th><th>Total</th><th>Certified invoice</th><th /></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={9} className="muted">Nothing to invoice for this month.</td></tr>}
-            {rows.map((r) => (
+            {newestFirst(rows, "date").map((r) => (
               <tr key={r.kind + r.doc_id}>
                 <td>{r.kind === "statement" ? "Statement" : "Booking"} {r.reference}</td><td>{r.customer || "—"}</td>
                 <td>{r.tax_id || (r.kind === "booking" ? "Final consumer" : "—")}{r.problem && <div className="error">{r.problem}</div>}</td>
                 <td>{r.date}</td><td>{money(r.net_minor, r.currency)}</td><td>{money(r.vat_minor, r.currency)}{r.vat_rate_pct > 0 && ` (${r.vat_rate_pct}%)`}</td>
                 <td>{money(r.total_minor, r.currency)}</td><td>{r.invoice ? `${r.invoice} · ${r.invoiced_on}` : "—"}</td>
-                <td><button className="secondary small" onClick={() => setRef({ row: r, number: r.invoice ?? "", issued_on: r.invoiced_on ?? new Date().toLocaleDateString("en-CA") })}>Invoice number</button></td>
+                <td>{!r.invoice && !r.problem && <button className="small" onClick={() => void issue(r)}>Issue in InvoiceXpress</button>}{" "}<button className="secondary small" onClick={() => setRef({ row: r, number: r.invoice ?? "", issued_on: r.invoiced_on ?? new Date().toLocaleDateString("en-CA") })}>Invoice number</button></td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </PagedTable>
       </div>
       {ref && (
         <div className="card">
           <h3>Certified invoice for {ref.row.reference}</h3>
-          <label>Invoice number <input value={ref.number} onChange={(e) => setRef({ ...ref, number: e.target.value })} placeholder="e.g. FT 2027/41" /></label>
-          <label>Invoice date <input type="date" value={ref.issued_on} onChange={(e) => setRef({ ...ref, issued_on: e.target.value })} /></label>
-          <p><button onClick={() => void saveRef()}>Save</button> <button className="secondary" onClick={() => setRef(null)}>Cancel</button></p>
+          <form className="form" onSubmit={(e) => { e.preventDefault(); void saveRef(); }}>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="inv-number">Invoice number <span className="req">*</span></label>
+                <input id="inv-number" required value={ref.number} onChange={(e) => setRef({ ...ref, number: e.target.value })} placeholder="e.g. FT 2027/41" />
+                <small className="hint">As printed by the certified invoicing software.</small>
+              </div>
+              <div className="field">
+                <label htmlFor="inv-date">Invoice date <span className="req">*</span></label>
+                <input id="inv-date" type="date" required value={ref.issued_on} onChange={(e) => setRef({ ...ref, issued_on: e.target.value })} />
+              </div>
+            </div>
+            <div className="form-actions">
+              <button type="submit">Save</button>
+              <button type="button" className="secondary" onClick={() => setRef(null)}>Cancel</button>
+            </div>
+          </form>
         </div>
       )}
       <div className="card">
         <h2>Partners' invoicing details</h2>
-        <label>Partner <select value={bill?.party_id ?? ""} onChange={(e) => e.target.value && void openBilling(e.target.value)}>
-          <option value="">Choose a partner</option>
-          {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select></label>
-        {bill && (
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <label>Legal name <input value={bill.legal_name ?? ""} onChange={(e) => set({ legal_name: e.target.value })} /></label>
-            <label>NIF <input value={bill.tax_id ?? ""} onChange={(e) => set({ tax_id: e.target.value })} style={{ width: 130 }} /></label>
-            <label>Country <input value={bill.country ?? "PT"} onChange={(e) => set({ country: e.target.value.toUpperCase() })} style={{ width: 60 }} /></label>
-            <label>Address <input value={bill.address ?? ""} onChange={(e) => set({ address: e.target.value })} /></label>
-            <label>Postcode <input value={bill.postcode ?? ""} onChange={(e) => set({ postcode: e.target.value })} style={{ width: 100 }} /></label>
-            <label>City <input value={bill.city ?? ""} onChange={(e) => set({ city: e.target.value })} /></label>
-            <label>Invoice e-mail <input value={bill.email ?? ""} onChange={(e) => set({ email: e.target.value })} /></label>
-            <button onClick={() => void saveBilling()}>Save details</button>
+        <div className="form">
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="bill-partner">Partner</label>
+              <select id="bill-partner" value={bill?.party_id ?? ""} onChange={(e) => e.target.value && void openBilling(e.target.value)}>
+                <option value="">Choose a partner</option>
+                {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
           </div>
+        </div>
+        {bill && (
+          <form className="form" onSubmit={(e) => { e.preventDefault(); void saveBilling(); }}>
+            <fieldset className="form-section">
+              <legend>Company</legend>
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="bill-legal">Legal name</label>
+                  <input id="bill-legal" autoComplete="organization" value={bill.legal_name ?? ""} onChange={(e) => set({ legal_name: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="bill-nif">NIF</label>
+                  <input id="bill-nif" inputMode="numeric" value={bill.tax_id ?? ""} onChange={(e) => set({ tax_id: e.target.value })} />
+                  <small className="hint">Tax number shown on the invoice.</small>
+                </div>
+                <div className="field">
+                  <label htmlFor="bill-email">Invoice e-mail</label>
+                  <input id="bill-email" type="email" autoComplete="email" value={bill.email ?? ""} onChange={(e) => set({ email: e.target.value })} />
+                </div>
+              </div>
+            </fieldset>
+            <fieldset className="form-section">
+              <legend>Address</legend>
+              <div className="form-grid">
+                <div className="field span-2">
+                  <label htmlFor="bill-address">Address</label>
+                  <input id="bill-address" autoComplete="street-address" value={bill.address ?? ""} onChange={(e) => set({ address: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="bill-postcode">Postcode</label>
+                  <input id="bill-postcode" autoComplete="postal-code" value={bill.postcode ?? ""} onChange={(e) => set({ postcode: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="bill-city">City</label>
+                  <input id="bill-city" autoComplete="address-level2" value={bill.city ?? ""} onChange={(e) => set({ city: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="bill-country">Country</label>
+                  <input id="bill-country" maxLength={2} autoComplete="country" value={bill.country ?? "PT"} onChange={(e) => set({ country: e.target.value.toUpperCase() })} />
+                  <small className="hint">Two-letter code, e.g. PT.</small>
+                </div>
+              </div>
+            </fieldset>
+            <div className="form-actions">
+              <button type="submit">Save details</button>
+            </div>
+          </form>
         )}
       </div>
     </div>
